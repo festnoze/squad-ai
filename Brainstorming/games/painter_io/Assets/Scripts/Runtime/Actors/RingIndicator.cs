@@ -41,8 +41,9 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>Draws the ring icon and its chevron at an edge position; returns the icon's screen position.</summary>
-        public static Vector2 DrawAt(ActorContext ctx, Vector2 edge, Vector2 dir, float time)
+        public static Vector2 DrawAt(ActorContext ctx, Vector2 edge, Vector2 dir, float time, Color? tint = null)
         {
+            Color color = tint ?? RingView.RingColor;   // rule v2.0: the field bonuses reuse the icon with their own color
             float ppu = Mathf.Max(1e-3f, ctx.PixelsPerUnit);
             float iconPx = IconReferencePixels * ctx.UiScale;
             float bobPx = 6f * ctx.UiScale * Mathf.Sin(2f * Mathf.PI * 1.1f * time);
@@ -52,12 +53,12 @@ namespace PainterIO.Runtime
             if (ctx.Indicators != null)
             {
                 ctx.Indicators.AddOverlay(iconWorld, new Vector2(iconHalf, iconHalf), 0f, OverlayShape.Ring,
-                                          new Vector3(0.62f, 0.15f, 0.35f), RingView.RingColor, 1f, 2f);
+                                          new Vector3(0.62f, 0.15f, 0.35f), color, 1f, 2f);
                 Vector2 chevronScreen = iconScreen + dir * (iconPx * 1.55f);
                 float chevronHalf = iconPx * 0.75f / ppu;
                 ctx.Indicators.AddOverlay(ctx.ScreenToWorld(chevronScreen), new Vector2(chevronHalf, chevronHalf),
                                           Mathf.Atan2(dir.y, dir.x), OverlayShape.Chevron, new Vector3(0.14f, 0.1f, 0.6f),
-                                          RingView.RingColor, 0.95f, ctx.Lobes);
+                                          color, 0.95f, ctx.Lobes);
             }
             return iconScreen;
         }

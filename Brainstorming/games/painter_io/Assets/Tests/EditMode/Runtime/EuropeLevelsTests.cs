@@ -72,6 +72,43 @@ public sealed class EuropeLevelsTests
                               + maxMs.ToString("F1") + " ms (" + slowCode + ")");
     }
 
+    /// <summary>
+    /// Contract 34: at every country size choice (x 1, 2, 3, 5) every country builds, keeps four home starts with their
+    /// discs, and keeps more than Conquest.LazyFloor of its arena cells conquerable. Reports the slowest round setup.
+    /// </summary>
+    [Test]
+    public void EveryCountryWorksAtEveryCountrySize()
+    {
+        foreach (int factor in CountryScale.Choices)
+        {
+            double slowest = 0.0;
+            string slowCode = "";
+            foreach (var country in EuropeCatalog.Load().countries)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var config = new SimConfig();
+                ArenaScale.Apply(config, factor);
+                var setup = new SimSetup();
+                country.Configure(config, setup);
+                var sim = new Simulation(config, new IController[4], setup);
+                int conquerable = sim.ConquestCellCount;
+                watch.Stop();
+                string tag = country.code + " x" + factor;
+                Assert.That(sim.Grid.Size, Is.EqualTo(config.GridSize), tag);
+                Assert.That(sim.Players.All(player => player.Home), Is.True, tag);
+                Assert.That(sim.Players.All(player => sim.Grid.CountOf(player.Id) > 250), Is.True, tag);
+                Assert.That(conquerable / (double)sim.Grid.ArenaCellCount, Is.GreaterThan(PainterIO.Core.Conquest.LazyFloor), tag);
+                if (watch.Elapsed.TotalMilliseconds > slowest)
+                {
+                    slowest = watch.Elapsed.TotalMilliseconds;
+                    slowCode = country.code;
+                }
+            }
+            TestContext.WriteLine("x" + factor + ": slowest setup (Configure + Simulation + conquest mask) " + slowest.ToString("F1")
+                                  + " ms (" + slowCode + ")");
+        }
+    }
+
     [Test]
     public void CrossingANarrowInletCannotSkipTheBorder()
     {

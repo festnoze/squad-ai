@@ -211,7 +211,9 @@ namespace PainterIO.Runtime
                 bool lasso = LaunchArgs.Lasso ?? SaveData.LassoOn;
                 GameSession round = GameSession.CreateRound(seed, lasso, selectedCountry);
                 Debug.Log("[PainterIO] round biome=" + BiomeTheme.CommandNameOf(GameSession.ActiveBiome()) + " traits=" + round.Traits
-                          + (SaveData.BiomeRulesOn ? "" : " (Regles classiques)"));
+                          + " powers=" + PowerSettings.Resolve().Key
+                          + " arena=" + round.Sim.Config.ArenaHalfSize.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                          + " grid=" + round.Sim.Grid.Size);
                 SetSession(round, GameState.Playing);
             }
             catch (Exception e)

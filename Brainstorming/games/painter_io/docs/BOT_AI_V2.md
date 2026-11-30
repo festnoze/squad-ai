@@ -1,6 +1,6 @@
 # Bot AI v2: design and work plan
 
-Status: design, nothing implemented yet. Project: `games/painter_io` (code name PainterIO).
+Status: design; a simplified build plus M2 and M3 are implemented (see section 15). Project: `games/painter_io` (code name PainterIO).
 Audience: the agents that will implement the new enemy AI, and the orchestrator that splits the work between them.
 
 This document replaces the bot behaviour of contract section 9 (`docs/CONTRACT.md`). It does not change any game rule.
@@ -761,3 +761,149 @@ These have a default in this document. The work can start without an answer.
 | Line-up of a real round: always Conqueror, Guardian, Hunter, or drawn per level? | fixed in M1, per level in M3-6 |
 | How much harder against the human? | `HumanFocus` 1.2 to 1.6, tuned at the M1 gate with the human proxy |
 | Delete the legacy bot at the end? | kept until M4, deleted only with agreement |
+
+---
+
+## 15. As built (2026-11-27): simplified build, then M2 and M3
+
+Credits were short, so M0 and M1 were first folded into one compact implementation, and M2 and M3 were then built on top of
+it in one pass (code only: nothing was run in Unity, no player build, no screenshot, only the dotnet loop of `tools/CoreTests`).
+The frozen API of section 5 was NOT built as written; the behaviour of sections 4, 6, 7 and 12 was.
+
+### 15.1 Files (all under `Assets/Scripts/Core/Ai/`)
+
+| File | Content |
+|---|---|
+| `AiTraits.cs` | archetypes (6.1), derived values (6.2), shape weights, `Generate` (M3-5), `ApplyDifficulty` (M3-6), constants |
+| `AiController.cs` | the only `IController`: fields, arbiter (`Decide`), steering with gestures, public test surface (a `partial` class) |
+| `AiPerception.cs` | 360 degree disc, threat sources, memory (M2-5), threat time with direction and turn (M2-2) |
+| `AiPlanner.cs` | loop shapes (M2-1), return, patrol and guard drift (M2-3), ring and lasso curl (M2-8) |
+| `AiCombat.cs` | safety, strikes (cut, chase, block), counter attack (M2-4), biome value of a kill (M2-7), mistakes (M3-4) |
+| `AiMood.cs` | mood and grudge from observed events (M3-1, M3-2), leader focus (M3-7), phases (M2-6), biome modifiers (M2-7) |
+| `AiAdapt.cs` | iteration 3 (15.5): attention, reaction time, stalking, intruder interception, model of the human, hesitation, patrol variety |
+| `AiSenses.cs` | internal geometric helpers copied from the legacy `BotSenses` (the legacy folder is no longer called) |
+| `BotFactory.cs` | `BotBrain { Legacy, V2 }`, `Create(brain, slot, seed, gentle, attract, difficulty)`, line-ups |
+
+There are still no public `AiPercept`, `AiPlan` or static module classes; the percept and the plan are private members of the
+partial class. `Tuning.BotSenseRadius` does not exist (`AiTraits.DefaultSenseRadius`, 16 u). Not built: debug overlay (M1-F),
+the `AiBenchKit` of 9.1 in its full form (a smaller kit exists in `Tests/EditMode/Core/AiBenchKit.cs`), the full gate of 9.2,
+country-arena and probe checks, M4.
+
+Wiring: `GameSession.CreateRound` and `AttractControllers` build their bots through `BotFactory`. V2 is the default;
+`-bots legacy` brings the old bots back. `CreateRound` passes `GameSession.RoundDifficulty(country)`: 0.5 without a country,
+else `0.25 + 0.65 * min(1, EuropeProgress.Current.WonCount / 20)`; `-aidiff 0.8` on the command line forces it. `PlayerProbe` and
+every test still build `BotController` directly. The legacy folder and the rules code are untouched.
+
+### 15.2 What each item does
+
+| Item | As built |
+|---|---|
+| M2-1 shapes | Bite (2 waypoints), Strip (3, shallow 0.4 x depth, 1.9 x depth long, border hugging by the compact weight), Lobe (2, 1.25 x depth deep, 0.35 x depth wide), Arc (5 points on a half disc of radius 0.75 x depth). Weights from the knobs (`AiTraits.ShapeWeight`). The plan holds up to 7 waypoints plus the closing point R (the last element, always). Plans are rejected when the first point is own land, two points are under 0.6 u apart, less than a third of the sampled area is gain, or the start is unsafe. |
+| M2-2 threat direction | A visible enemy more than 3 u from the trail whose closing speed is 0 or less is ignored; an approaching one adds its turn time. `timeHome` also counts the bot's own turn toward home. |
+| M2-3 guard | Guardian (`Caution * (1 - Ambition) >= 0.3`) at home drifts to the border point toward the nearest visible enemy; a hunter (Aggression >= 0.7) stalks the nearest visible enemy that is out on a loop. A strike point on the bot's own land (or an enemy head on it) is an intruder strike: desire x (1.25 + 0.8 x guard weight, at most 0.6) and a threshold x 0.75. |
+| M2-4 counter and block | `TryCounter`: on a threat return from a visible, exposed, cuttable enemy that the bot reaches before it reaches the bot's trail, the strike desire + 0.7 x Aggression - 0.2 is compared to the threshold. Block: a point 3 to 7.5 u ahead of the victim's head, on the straight line home when it heads home (cos >= 0.6), else on its heading; the bot must reach it before it is exposed (+0.3 s) and the cut must be lethal. A chase of a victim 5 u or more from home aims ahead of its head (lead at most 1.5 s) and upgrades itself to a cut or a block as soon as one is feasible. |
+| M2-5 memory | An enemy seen in the last 1.5 s but not now is a threat source at its last position, its uncertainty (0.5 x speed x age) taken off the distance; also used by `SafeToStart` and the risk of the plan. |
+| M2-6 phases | Opening: `t < max(10 s, 4 % of the round)`: depth x 1.25, Ambition +0.1, no attack below a lethal one (a counter is allowed). End: the last `max(20 s, 10 %)` or the leader owns 75 % of the conquest goal (cells / (0.97 x arena cells x (share - 0.005))): the leader gets Caution +0.25, Ambition -0.2, Aggression -0.15; the others Ambition +0.2, Aggression +0.2 (+0.1 in the race). |
+| M2-7 biomes | Fire (KillInheritance): lethal value 1 + Share x victim cells / own cells (cap 1.5); a bot owning more than 12 % of the arena adds up to 0.7 s to its safety margin. Electric (KillSpeedBoost): while `SpeedMultiplier > 1` or for 10 s after a kill, loops x 1.25 deeper and the attack threshold x 0.85. Liquid (KillShield): while shielded for more than 1 s, loops x 1.4 deeper and rival land worth x 1.6 (the trail budget and the threat time already follow the shield). |
+| M2-8 ring and lasso | Only with `LassoEnabled`. New intent `Ring`: taken when the ring is within 8 u, the trail budget allows it, the way does not cross the own trail and no visible enemy head is within 6 u of the bot or the ring. When charged and past the first waypoint, a 75 % draw per exit curls a b x w pocket (legacy geometry, plan replaced by 3 points + R). |
+| M3-1 mood | Confidence and fear, decay time 4 s, moved by events seen between decisions: kill (+0.5 / -0.3), cut made (+0.25), exit cut (fear +0.5, confidence -0.3), land lost (at least 60 cells and 4 %: fear +0.25), capture of 100 cells or more (+0.1), near miss (an enemy head within 1.5 u of the exposed trail, 3 s cooldown: fear +0.35). Effect: Ambition +0.25 (confidence - fear), Caution +0.35 fear - 0.15 confidence, Aggression +0.25 confidence - 0.1 fear (`AiController.Effective`). |
+| M3-2 grudge | The attacker of a cut exit (`Spark.Attacker`) or the player whose land grew when land was lost gets x 1.6 attack desire for 20 s. |
+| M3-3 steering | Roam, Expand and Patrol hold a heading and correct only past a dead band of `AimNoise` (2 to 8 degrees), with an overshoot (up to 0.8 x band) that fades in 0.3 s; the random part is drawn once per decision. Return, Attack and Ring steer exactly. Rim avoidance is unchanged. |
+| M3-4 mistakes | At each new threat, with `slip = 1 - Skill`: probability 0.25 x slip of reacting 0.4 to 0.9 s late, 0.2 x slip of thinking the enemy is 0.4 to 0.8 s slower for that threat. |
+| M3-5 personalities | `AiTraits.Generate(archetype, seed)`: Ambition, Caution, Aggression within +-0.10, Skill within +-0.08, HumanFocus x 0.9 to 1.1, a name from the archetype's pool. `BotFactory` uses it; `Preset` is still the exact table, and every test of the table uses `Preset`. |
+| M3-6 difficulty | `ApplyDifficulty(d)`: Skill +-0.25, Aggression +-0.10, HumanFocus x 0.75 to 1.25 around 0.5 (neutral). Line-up of a real round: d below 1/3: Conqueror, Guardian, Opportunist; 1/3 to 2/3: Conqueror, Guardian, Hunter (as before); 2/3 and above: Hunter, Conqueror, Hunter. The attract line-up is unchanged and ignores the difficulty. |
+| M3-7 leader focus | Attack desire x (1.25 + 0.2 x Aggression) against the player with the most cells (the human included). |
+
+### 15.3 Constants changed or added
+
+`DenialValue` 0.45 to 0.7 (any cut costs the owner the whole loop); new `ChaseValue` 0.6 (was 0.5); the denial value scales
+with `0.4 + L/20` instead of `L/16`; the chase starts at `L >= 8` (6 for a victim 5 u or more from home) and `tHomeV >= 0.8`;
+`FeasibleSlack` 1.2 to 1.0 with a new `ReactionLatency` of 0.25 s; a victim not heading home keeps its trail 1.0 s longer
+(`OutboundLife`); the attack threshold is x (1 - 0.25 Aggression) and the exposure penalty x (1 - 0.5 Aggression). The archetype
+table of 6.1 is unchanged. New: memory 1.5 s, grudge 20 s x 1.6, mood decay 4 s, near miss 1.5 u, phases (see above).
+
+### 15.4 Measured (dotnet Debug, classic rules unless stated, 4 archetypes, 240 s rounds)
+
+6 seeds, line-up Opportunist, Conqueror, Guardian, Hunter: 36 cuts and 6 spark kills in 6 rounds (the simplified build made 7
+cuts and 0 kills in 3 rounds); a cut in 6 of 6 rounds, a kill in 6 of 6. Over 14 seeds: 84 cuts (6 per round), 11 kills, a cut in
+14 of 14 rounds and a kill in 9 to 10 of 14. Cells captured per excursion: Conqueror 963, Hunter 611, Opportunist 603,
+Guardian 359 (Conqueror above Guardian: yes). Time in Patrol: Guardian 34 %, Opportunist 21 %, Hunter 19 %, Conqueror 13 %
+(Guardian highest: yes). Cuts per 6 rounds: Opportunist 11, Guardian 10, Hunter 10, Conqueror 5 (Hunter highest: NO, the hunters
+attack as often but lose more loops themselves: 11 loops lost against 1 for the guardian). Mean loop depth: Conqueror 9.1 u,
+Opportunist 6.9, Hunter 6.1, Guardian 4.4; every archetype uses all four shapes. Human proxy (Opportunist, Skill 0.4, 6 seeds):
+attacks started on the proxy 32, on the conqueror 51, the hunter 28, the guardian 13 (more than any single bot: NO; extra
+HumanFocus up to 5 only raised it from 32 to 36, so the limit is the number of feasible cuts on its trail, not the desire);
+proxy alive 4 of 6, first 1 of 6. Lasso on: 33 rings taken, 39 curls planned, 30 pockets, a pocket in 6 of 6 rounds. Intruders
+(a trailing head on another living player's land): 409 episodes, 15 cut (3.7 %), far from the 60 % of M2-3: most are shallow
+incursions of a neighbour that are over before anyone can reach them. Biomes (3 seeds x 120 s): no exception in classic, Liquid,
+Fire and Electric; the trait invariants hold every tick for 45 s in each (lasso on). Same seed, same `StateHash`, in every set.
+Decision cost: 0.023 to 0.025 ms mean per decision (Debug, 9603 decisions), 0 bytes allocated per decision after warm-up.
+
+Known weaknesses: a bot that is chased runs home (its safety rule fires), so chases mostly end with a victim at home; kills
+need a victim more than about 7 u from home, which is rare at these loop sizes; counter attacks are almost never chosen (1 in 6
+rounds); hunters lose loops; the proxy is not the most attacked player; M2-2 and M2-5 have no isolated scenario test (they
+are exercised by the round statistics only). Not verified: Unity compile of `GameSession.cs` (the `RoundDifficulty` helper),
+country arenas, the probe and any build, anything visual (gestures, shapes), the hash at 30 and 144 fps for a full round (only
+the decision count was compared across rates).
+
+Tests (all new files named `Ai*`, run with `--filter "FullyQualifiedName~Ai"`, about 47 s for 17 tests): `AiSmokeTests` (three, as
+before), `AiAdvancedTests` (biomes and invariants, determinism, tick rate, personalities, difficulty, shapes, phases, mood and
+grudge, human proxy, lasso, cost), `AiSeparationTests` (the separation of 9.2), kit `AiBenchKit`.
+
+### 15.5 Iteration 3 (2026-11-27): naturalness and adaptability
+
+One agent, code only, from the conclusions of 15.4. **Nothing of this iteration was run**: no test was written or run (designer's
+instruction), no Unity, no build; only `dotnet build tools/CoreTests/PainterIO.CoreTests.csproj` (0 errors, 0 warnings, the existing
+Ai tests compile unchanged). New code is in `AiAdapt.cs`, with small hooks in `AiController`, `AiCombat`, `AiPlanner` and `AiMood`.
+No public signature changed; new read-only counters: `Stalks`, `Intercepts`, `Hesitations`, `FocusA`, `FocusB`.
+
+| Item | Finding addressed | As built |
+|---|---|---|
+| I3-1 Stalking | bots are rarely in position when the human is out | At home, a bot with effective Aggression >= 0.5 (hunter, opportunist) outside the opening picks a focused, visible enemy out on a loop (trail >= 4 u, head >= 3 u from its land, no spark, not shielded) and walks to the point of its own land nearest to the midpoint between the victim's head (or 3 u ahead of it when it is outbound) and the victim's nearest land, 1.5 u inside. It holds its next loop meanwhile, for 1.5 + 2.5 x Aggression s per excursion (x (1 + 0.6 humanStalk) against the human), then gives up until the victim's next exit. Replaces the old hunter border drift of M2-3 (the guardian drift is unchanged). TryAttack still runs every decision. Not against the human in the gentle first round. |
+| I3-2 Self-preservation | hunters lose 11 loops against 1 | A non-lethal strike may cost at most `MaxTrailLength x (1.1 - 0.3 Caution - 0.2 fear)` of trail (was x 1.3; lethal stays 1.3), and no strike (counter attacks excepted) may cost more exposure than `(5 - 2.5 Caution) x (1 - 0.3 fear)` s (x 1.4 when lethal). While attacking (not a counter), the safety margin grows by `0.4 x (0.5 + Caution + fear)` s. A trailing chase ends when own trail + distance home exceeds `MaxTrailLength x (0.85 - 0.2 fear)`. |
+| I3-3 Intruder interception | intruders are cut 3.7 % of the time | At home, when no cut of the existing trail is feasible and the enemy head is on the bot's land, the bot aims at the earliest point ahead of the head (1 u steps up to 8 u, stopping where the head would leave the land) that it reaches at most 0.6 s after the trail is drawn there. Kind `Block`, not lethal, valued as a denial cut, zero exposure when the way is own land. Re-aimed every decision while the head stays on the land, else it becomes a chase. |
+| I3-4 Model of the human | raising HumanFocus barely helps; adaptability | Each bot keeps running stats of the human: mean loop length (EMA 0.3 of the longest trail of each exit), cuts per minute, its land against the mean land of the living bots. `humanStalk = clamp((meanLoop - 10) / 14)` lengthens stalks and raises the human's attention score; `humanAggro = clamp(cuts per minute / 2)` adds up to 0.5 s of safety margin when the human is the threat; a soft rubber band multiplies HumanFocus by `clamp(1 + 0.35 (ratio - 1), 0.75, 1.35)`. The stats use the whole view (like a scoreboard), not only the disc. |
+| I3-5 Attention | naturalness | Every 4 to 7 decisions (at once when the focus leaves the disc or there is none), the bot focuses on the two visible enemies with the best score: danger (closeness, x 2 when the bot is out, x 0.5 at home) + temptation (trail length / 12 up to 1.5, x grudge and leader bias, x HumanFocus for the human, + 0.8 for an intruder) x (0.5 + Aggression); the current focus gets x 1.2. Strikes on an unfocused enemy have x 0.8 desire (not a counter attack); a threat from an unfocused enemy is seen 0.12 s later. |
+| I3-6 Reaction time | naturalness | The reaction delay to a threat is x 0.7 when the threat is within 6 u and in front (cos > 0.5), x 1.3 from behind (cos < -0.5), + 0.05 s per extra visible enemy, + 0.12 s outside the focus. |
+| I3-7 Hesitation and patrol variety | robotic patterns | Once per stay at home, when ready to leave with an enemy head within 0.6 x SenseRadius, a draw below `0.3 + 0.5 Caution` delays the plan by 0.25 to 0.8 s (the bot keeps walking its border). Each stay at home draws a patrol angle in 25 to 50 degrees (was 35) and a 30 % side flip; every 2 to 5 s while patrolling the side flips with 35 %. |
+
+Considered and skipped: feints (risk of reading as a bug, little value without a visual review); making counter attacks more
+frequent (needs measurement to tune, the exposure cap now interacts with it); a dedicated "time out" stat of the human (the loop
+length already carries it); predicting the human's exit side from its history (more state, unclear gain).
+
+Constants added (all private, `AiAdapt.cs` unless stated): `UnfocusedDesire` 0.8, `UnfocusedReaction` 0.12 s, `FocusStickiness`
+1.2, `FrontReactionScale` 0.7, `BehindReactionScale` 1.3, `FrontReactionRange` 6 u, `BusyReaction` 0.05 s, `StalkMinAggression`
+0.5, `StalkMinTrail` 4 u, `StalkMinHome` 3 u, `StalkInset` = `PatrolInset`, `InterceptStep` 1 u, `InterceptReach` 8 u,
+`InterceptLate` 0.6 s, `HuntMargin` 0.4 s, `HumanWaryMargin` 0.5 s, `HumanBandSlope` 0.35, `HumanBandMin` 0.75, `HumanBandMax`
+1.35, `HesitateRadiusFactor` 0.6, patrol angle 25 to 50 degrees. Changed: the strike trail cap (`AiCombat`, x 1.3 for every
+strike, now only lethal ones). Determinism: every new draw comes from the bot's Rng inside a decision; the new arrays are
+allocated in `Bind`; the decision adds one pass over the players (human stats) and at most two `NearestOwned` calls while stalking.
+
+Not verified (no run at all): every behaviour above, the effect on the 15.4 figures (cuts, kills, loops lost by hunters, attacks on
+the proxy, intruder cut rate), the decision cost, the determinism and tick rate tests, the Unity compile of the new file.
+
+
+
+### 15.6 Rule v2.0 (2026-11-29): field bonuses, per-exit lasso, difficulty remap (contract 35)
+
+Changes in `Assets/Scripts/Core/Ai/`:
+
+- Ring intent generalized to the field bonuses (`AiPlanner.TryRing`, `AiController.ringKind`): every decision with the Patrol, Roam or
+  Expand intent the bot considers the lasso ring (only when the ring exists and it is not charged), the Boost and the Shield on the
+  field, and goes for the nearest acceptable one. A bonus is acceptable when it is within a range from the personality (6 to 12 u:
+  Boost `0.5 Ambition + 0.5 Aggression`, Shield `0.6 Caution + 0.4 Aggression`, effective knobs), the trail budget allows it
+  (`length + 2 d <= MaxTrailLength`), the way does not cross the own trail and no visible enemy is within 6 u of the bot or the
+  bonus (the old `RingSafe` rules). A bot with more than 1 s of the same effect left ignores that bonus. The intent ends when the
+  bonus is gone, wanted no more or unsafe. The lasso ring path is unchanged (in PerExit mode there is no ring).
+- Boosted and shielded bots play bolder: a boost counts as the kill chain (`boostChain`: depth x 1.25, attack threshold x 0.85), a
+  shield of more than 1 s already did (depth x 1.4, rival land x 1.6, longer trail budget, no retreat while it covers the way home).
+- Speed reads: the planner and the strike evaluation use `SimView.TotalSpeedMultiplier` (the Boost bonus included) instead of
+  `PlayerState.SpeedMultiplier`; `SimView.EffectiveSpeed` already included the boost.
+- Per-exit lasso: the existing curl logic (`TryCurl`, once per exit while charged, `LassoChance` draw, reset when home) is exactly the
+  per-exit use; `lassoOn` (rings) is now `LassoEnabled && LassoMode == Rings`; `RingsTaken` counts ring pickups only.
+- Difficulty: see `AiTraits.ApplyDifficulty` (remap E = -0.5 + 1.4 d, `Sloppiness`), `BotFactory.DefaultDifficulty` 0.3, `NoHunterBelow`
+  0.4, `TwoHuntersFrom` 0.8; the setting is a manual 0 to 100 percent, default 15 percent (`PowerSettings`, no Auto mode). Test `Ai_DifficultyMovesSkillHumanFocusAndTheLineup` updated;
+  `BonusTests.Bots_BothBrainsPlayWithBonusesAndPerExitLasso` plays both brains with both bonuses and the per-exit lasso for 120 s.
+
+Not verified: the feel of the new difficulty at 0 (nobody played it), the bonus intent frequency and its effect on the 15.4 figures,
+the legacy brain (it ignores the bonuses, so it only meets them by chance).

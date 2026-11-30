@@ -135,6 +135,7 @@ namespace PainterIO.Runtime
         private RetractionView[] retractions = new RetractionView[0];
         private CutFlash cutFlash;
         private RingView ringView;
+        private BonusView bonusView;
         private ChargeRing chargeRing;
         private HomeArrow homeArrow;
         private SparkEdgeIndicator sparkEdge;
@@ -227,6 +228,7 @@ namespace PainterIO.Runtime
             });
             Guard("CutFlash", () => cutFlash = new CutFlash());
             Guard("RingView", () => ringView = new RingView());
+            Guard("BonusView", () => bonusView = new BonusView());
             Guard("ChargeRing", () => chargeRing = new ChargeRing());
             Guard("HomeArrow", () => homeArrow = new HomeArrow());
             Guard("SparkEdgeIndicator", () => sparkEdge = new SparkEdgeIndicator());
@@ -325,6 +327,7 @@ namespace PainterIO.Runtime
             }
             Guard("CutFlash", () => cutFlash?.Reset());
             Guard("RingView", () => ringView?.Reset());
+            Guard("BonusView", () => bonusView?.Reset());
             Guard("ChargeRing", () => chargeRing?.Reset());
             Guard("HomeArrow", () => homeArrow?.Reset());
             Guard("SparkEdgeIndicator", () => sparkEdge?.Reset());
@@ -375,6 +378,13 @@ namespace PainterIO.Runtime
                 case SimEventType.RingPicked:
                     ringView?.OnPicked(p, ctx.Time);
                     break;
+                case SimEventType.BonusSpawned:
+                    bonusView?.OnSpawned(e.Other, ctx.Time);
+                    break;
+                case SimEventType.BonusPicked:
+                    bonusView?.OnPicked(e.Other, p, ctx.Time);
+                    break;
+                case SimEventType.BoostStarted:
                 case SimEventType.SpeedBoosted:
                 case SimEventType.ShieldStarted:
                 case SimEventType.ShieldEnded:
@@ -444,6 +454,8 @@ namespace PainterIO.Runtime
             }
             try { ringView?.Tick(ctx, pearls); }
             catch (Exception e) { Report("RingView", e); }
+            try { bonusView?.Tick(ctx, pearls); }
+            catch (Exception e) { Report("BonusView", e); }
             try { chargeRing?.Tick(ctx, pearls); }
             catch (Exception e) { Report("ChargeRing", e); }
             try { traitFx?.Tick(ctx, pearls); }

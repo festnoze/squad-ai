@@ -93,7 +93,9 @@ namespace PainterIO.Runtime
             {
                 nextQuery = ctx.RealTime + QueryInterval;
                 queryPos = pos;
-                if (GridQueries.NearestOwned(ctx.Sim.Grid, p.Id, p.Pos, MaxSearchRadius, out Vec2d target, out double _))
+                // Contract 34: at least the grid diagonal, so home is found on a bigger country too (100 u on the 512 grid).
+                double searchRadius = System.Math.Max(MaxSearchRadius, GridQueries.CoverRadius(ctx.Sim.Grid));
+                if (GridQueries.NearestOwned(ctx.Sim.Grid, p.Id, p.Pos, searchRadius, out Vec2d target, out double _))
                 {
                     HasTarget = true;
                     Target = new Vector2((float)target.X, (float)target.Y);

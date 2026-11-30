@@ -1,0 +1,134 @@
+{
+  "task": "M2 + M3 of docs/BOT_AI_V2.md (advanced enemy AI)",
+  "date": "2026-11-27",
+  "status": "done, code only (dotnet loop; no Unity run, no build, no screenshot, no full suite)",
+  "files": {
+    "core": [
+      "Assets/Scripts/Core/Ai/AiTraits.cs",
+      "Assets/Scripts/Core/Ai/AiController.cs",
+      "Assets/Scripts/Core/Ai/AiPerception.cs",
+      "Assets/Scripts/Core/Ai/AiPlanner.cs",
+      "Assets/Scripts/Core/Ai/AiCombat.cs",
+      "Assets/Scripts/Core/Ai/AiMood.cs",
+      "Assets/Scripts/Core/Ai/AiSenses.cs",
+      "Assets/Scripts/Core/Ai/BotFactory.cs"
+    ],
+    "runtime": ["Assets/Scripts/Runtime/Game/GameSession.cs (RoundDifficulty, difficulty passed to BotFactory.Create)"],
+    "tests": [
+      "Assets/Tests/EditMode/Core/AiBenchKit.cs",
+      "Assets/Tests/EditMode/Core/AiAdvancedTests.cs",
+      "Assets/Tests/EditMode/Core/AiSeparationTests.cs"
+    ],
+    "docs": ["docs/BOT_AI_V2.md (section 15 rewritten)", "docs/ai_v2_advanced.json"]
+  },
+  "items_done": {
+    "M2-1": "Bite, Strip, Lobe, Arc shapes; weights from the knobs; plan arrays hold 7 waypoints + R; every archetype uses all 4 shapes; guardian mean depth 4.4 u vs conqueror 9.1 u while its captures stay above half of the conqueror's",
+    "M2-2": "enemies moving away (closing <= 0, more than 3 u off) ignored; enemy turn time counted; own turn time counted in timeHome",
+    "M2-3": "guardian drifts to the border side of the nearest visible enemy, hunter stalks a trailing enemy; intruder strikes get priority (desire x 1.25..1.73, threshold x 0.75)",
+    "M2-4": "counter attack on threat returns (chosen by Aggression), blocking strike ahead of the victim (home line or heading), chase aimed ahead of far victims that upgrades to cut or block",
+    "M2-5": "1.5 s memory, uncertainty 0.5 x speed x age, used by threat time, safe-to-start and plan risk",
+    "M2-6": "opening (max(10 s, 4 % of the round)) and end (last max(20 s, 10 %) or leader at 75 % of the conquest goal) with the specified modifiers",
+    "M2-7": "Fire: inheritance value of a kill and wider margin when big; Electric: deeper loops and lower threshold in a kill chain; Liquid: deeper loops and richer rival land while shielded",
+    "M2-8": "Ring intent and lasso curl, only when LassoEnabled",
+    "M3-1": "confidence and fear from near miss, kill, cut made, loop lost, land lost, big capture; decay 4 s; shift Ambition, Caution, Aggression",
+    "M3-2": "grudge against the attacker of a cut exit or the player whose land grew, x 1.6 for 20 s",
+    "M3-3": "gesture steering (dead band, step correction, fading overshoot) for Roam, Expand, Patrol; rim avoidance kept",
+    "M3-4": "late reaction (0.25 x (1 - Skill)) and race misjudgment (0.2 x (1 - Skill)) per new threat",
+    "M3-5": "AiTraits.Generate (knobs within +-0.10, Skill +-0.08, name pool per archetype), used by BotFactory",
+    "M3-6": "BotFactory.Create(..., difficulty = 0.5), ApplyDifficulty, difficulty-dependent line-up; GameSession.CreateRound passes RoundDifficulty(country) = 0.25 + 0.65 x min(1, won / 20) read from EuropeProgress.Current.WonCount (neutral 0.5 without a country or on any failure); -aidiff overrides",
+    "M3-7": "attack desire x (1.25 + 0.2 x Aggression) against the leader, human included"
+  },
+  "items_skipped": [
+    {"item": "debug overlay (M1-F), public AiPercept/AiPlan API of section 5, full AiBenchKit and gate of 9.2, country-arena checks", "why": "outside the requested scope (M2 and M3 only) and code-only constraint"},
+    {"item": "isolated scenario tests for M2-2 and M2-5", "why": "the internals are private and InternalsVisibleTo was not to be added; they are exercised through the round statistics only"}
+  ],
+  "tests": {
+    "filter": "FullyQualifiedName~Ai",
+    "result": "17 passed, 0 failed (3 AiSmokeTests, 12 AiAdvancedTests, 1 AiSeparationTests, 1 legacy Bots_AttackAimsAtTheLethalSampleThenCutsAndKills matched by the filter), about 47 s",
+    "not_run": "the full Core suite (not allowed)"
+  },
+  "measured": {
+    "setup": "dotnet Debug, 60 Hz, Opportunist/Conqueror/Guardian/Hunter presets, classic rules unless stated",
+    "cuts_and_kills_6_seeds_240s": {"cuts": 36, "kills": 6, "rounds_with_cut": "6/6", "rounds_with_kill": "6/6", "simplified_build_for_comparison": "7 cuts, 0 kills in 3 rounds"},
+    "cuts_and_kills_14_seeds_240s": {"cuts": 84, "kills": 11, "rounds_with_cut": "14/14", "rounds_with_kill": "9 to 10 of 14"},
+    "cells_per_excursion": {"Conqueror": 963, "Hunter": 611, "Opportunist": 603, "Guardian": 359},
+    "patrol_time_share": {"Guardian": "34 %", "Opportunist": "21 %", "Hunter": "19 %", "Conqueror": "13 %"},
+    "cuts_per_archetype_6_seeds": {"Opportunist": 11, "Guardian": 10, "Hunter": 10, "Conqueror": 5},
+    "mean_loop_depth_u": {"Conqueror": 9.1, "Opportunist": 6.9, "Hunter": 6.1, "Guardian": 4.4},
+    "human_proxy_6_seeds": {"attacks_on_proxy": 32, "attacks_on_conqueror": 51, "attacks_on_hunter": 28, "attacks_on_guardian": 13, "proxy_alive": "4/6", "proxy_first": "1/6", "cuts_suffered_by_proxy": 7},
+    "lasso_6_seeds": {"rings_taken": 33, "curls_planned": 39, "pockets": 30, "rounds_with_pocket": "6/6"},
+    "intruders": {"episodes": 409, "cut": 15},
+    "mood_and_grudge_4_seeds_200s": {"near_misses": 29, "loops_lost": 19, "land_thefts": 37, "revenge_strikes": 14, "leader_strikes": 38, "mistakes": 32, "counter_attacks": 1},
+    "biomes_3_seeds_120s": {"Classic": "9 cuts, 0 kills", "Liquid v1.1": "16 cuts, 0 kills", "Fire v1.1": "10 cuts, 1 kill", "Electric v1.1": "15 cuts, 1 kill"},
+    "decision_cost": {"mean_ms_per_decision": 0.025, "decisions": 9603, "bytes_per_decision_after_warmup": 0, "target": "< 0.2 ms, 0 byte"}
+  },
+  "targets_not_met": [
+    "hunter cuts highest (9.2): hunters make 10 cuts against 11 for the opportunist; they attack as often but lose 11 loops to 1 for the guardian",
+    "attacks started on the human proxy above any single bot: 32 against 51 on the conqueror; raising HumanFocus to 5 only gave 36, so the number of feasible cuts on the proxy's trail is the limit",
+    "intruder trails cut in more than 60 % of cases (M2-3): 3.7 % of 409 intrusion episodes (all trailing heads on another living player's land, mostly shallow incursions), measured on all bots not on guardians only",
+    "counter attacks: 1 in 6 rounds, the acceptance of M2-4 (hunters win more races than they lose) could not be measured"
+  ],
+  "constants_changed": [
+    {"name": "DenialValue", "from": 0.45, "to": 0.7, "why": "any cut costs the owner its whole loop (rule v1.4)"},
+    {"name": "ChaseValue", "from": 0.5, "to": 0.6, "why": "more chases"},
+    {"name": "denial value scale", "from": "L/16", "to": "0.4 + L/20", "why": "short intruder trails are worth cutting"},
+    {"name": "FeasibleSlack", "from": 1.2, "to": 1.0, "why": "the bot must arrive before the victim is home; with ReactionLatency 0.25 s"},
+    {"name": "OutboundLife", "from": 0, "to": 1.0, "why": "a victim not heading home keeps its trail longer"},
+    {"name": "attack threshold", "from": 0.6, "to": "0.6 x (1 - 0.25 Aggression)", "why": "hunters take worse chances"},
+    {"name": "exposure penalty", "from": "Caution x exposure / 4", "to": "Caution x (1 - 0.5 Aggression) x exposure / 4", "why": "aggressive bots accept exposure"}
+  ],
+  "archetype_table_6_1": "unchanged (HumanFocus tried at 1.5/1.5/2.0/1.6, made no difference to the measured attacks, reverted)",
+  "not_verified": [
+    "Unity compile of GameSession.cs (RoundDifficulty uses EuropeProgress.Current, LaunchArgs.Value, NumberStyles); Core and tests compile in the dotnet loop only",
+    "country polygon arenas, probe, player build, anything visual (gestures, shapes, overlay)",
+    "hash equality of a full round at 30 and 144 fps (only the decision count was compared across tick rates)",
+    "the full Core test suite and the Unity EditMode run"
+  ],
+  "iteration_3": {
+    "date": "2026-11-27",
+    "status": "done, code only: no test written or run (designer's instruction), no Unity, no build; dotnet build of tools/CoreTests passes with 0 errors and 0 warnings",
+    "files": [
+      "Assets/Scripts/Core/Ai/AiAdapt.cs (new)",
+      "Assets/Scripts/Core/Ai/AiController.cs",
+      "Assets/Scripts/Core/Ai/AiCombat.cs",
+      "Assets/Scripts/Core/Ai/AiPlanner.cs",
+      "Assets/Scripts/Core/Ai/AiMood.cs",
+      "docs/BOT_AI_V2.md (section 15.5)",
+      "docs/ai_v2_advanced.json"
+    ],
+    "items_done": {
+      "I3-1 stalking": "at home, Aggression >= 0.5, outside the opening: walk to the own-land point nearest to the victim's likely way home (midpoint of head or 3 u ahead and its nearest land), 1.5 u inside; hold the next loop 1.5 + 2.5 x Aggression s per excursion (x (1 + 0.6 humanStalk) for the human); replaces the hunter border drift; not against the human in the gentle round",
+      "I3-2 self-preservation": "non-lethal strike trail cap MaxTrailLength x (1.1 - 0.3 Caution - 0.2 fear) (lethal 1.3); exposure cap (5 - 2.5 Caution) x (1 - 0.3 fear) s, x 1.4 lethal, counters exempt; +0.4 x (0.5 + Caution + fear) s safety margin while attacking; a trailing chase ends past MaxTrailLength x (0.85 - 0.2 fear)",
+      "I3-3 intruder interception": "at home, enemy head on own land, no feasible cut: aim at the earliest point ahead of the head on own land (1 u steps, 8 u) reached at most 0.6 s after the trail is there; Block kind, non-lethal, re-aimed each decision, else chase",
+      "I3-4 model of the human": "EMA of the human's loop length, cuts per minute, land vs mean bot land; humanStalk lengthens stalks and raises attention; humanAggro adds up to 0.5 s margin against the human; rubber band on HumanFocus clamp(1 + 0.35 (ratio - 1), 0.75, 1.35)",
+      "I3-5 attention": "two focused enemies refreshed every 4 to 7 decisions (danger + temptation x (0.5 + Aggression), stickiness 1.2); unfocused strikes x 0.8 desire, unfocused threats +0.12 s reaction",
+      "I3-6 reaction time": "x 0.7 close (6 u) and in front, x 1.3 from behind, +0.05 s per extra visible enemy, +0.12 s outside the focus",
+      "I3-7 hesitation and patrol variety": "once per stay at home, enemy head within 0.6 x SenseRadius: a draw below 0.3 + 0.5 Caution delays the plan 0.25 to 0.8 s; patrol angle 25 to 50 degrees per stay, 30 % side flip per stay, 35 % flip every 2 to 5 s"
+    },
+    "items_skipped": [
+      "feints (risk of reading as a bug, no visual review possible)",
+      "more frequent counter attacks (needs measurement; interacts with the new exposure cap)",
+      "a separate time-out stat of the human (the loop length carries it)",
+      "predicting the human's exit side from its history (more state, unclear gain)"
+    ],
+    "constants_added": [
+      {"name": "UnfocusedDesire", "value": 0.8}, {"name": "UnfocusedReaction", "value": "0.12 s"}, {"name": "FocusStickiness", "value": 1.2},
+      {"name": "FrontReactionScale", "value": 0.7}, {"name": "BehindReactionScale", "value": 1.3}, {"name": "FrontReactionRange", "value": "6 u"},
+      {"name": "BusyReaction", "value": "0.05 s"}, {"name": "StalkMinAggression", "value": 0.5}, {"name": "StalkMinTrail", "value": "4 u"},
+      {"name": "StalkMinHome", "value": "3 u"}, {"name": "StalkInset", "value": "PatrolInset (1.5 u)"}, {"name": "InterceptStep", "value": "1 u"},
+      {"name": "InterceptReach", "value": "8 u"}, {"name": "InterceptLate", "value": "0.6 s"}, {"name": "HuntMargin", "value": "0.4 s"},
+      {"name": "HumanWaryMargin", "value": "0.5 s"}, {"name": "HumanBandSlope", "value": 0.35}, {"name": "HumanBandMin", "value": 0.75},
+      {"name": "HumanBandMax", "value": 1.35}, {"name": "HesitateRadiusFactor", "value": 0.6}, {"name": "patrol angle", "value": "25 to 50 degrees (was 35)"}
+    ],
+    "constants_changed": [
+      {"name": "strike trail cap", "from": "MaxTrailLength x 1.3 for every strike", "to": "x 1.3 lethal, x (1.1 - 0.3 Caution - 0.2 fear) otherwise", "why": "hunters overextend while chasing"}
+    ],
+    "new_public_surface": ["Stalks", "Intercepts", "Hesitations", "FocusA", "FocusB (read-only)"],
+    "not_verified": [
+      "every behaviour of this iteration (no test, no bench, no Unity run)",
+      "the effect on the 15.4 figures: cuts, kills, loops lost by hunters, attacks on the proxy, intruder cut rate",
+      "decision cost and allocation, determinism and tick-rate tests (they compile, they were not run)",
+      "Unity compile of the new file AiAdapt.cs (needs its .meta from the setup step)"
+    ]
+  }
+}

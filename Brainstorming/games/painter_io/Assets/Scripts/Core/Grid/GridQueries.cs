@@ -5,6 +5,20 @@ namespace PainterIO.Core
     /// <summary>Spatial queries on the ownership grid for bots, the spark HUD distance and the ring spawner (contract 5.3).</summary>
     public static class GridQueries
     {
+        /// <summary>The historical NearestOwned radius of the bots and the spark HUD distance (u).</summary>
+        public const double DefaultSearchRadius = 100.0;
+
+        /// <summary>
+        /// Contract 34 (configurable country size): a NearestOwned radius that covers the whole grid, max(DefaultSearchRadius,
+        /// grid diagonal). The default 512 grid has a 90.5 u diagonal, so it stays exactly DefaultSearchRadius there (every
+        /// pinned value unchanged); a x 5 country (1144 cells, 143 u side) gets its 202 u diagonal.
+        /// </summary>
+        public static double CoverRadius(OwnerGrid g)
+        {
+            if (g == null) throw new ArgumentNullException(nameof(g));
+            return Math.Max(DefaultSearchRadius, g.Size * g.CellSize * Math.Sqrt(2.0));
+        }
+
         /// <summary>
         /// Nearest cell owned by owner (Euclidean distance from p to the cell center) within maxRadius (distance &lt;=
         /// maxRadius). Exact ring search: Chebyshev rings of cells around the cell of p (clamped into the grid) are scanned

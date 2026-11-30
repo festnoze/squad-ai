@@ -119,6 +119,7 @@ namespace PainterIO.Runtime
             switch (e.Type)
             {
                 case SimEventType.SpeedBoosted:
+                case SimEventType.BoostStarted:   // rule v2.0: the Boost field bonus bursts the same aura
                     fx.BoostStart = now;
                     break;
                 case SimEventType.ShieldStarted:
@@ -195,7 +196,7 @@ namespace PainterIO.Runtime
                 }
 
                 // KillSpeedBoost: aura per level, burst on each boost.
-                double multiplier = p.SpeedMultiplier;
+                double multiplier = view.TotalSpeedMultiplier(i);   // rule v2.0: the Boost field bonus counts, whatever the biome
                 float burstAge = now - fx.BoostStart;
                 float burst = burstAge >= 0f && burstAge < BoostBurstSeconds ? 1f - burstAge / BoostBurstSeconds : 0f;
                 if ((multiplier > 1.0 + 1e-6 || burst > 0f) && visible && ctx.IsOnScreen(pos, 2f))
@@ -211,7 +212,7 @@ namespace PainterIO.Runtime
                 {
                     double end = view.ShieldEndTime(i);
                     float remaining = (float)Math.Max(0.0, end - renderTime);
-                    float duration = ShieldDuration(traits);
+                    float duration = ShieldDuration(traits, sim.Config);
                     float popAge = now - fx.ShieldStart;
                     float pop = popAge >= 0f && popAge < FilmPopSeconds ? 1f - popAge / FilmPopSeconds : 0f;
                     float scale = popAge >= 0f && popAge < FilmPopSeconds ? PopScale(popAge / FilmPopSeconds) : 1f;
@@ -301,6 +302,18 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>KillShield's Duration of the round (its default when unset), for the timer ring.</summary>
+        /// <summary>
+        /// Rule v2.0: the full length of a shield on this round, for the timer ring: the KillShield duration and the Shield bonus
+        /// duration (the longer one when both exist), the KillShield default when neither does.
+        /// </summary>
+        public static float ShieldDuration(RuleTraits traits, SimConfig config)
+        {
+            float kill = traits != null && traits.Has(TraitId.KillShield) ? ShieldDuration(traits) : 0f;
+            float bonus = config != null && config.ShieldBonus.Enabled ? (float)config.ShieldBonus.Duration : 0f;
+            float longest = Mathf.Max(kill, bonus);
+            return longest > 1e-3f ? longest : ShieldDuration(traits);
+        }
+
         public static float ShieldDuration(RuleTraits traits)
         {
             TraitSpec spec = traits?.Get(TraitId.KillShield);

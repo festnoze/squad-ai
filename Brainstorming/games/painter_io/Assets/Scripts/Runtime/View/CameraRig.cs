@@ -92,6 +92,7 @@ namespace PainterIO.Runtime
         private int leader = -1;
 
         private float scale = 1f;
+        private float displayScale = 1f;
         private bool wasChased, returning;
         private float returnFrom, returnTime;
 
@@ -114,7 +115,7 @@ namespace PainterIO.Runtime
         public Camera Camera => cam;
 
         /// <summary>The current view scale (1 = 18 u wide in portrait, 20 u high in landscape).</summary>
-        public float ViewScale => scale;
+        public float ViewScale => displayScale;
 
         /// <summary>What the rig did during the last LateUpdate.</summary>
         public CameraMode Mode { get; private set; } = CameraMode.Attract;
@@ -207,6 +208,12 @@ namespace PainterIO.Runtime
             }
         }
 
+        /// <summary>Applies the player's magnification to a camera view scale.</summary>
+        public static float MagnifiedViewScale(float viewScale, float zoom)
+        {
+            return viewScale / Mathf.Max(1, zoom);
+        }
+
         /// <summary>Smoothstep from `from` to `to` over duration seconds; t is the time since the start.</summary>
         public static float SmoothReturn(float from, float to, float t, float duration)
         {
@@ -256,6 +263,12 @@ namespace PainterIO.Runtime
         public static Vector2 ClampCenter(Vector2 center, float halfWidth, float halfHeight)
         {
             return ClampCenter(center, halfWidth, halfHeight, (float)Tuning.ArenaHalfSize, ArenaOverscan);
+        }
+
+        /// <summary>Contract 34: the arena half size of a session (its Simulation's, a country can be bigger), Tuning's without one.</summary>
+        public static float ArenaHalfOf(GameSession s)
+        {
+            return s != null && s.Sim != null ? (float)s.Sim.Arena.HalfSize : (float)Tuning.ArenaHalfSize;
         }
 
         private static void Extend(ref float halfW, ref float halfH, Vector2 center, Vector2 p)
@@ -359,6 +372,8 @@ namespace PainterIO.Runtime
             float aspect = Aspect(cam);
             GameSession s = director != null ? director.Session : null;
             if (s != null && s.IsClosed) s = null;
+            float arenaHalf = ArenaHalfOf(s);   // contract 34: the clamp follows the round's arena
+            float zoom = s != null && !s.IsAttract && s.HumanIndex >= 0 ? SaveData.CameraZoom : 1f;
 
             Vector2 target = followTarget;
             float halfLife = HoldHalfLife;
@@ -440,18 +455,19 @@ namespace PainterIO.Runtime
                 wasChased = chased;
                 returning = false;
                 velocity = Vector2.zero;
-                float o = OrthoSizeFor(aspect, scale);
-                position = ClampCenter(target, o * aspect, o);
+                float o = OrthoSizeFor(aspect, MagnifiedViewScale(scale, zoom));
+                position = ClampCenter(target, o * aspect, o, arenaHalf, ArenaOverscan);
             }
             else UpdateZoom(dt, chased, chaseScaleTarget, zoomBase);
 
-            float ortho = OrthoSizeFor(aspect, scale);
+            displayScale = MagnifiedViewScale(scale, zoom);
+            float ortho = OrthoSizeFor(aspect, displayScale);
             float halfH = ortho, halfW = ortho * aspect;
             cam.orthographicSize = ortho;
 
-            Vector2 goal = ClampCenter(target, halfW, halfH);
+            Vector2 goal = ClampCenter(target, halfW, halfH, arenaHalf, ArenaOverscan);
             CriticalSpring(ref position, ref velocity, goal, halfLife, dt);
-            Vector2 clamped = ClampCenter(position, halfW, halfH);
+            Vector2 clamped = ClampCenter(position, halfW, halfH, arenaHalf, ArenaOverscan);
             if (clamped.x != position.x) velocity.x = 0f;
             if (clamped.y != position.y) velocity.y = 0f;
             position = clamped;
@@ -611,6 +627,7 @@ namespace PainterIO.Runtime
             private readonly List<Image> lines = new List<Image>();
             private readonly List<float> lineCoords = new List<float>();
             private readonly List<bool> lineVertical = new List<bool>();
+            private readonly int edgeStart;   // index of the first of the four arena edge lines
             private readonly Image[] heads = new Image[8];
             private readonly Image[] dots = new Image[TrailDots];
             private readonly Image front, home;
@@ -624,14 +641,20 @@ namespace PainterIO.Runtime
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 canvas.sortingOrder = 30000;
                 root = (RectTransform)go.transform;
-                float half = (float)Tuning.ArenaHalfSize;
-                for (int c = -(int)half; c <= (int)half; c += GridStep)
+                // Contract 34: grid lines for the largest arena (Update shows those inside the round's arena), then the
+                // four edge lines, placed at the round's half size in Update.
+                int maxHalf = Mathf.CeilToInt((float)ArenaScale.HalfSizeFor(ArenaScale.MaxAreaFactor));
+                for (int c = -(maxHalf / GridStep) * GridStep; c <= maxHalf; c += GridStep)
                 {
-                    bool edge = Mathf.Abs(Mathf.Abs(c) - half) < 0.01f;
-                    Color color = edge ? new Color(1f, 1f, 1f, 0.55f) : new Color(1f, 1f, 1f, 0.12f);
-                    AddLine(c, true, color);
-                    AddLine(c, false, color);
+                    AddLine(c, true, new Color(1f, 1f, 1f, 0.12f));
+                    AddLine(c, false, new Color(1f, 1f, 1f, 0.12f));
                 }
+                edgeStart = lines.Count;
+                Color edgeColor = new Color(1f, 1f, 1f, 0.55f);
+                AddLine(-1f, true, edgeColor);
+                AddLine(1f, true, edgeColor);
+                AddLine(-1f, false, edgeColor);
+                AddLine(1f, false, edgeColor);
                 for (int k = 0; k < dots.Length; k++) dots[k] = MakeImage("dot", Color.white, 3f);
                 for (int k = 0; k < heads.Length; k++) heads[k] = MakeImage("head", Color.white, 10f);
                 front = MakeImage("front", Color.white, 12f);
@@ -685,11 +708,16 @@ namespace PainterIO.Runtime
             {
                 Camera cam = rig.cam;
                 float ppu = cam.pixelHeight / (2f * cam.orthographicSize);
-                float half = (float)Tuning.ArenaHalfSize;
+                float half = ArenaHalfOf(s);
                 for (int k = 0; k < lines.Count; k++)
                 {
-                    float c = lineCoords[k];
-                    bool edge = Mathf.Abs(Mathf.Abs(c) - half) < 0.01f;
+                    bool edge = k >= edgeStart;
+                    float c = edge ? Mathf.Sign(lineCoords[k]) * half : lineCoords[k];
+                    if (!edge && Mathf.Abs(c) >= half - 0.01f)
+                    {
+                        lines[k].enabled = false;
+                        continue;
+                    }
                     float thick = edge ? 2f : 1f;
                     Vector2 mid = ToScreen(cam, lineVertical[k] ? new Vector2(c, 0f) : new Vector2(0f, c));
                     Vector2 size = lineVertical[k] ? new Vector2(thick, 2f * half * ppu) : new Vector2(2f * half * ppu, thick);

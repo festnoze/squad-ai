@@ -63,6 +63,13 @@ namespace PainterIO.Runtime
         public const int DirtyGrowCells = 11;
         /// <summary>Upsampling factor of the field and height textures (512 mask -> 1024 field).</summary>
         public const int FieldScale = 2;
+        /// <summary>
+        /// Contract 34: the field and height textures upsample by FieldScale only while their side stays within this
+        /// (a x 2 or x 3 country: 1448 or 1772); a larger grid (a x 5 country, 1144 cells: 2288) keeps them at the mask
+        /// resolution (FieldScaleInUse = 1), which saves 63 MB of RGBA16F render textures on a phone at the cost of
+        /// territory contours interpolated over 0.125 u texels instead of 0.0625 u and a crease twice as wide.
+        /// </summary>
+        public const int MaxFieldSide = 2048;
         /// <summary>Reveal value of cells present at bind time (and of reveals older than RevealForgetSeconds after a rebase).</summary>
         public const float RevealNever = -1000f;
         /// <summary>The reveal epoch moves to now when the clock is this far from it (keeps half precision under 1/64 s).</summary>
@@ -160,6 +167,7 @@ namespace PainterIO.Runtime
         private readonly List<int> scratch = new List<int>();
 
         private int size;                    // grid (mask) size in cells
+        private int fieldScale = FieldScale; // upsampling of field and height for this size (contract 34, MaxFieldSide)
         private Texture2D visualMask;
         private Texture2D pocketMask;
         private Texture2D revealTex;
@@ -223,8 +231,17 @@ namespace PainterIO.Runtime
         /// <summary>The bound session (null before the first SessionStarted).</summary>
         public GameSession Session => session;
 
-        /// <summary>Mask and grid size in cells (512 with the default tuning).</summary>
+        /// <summary>Mask and grid size in cells (512 with the default tuning, the round's grid size after a Bind).</summary>
         public int Size => size;
+
+        /// <summary>Contract 34: the upsampling of the field and height textures for the current size (2, or 1 above MaxFieldSide).</summary>
+        public int FieldScaleInUse => fieldScale;
+
+        /// <summary>Field and height scale for a mask side: FieldScale while size x FieldScale &lt;= MaxFieldSide, else 1.</summary>
+        public static int FieldScaleFor(int maskSize)
+        {
+            return maskSize * FieldScale <= MaxFieldSide ? FieldScale : 1;
+        }
 
         /// <summary>The CPU-side visual mask (RGBA32 linear, channel per player).</summary>
         public Texture2D VisualMask => visualMask;
@@ -951,6 +968,7 @@ namespace PainterIO.Runtime
         private void Allocate(int gridSize)
         {
             size = Mathf.Max(8, gridSize);
+            fieldScale = FieldScaleFor(size);
             int cellCount = size * size;
             visual = new byte[cellCount];
             cellWave = new int[cellCount];
@@ -993,8 +1011,8 @@ namespace PainterIO.Runtime
             pingA = NewTarget("PIO TerritoryPingA", size, fieldFormat);
             pingB = NewTarget("PIO TerritoryPingB", size, fieldFormat);
             pingC = NewTarget("PIO TerritoryPingC", size, fieldFormat);
-            field = NewTarget("PIO TerritoryField", size * FieldScale, fieldFormat);
-            height = NewTarget("PIO TerritoryHeight", size * FieldScale, fieldFormat);
+            field = NewTarget("PIO TerritoryField", size * fieldScale, fieldFormat);
+            height = NewTarget("PIO TerritoryHeight", size * fieldScale, fieldFormat);
             int domeGrid = DomeGridSize(size);
             domeH = NewTarget("PIO TerritoryDomeH", domeGrid, fieldFormat);
             domeV = NewTarget("PIO TerritoryDomeV", domeGrid, fieldFormat);
@@ -1108,8 +1126,8 @@ namespace PainterIO.Runtime
                 if (cells.width >= size && cells.height >= size) full = true;
             }
             var maskTexel = new Vector4(1f / size, 1f / size, size, size);
-            int big = size * FieldScale;
-            var bigCells = new RectInt(cells.x * FieldScale, cells.y * FieldScale, cells.width * FieldScale, cells.height * FieldScale);
+            int big = size * fieldScale;
+            var bigCells = new RectInt(cells.x * fieldScale, cells.y * fieldScale, cells.width * fieldScale, cells.height * fieldScale);
 
             cmd.Clear();
             cmd.SetGlobalVector(IdArenaRect, ArenaRect());
@@ -1176,7 +1194,7 @@ namespace PainterIO.Runtime
         private void Publish()
         {
             if (field == null || height == null) return;
-            int big = size * FieldScale;
+            int big = size * fieldScale;
             Shader.SetGlobalTexture(IdField, field);
             Shader.SetGlobalTexture(IdHeight, height);
             Shader.SetGlobalVector(IdTexel, new Vector4(1f / big, 1f / big, big, big));

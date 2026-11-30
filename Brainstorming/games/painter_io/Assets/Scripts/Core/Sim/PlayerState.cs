@@ -101,6 +101,16 @@ namespace PainterIO.Core
         public bool Shielded => ShieldEnd > double.NegativeInfinity;
 
         /// <summary>
+        /// Rule v2.0 (contract 35): time the Boost field bonus ends, double.NegativeInfinity when not boosted. The tick speed of
+        /// section 6 step 1 is multiplied by SimConfig.BoostSpeedFactor for every tick that starts before this time; the
+        /// BonusSpawner clears it (BoostEnded) at the end of the tick that reaches it, and an elimination clears it silently.
+        /// </summary>
+        public double BoostEnd = double.NegativeInfinity;
+
+        /// <summary>True while boosted (BoostEnd set). Alive players only carry a boost.</summary>
+        public bool Boosted => BoostEnd > double.NegativeInfinity;
+
+        /// <summary>
         /// Rule v1.6 (contract 30, api addition): number of kill inheritance bridges this player made (InheritanceBridged
         /// events). Bots read it to re-pick their closure target after their territory was joined; 0 in classic rounds.
         /// </summary>

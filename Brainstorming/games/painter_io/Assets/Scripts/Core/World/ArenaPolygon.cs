@@ -60,6 +60,76 @@ namespace PainterIO.Core
             return inside;
         }
 
+        /// <summary>
+        /// Contains for a row of points (xs[k], y), k in [0, count), xs ascending: inside[k] = Contains(new Vec2d(xs[k], y)),
+        /// bit for bit (same crossing formula, same boundary rules: a vertex, a point of a horizontal edge on the row and an
+        /// exact crossing count as inside). O(edges log edges + count) per row instead of O(edges x count): the OwnerGrid
+        /// constructor of a country (contract 34, 5 times more cells at x 5) uses it.
+        /// </summary>
+        public void ContainsRow(double y, double[] xs, int count, bool[] inside)
+        {
+            if (xs == null) throw new ArgumentNullException(nameof(xs));
+            if (inside == null) throw new ArgumentNullException(nameof(inside));
+            if (count < 0 || count > xs.Length || count > inside.Length) throw new ArgumentOutOfRangeException(nameof(count));
+            int n = vertices.Length;
+            double[] crossings = new double[n];
+            int m = 0;
+            double[] specialLo = null, specialHi = null;
+            int specials = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vec2d a = vertices[i];
+                Vec2d b = vertices[(i + 1) % n];
+                if (a.Y == y) AddSpecial(ref specialLo, ref specialHi, ref specials, a.X, a.X);   // point == a
+                if (a.Y == b.Y)
+                {
+                    if (y == a.Y) AddSpecial(ref specialLo, ref specialHi, ref specials, Math.Min(a.X, b.X), Math.Max(a.X, b.X));
+                    continue;
+                }
+                if ((a.Y > y) == (b.Y > y)) continue;
+                crossings[m++] = a.X + (y - a.Y) * edges[i].X / edges[i].Y;
+            }
+            Array.Sort(crossings, 0, m);
+            int ptr = 0;
+            for (int k = 0; k < count; k++)
+            {
+                double px = xs[k];
+                while (ptr < m && crossings[ptr] < px) ptr++;
+                bool result;
+                if (ptr < m && crossings[ptr] == px) result = true;   // exact crossing: on the boundary
+                else result = ((m - ptr) & 1) == 1;                  // crossings strictly right of the point
+                if (!result && specials > 0)
+                {
+                    for (int s = 0; s < specials; s++)
+                    {
+                        if (px >= specialLo[s] && px <= specialHi[s])
+                        {
+                            result = true;
+                            break;
+                        }
+                    }
+                }
+                inside[k] = result;
+            }
+        }
+
+        private static void AddSpecial(ref double[] lo, ref double[] hi, ref int count, double from, double to)
+        {
+            if (lo == null)
+            {
+                lo = new double[4];
+                hi = new double[4];
+            }
+            else if (count == lo.Length)
+            {
+                Array.Resize(ref lo, count * 2);
+                Array.Resize(ref hi, count * 2);
+            }
+            lo[count] = from;
+            hi[count] = to;
+            count++;
+        }
+
         public double Distance(Vec2d point, out Vec2d outward)
         {
             bool inside = false;

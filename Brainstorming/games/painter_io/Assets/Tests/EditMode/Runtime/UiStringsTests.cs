@@ -69,11 +69,11 @@ namespace PainterIO.Tests
             Assert.AreEqual("Sors de ta couleur et reviens pour agrandir ton terrain.", Strings.Get("tut.exit", Fr));
             Assert.AreEqual("On a coupé ton trait ! Rentre avant l’étincelle pour rester en vie.", Strings.Get("tut.cut", Fr), "contract 24 (v1.4)");
             Assert.AreEqual("Your thread was cut! Get home before the spark to stay alive.", Strings.Get("tut.cut", En));
-            Assert.AreEqual("Lasso ! Recroise ton fil pour enfermer une poche, puis rentre.", Strings.Get("tut.lasso", Fr));
+            Assert.AreEqual("Lasso ! À chaque sortie, recroise ton fil pour enfermer une poche, puis rentre.", Strings.Get("tut.lasso", Fr), "rule v2.0 wording");
             Assert.AreEqual("Glisse ton doigt pour diriger", Strings.Get("hint.steer", Fr));
             Assert.AreEqual("Swipe to steer", Strings.Get("hint.steer", En));
             Assert.AreEqual("JOUER", Strings.Get("menu.play", Fr));
-            Assert.AreEqual("Réglages de test", Strings.Get("options.test_settings", Fr));
+            Assert.AreEqual("Pouvoirs", Strings.Get("menu.powers", Fr));
             Assert.AreEqual("Quitter ?", Strings.Get("quit.title", Fr));
             Assert.AreEqual("Sauvé de justesse : boucle perdue.", Strings.Get("results.saved_close", Fr), "contract 24 (v1.4)");
             Assert.AreEqual("Saved by a hair: loop lost.", Strings.Get("results.saved_close", En));

@@ -22,7 +22,13 @@ namespace PainterIO.Core
         private readonly List<SimEvent> lastEvents = new List<SimEvent>();
         private readonly EventResolver resolver;
         private readonly RingSpawner ringSpawner;
+        private readonly BonusSpawner bonusSpawner;
         private readonly SimSetup setup;
+
+        // Rule v2.0 (contract 35): the field bonuses, one slot per BonusType (null = none on the field) and the time each
+        // type may spawn next. Never touched while SimConfig.BonusesEnabled is false.
+        private readonly Bonus[] bonuses = new Bonus[2];
+        private readonly double[] nextBonusTime = new double[2];
 
         // Biome traits (docs/BIOME_TRAITS.md section 4). Empty / false / "" in classic rounds, where none of the trait
         // code paths runs, so the classic simulation and its StateHash are bit-identical to the ones without traits.
@@ -76,6 +82,9 @@ namespace PainterIO.Core
             NextRingTime = Config.LassoFirstSpawn;
             HumanIndex = setup != null ? setup.HumanIndex : 0;
             ForcedRingPos = setup != null ? setup.ForcedRingPos : null;
+            ForcedBonusPos = setup != null ? setup.ForcedBonusPos : null;
+            nextBonusTime[(int)BonusType.Boost] = Config.BoostBonus.SpawnInterval;
+            nextBonusTime[(int)BonusType.Shield] = Config.ShieldBonus.SpawnInterval;
 
             players = new PlayerState[n];
             EliminatedRank = new int[n];
@@ -152,6 +161,8 @@ namespace PainterIO.Core
                            || (Inheritance != null && Inheritance.Share > 0.0 && Config.InheritanceBridge != InheritanceBridgeRule.Off);
             // Rule v1.9 (contract 33): a riding head moves BorderRideFactor times faster, so the check covers that factor too.
             if (Config.BorderRide == BorderRideRule.On && Config.BorderRideFactor > 1.0) maxFactor *= Config.BorderRideFactor;
+            // Rule v2.0 (contract 35): a boosted head moves BoostSpeedFactor times faster.
+            if (Config.BoostBonus.Enabled && Config.BoostSpeedFactor > 1.0) maxFactor *= Config.BoostSpeedFactor;
             if (maxFactor > 1.0 && !(Config.HeadGrace > Config.PawnSpeed * maxFactor * Config.Dt))
                 throw new ArgumentException("HeadGrace (" + Config.HeadGrace + ") must exceed PawnSpeed x max trait speed factor x Dt ("
                                             + Config.PawnSpeed * maxFactor * Config.Dt + ", traits " + traitKey
@@ -159,6 +170,7 @@ namespace PainterIO.Core
 
             resolver = new EventResolver(this);
             ringSpawner = new RingSpawner(Config.Seed);
+            bonusSpawner = new BonusSpawner(Config.Seed);
         }
 
         public SimConfig Config { get; }
@@ -178,6 +190,22 @@ namespace PainterIO.Core
         public Ring Ring { get; internal set; }
         public double NextRingTime { get; internal set; }
 
+        /// <summary>Rule v2.0: the bonus of that type on the field, null when there is none (always null with the bonus disabled).</summary>
+        public Bonus BonusOnField(BonusType type) => bonuses[(int)type];
+
+        /// <summary>Rule v2.0: the time the bonus of that type may spawn next (it spawns at the first tick end at or after it).</summary>
+        public double NextBonusTime(BonusType type) => nextBonusTime[(int)type];
+
+        internal void SetBonus(BonusType type, Bonus bonus) => bonuses[(int)type] = bonus;
+
+        internal void SetNextBonusTime(BonusType type, double time) => nextBonusTime[(int)type] = time;
+
+        /// <summary>Rule v2.0: PlayerState.SpeedMultiplier x BoostSpeedFactor while boosted at 'time' (exactly SpeedMultiplier otherwise).</summary>
+        internal double SpeedMultiplierAt(PlayerState p, double time)
+        {
+            return p.BoostEnd > time ? p.SpeedMultiplier * Config.BoostSpeedFactor : p.SpeedMultiplier;
+        }
+
         /// <summary>Events of the last Step, in resolution order.</summary>
         public IReadOnlyList<SimEvent> LastEvents => lastEvents;
 
@@ -191,6 +219,7 @@ namespace PainterIO.Core
         internal PlayerState[] PlayerArray => players;
         internal int HumanIndex { get; }
         internal Vec2d? ForcedRingPos { get; }
+        internal Vec2d? ForcedBonusPos { get; }
 
         // ------------------------------------------------------------------------------------------------------------
         // Trait plumbing (docs/BIOME_TRAITS.md sections 4 and 6). Internal: traits live in this assembly.
@@ -341,6 +370,7 @@ namespace PainterIO.Core
                 }
                 if (Ended) return;
                 ringSpawner.Run(this);
+                if (Config.BonusesEnabled) bonusSpawner.Run(this);
                 if (Tick >= EndTick && !Ended)
                 {
                     // Defensive: TimeUp is a candidate of the last tick, so the round has ended by now.
@@ -475,6 +505,28 @@ namespace PainterIO.Core
                 h = HashLong(h, p.Pocket.Count);
             }
             if (Ring != null) h = HashVec(h, Ring.Pos);
+            if (Config.BonusesEnabled)
+            {
+                // Rule v2.0 (contract 35): the bonus state, only when a bonus is enabled (disabled keeps every hash).
+                for (int b = 0; b < bonuses.Length; b++)
+                {
+                    h = HashByte(h, (byte)(bonuses[b] != null ? 1 : 0));
+                    if (bonuses[b] != null)
+                    {
+                        h = HashVec(h, bonuses[b].Pos);
+                        h = HashLong(h, Round9(bonuses[b].ExpireTime));
+                    }
+                    else
+                    {
+                        h = HashLong(h, Round9(nextBonusTime[b]));
+                    }
+                }
+                for (int i = 0; i < players.Length; i++)
+                {
+                    h = HashLong(h, Round9(players[i].BoostEnd));
+                    h = HashLong(h, Round9(players[i].ShieldEnd));
+                }
+            }
             if (Config.BorderRide == BorderRideRule.On)
             {
                 // Rule v1.9 (contract 33): the ride state, only when the rule is on (Off keeps every hash).
@@ -565,7 +617,7 @@ namespace PainterIO.Core
             if (v.Spark != null || !v.Alive || v.Home || v.Shielded) return;
             v.Spark = new Spark
             {
-                SCut = sCut, TimeCut = Time, Attacker = attacker, S = sCut, PrevS = sCut, Speed = Config.SparkSpeedOf(v.SpeedMultiplier),
+                SCut = sCut, TimeCut = Time, Attacker = attacker, S = sCut, PrevS = sCut, Speed = Config.SparkSpeedOf(SpeedMultiplierAt(v, Time)),
                 ExitWasCutBefore = v.ExitWasCut,
             };
             v.ExitWasCut = true;
@@ -582,6 +634,12 @@ namespace PainterIO.Core
         public void DebugPlaceRing(Vec2d pos)
         {
             Ring = new Ring { Pos = pos, SpawnTime = Time };
+        }
+
+        /// <summary>Places (or moves) the bonus of that type now (tests): SpawnTime = Time, ExpireTime = Time + BonusLifetime.</summary>
+        public void DebugPlaceBonus(BonusType type, Vec2d pos)
+        {
+            bonuses[(int)type] = new Bonus { Type = type, Pos = pos, SpawnTime = Time, ExpireTime = Time + Config.BonusLifetime };
         }
 
         // ------------------------------------------------------------------------------------------------------------

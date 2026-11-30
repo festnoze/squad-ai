@@ -21,7 +21,7 @@ namespace PainterIO.Runtime
         {
             "pause.title", "pause.resume", "pause.restart", "pause.menu", "quit.title", "quit.yes", "quit.no", "hint.steer",
             "toast.spark_kill", "results.saved_close", "results.last_survivor", "results.all_eliminated", "results.stats",
-            "results.tuning_modified", "options.test_settings", "name.you", "name.color0", "name.color1", "name.color2",
+            "results.tuning_modified", "menu.powers", "name.you", "name.color0", "name.color1", "name.color2",
             "name.color3",
         };
 
@@ -43,6 +43,9 @@ namespace PainterIO.Runtime
             { "menu.title", "Painter.io" },
             { "menu.play", "JOUER" },
             { "menu.options", "Options" },
+            // Rule v2.0: the Powers page (button of the menu, title of the page). The rows come from PowerSettings.Texts.
+            { "menu.powers", "Pouvoirs" },
+            { "powers.title", "Pouvoirs et règles" },
             { "menu.color", "Ta couleur" },
             { "menu.best", "Meilleur : {0} · {1}" },
             { "menu.wins.one", "{0} victoire" },
@@ -58,42 +61,29 @@ namespace PainterIO.Runtime
             { "options.title", "Options" },
             { "options.sound", "Son" },
             { "options.haptics", "Vibrations" },
-            { "options.lasso", "Bonus lasso" },
             { "options.language", "Langue" },
             { "options.lang_fr", "FR" },
             { "options.lang_en", "EN" },
             { "options.quality", "Qualité" },
+            { "options.zoom", "Zoom" },
             { "options.quality_auto", "Auto" },
             { "options.quality_high", "Haute" },
             { "options.quality_medium", "Moyenne" },
             { "options.quality_low", "Basse" },
+            // Contract 34: the size of the countries (area factor of country rounds).
+            { "options.country_size", "Taille des pays" },
+            { "options.country_size_1", "×1" },
+            { "options.country_size_2", "×2" },
+            { "options.country_size_3", "×3" },
+            { "options.country_size_5", "×5" },
             { "options.version", "Version {0}" },
-            { "options.test_settings", "Réglages de test" },
-            { "options.spark", "Vitesse étincelle" },
-            { "options.round", "Durée de manche" },
-            { "options.ring", "Délai anneau" },
             { "options.factor_value", "× {0}" },
             { "options.seconds_value", "{0} s" },
             { "options.minutes_value", "{0} min" },
-            { "options.reset", "Réinitialiser" },
             { "options.close", "Fermer" },
 
-            // Wave D-2 (docs/BIOME_TRAITS.md sections 5 and 7): the biome rules toggle and the hidden trait matrix.
-            { "options.biome_rules", "Règles des biomes" },
-            { "options.biome_rules_on", "Chaque biome a ses règles" },
-            { "options.classic_rules", "Règles classiques" },
-            { "options.trait_matrix", "Traits des biomes" },
-            { "options.matrix_note", "S’applique à la prochaine manche et au menu" },
-            { "options.matrix_classic", "Règles classiques actives : la matrice attend" },
+            // Back button of the Powers page.
             { "options.back", "Retour" },
-            { "options.col_liquid", "L" },
-            { "options.col_fire", "F" },
-            { "options.col_electric", "E" },
-
-            // Wave D-2: the rules of the selected biome under the menu cards.
-            { "menu.rules_classic", "Règles classiques : les mêmes règles partout" },
-            { "menu.rules_none", "Aucune règle spéciale dans ce biome" },
-            { "menu.rules_more", "+{0}" },
 
             // Wave D-2 (BIOME_TRAITS 2 and 7): one name and one short description per trait (Strings key trait.<Id>.name /
             // trait.<Id>.desc, Id = the TraitId name). The descriptions take the trait's parameters (TraitText.Describe).
@@ -133,6 +123,7 @@ namespace PainterIO.Runtime
             { "toast.speed", "Vitesse +{0} %" },
             { "toast.speed_max", "Vitesse max : +{0} %" },
             { "toast.shield", "Invincible {0} s" },
+            { "toast.boost", "Boost ! {0} s" },
             { "toast.shield_quench", "Invincible {0} s : étincelle éteinte !" },
             { "toast.quenched_return", "Étincelle éteinte : boucle perdue." },
             { "hud.speed", "+{0} %" },
@@ -144,7 +135,7 @@ namespace PainterIO.Runtime
             { "hint.steer", "Glisse ton doigt pour diriger" },
             { "tut.exit", "Sors de ta couleur et reviens pour agrandir ton terrain." },
             { "tut.cut", "On a coupé ton trait ! Rentre avant l’étincelle pour rester en vie." },
-            { "tut.lasso", "Lasso ! Recroise ton fil pour enfermer une poche, puis rentre." },
+            { "tut.lasso", "Lasso ! À chaque sortie, recroise ton fil pour enfermer une poche, puis rentre." },
             // Wave C (rules-01): shown once, at the first unchased return after an uncharged crossing of the own trail.
             { "tut.selfcross", "Recroiser ton fil ouvre ta boucle : rentre sans le recroiser pour tout peindre." },
 
@@ -214,6 +205,8 @@ namespace PainterIO.Runtime
             { "menu.title", "Painter.io" },
             { "menu.play", "PLAY" },
             { "menu.options", "Options" },
+            { "menu.powers", "Powers" },
+            { "powers.title", "Powers and rules" },
             { "menu.color", "Your color" },
             { "menu.best", "Best: {0} · {1}" },
             { "menu.wins.one", "{0} win" },
@@ -227,40 +220,27 @@ namespace PainterIO.Runtime
             { "options.title", "Options" },
             { "options.sound", "Sound" },
             { "options.haptics", "Vibration" },
-            { "options.lasso", "Lasso bonus" },
             { "options.language", "Language" },
             { "options.lang_fr", "FR" },
             { "options.lang_en", "EN" },
             { "options.quality", "Quality" },
+            { "options.zoom", "Zoom" },
             { "options.quality_auto", "Auto" },
             { "options.quality_high", "High" },
             { "options.quality_medium", "Medium" },
             { "options.quality_low", "Low" },
+            { "options.country_size", "Country size" },
+            { "options.country_size_1", "×1" },
+            { "options.country_size_2", "×2" },
+            { "options.country_size_3", "×3" },
+            { "options.country_size_5", "×5" },
             { "options.version", "Version {0}" },
-            { "options.test_settings", "Test settings" },
-            { "options.spark", "Spark speed" },
-            { "options.round", "Round length" },
-            { "options.ring", "Ring delay" },
             { "options.factor_value", "× {0}" },
             { "options.seconds_value", "{0} s" },
             { "options.minutes_value", "{0} min" },
-            { "options.reset", "Reset" },
             { "options.close", "Close" },
 
-            { "options.biome_rules", "Biome rules" },
-            { "options.biome_rules_on", "Each biome has its own rules" },
-            { "options.classic_rules", "Classic rules" },
-            { "options.trait_matrix", "Biome traits" },
-            { "options.matrix_note", "Applies to the next round and to the menu" },
-            { "options.matrix_classic", "Classic rules are on: the matrix waits" },
             { "options.back", "Back" },
-            { "options.col_liquid", "L" },
-            { "options.col_fire", "F" },
-            { "options.col_electric", "E" },
-
-            { "menu.rules_classic", "Classic rules: the same rules everywhere" },
-            { "menu.rules_none", "No special rule in this biome" },
-            { "menu.rules_more", "+{0}" },
 
             { "trait.Inertia.name", "Inertia" },
             { "trait.Inertia.desc", "Wider turns" },
@@ -296,6 +276,7 @@ namespace PainterIO.Runtime
             { "toast.speed", "Speed +{0}%" },
             { "toast.speed_max", "Top speed: +{0}%" },
             { "toast.shield", "Invincible for {0} s" },
+            { "toast.boost", "Boost! {0} s" },
             { "toast.shield_quench", "Invincible for {0} s: spark out!" },
             { "toast.quenched_return", "Spark put out: loop lost." },
             { "hud.speed", "+{0}%" },
@@ -305,7 +286,7 @@ namespace PainterIO.Runtime
             { "hint.steer", "Swipe to steer" },
             { "tut.exit", "Leave your color and come back to grow your land." },
             { "tut.cut", "Your thread was cut! Get home before the spark to stay alive." },
-            { "tut.lasso", "Lasso! Cross your thread again to close a pocket, then go home." },
+            { "tut.lasso", "Lasso! Each time you leave home, cross your thread again to close a pocket, then go home." },
             { "tut.selfcross", "Crossing your own thread breaks the loop: come home without crossing it to paint it all." },
 
             { "results.rank.1", "1st" },
@@ -356,6 +337,13 @@ namespace PainterIO.Runtime
         };
 
         private static readonly HashSet<string> missingLogged = new HashSet<string>();
+
+        // Rule v2.0 (contract 35): the display texts of the powers table (PowerSettings.Texts) join both tables.
+        static Strings()
+        {
+            foreach (KeyValuePair<string, string> kv in PowerSettings.Texts(French)) Fr[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, string> kv in PowerSettings.Texts(English)) En[kv.Key] = kv.Value;
+        }
 
         private static int languageOverride = -2;   // -2 not read yet, -1 none, else the "-lang fr|en" command-line value
 

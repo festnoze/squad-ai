@@ -414,6 +414,11 @@ namespace PainterIO.Runtime
                     tally.SpeedMultiplier = Math.Max(tally.SpeedMultiplier, e.Value);
                     RewardToast(e.Other, SpeedToast(speedGain, e.Value, SpeedCap(sim)), false);
                     break;
+                case SimEventType.BoostStarted:
+                    // Rule v2.0: the Boost field bonus (the chip shows the seconds left).
+                    if (e.Player != h) break;
+                    Enqueue(Strings.Format("toast.boost", TraitText.Seconds(Math.Max(0.0, e.Value - e.Time), Strings.Language)), true);
+                    break;
                 case SimEventType.ShieldStarted:
                     if (e.Player != h) break;
                     tally.Shields++;
@@ -612,7 +617,7 @@ namespace PainterIO.Runtime
         /// </summary>
         private void TickRewards(float dt, Simulation sim, int h, bool hasHuman, double renderTime, bool inPlay)
         {
-            double multiplier = 1.0, shieldLeft = 0.0, shieldDuration = TraitDefaults.KillShieldDuration;
+            double multiplier = 1.0, shieldLeft = 0.0, shieldDuration = TraitDefaults.KillShieldDuration, boostLeft = 0.0;
             double perKill = 0.0, cap = 0.0;
             RuleTraits traits = sim.Config != null ? sim.Config.Traits : null;
             TraitSpec boost = traits != null ? traits.Get(TraitId.KillSpeedBoost) : null;
@@ -623,9 +628,13 @@ namespace PainterIO.Runtime
             }
             TraitSpec shield = traits != null ? traits.Get(TraitId.KillShield) : null;
             if (shield != null) shieldDuration = shield.P1;
+            // Rule v2.0: the Shield field bonus has its own duration (the longer one when the kill reward exists too).
+            if (sim.Config != null && sim.Config.ShieldBonus.Enabled)
+                shieldDuration = shield != null ? Math.Max(shieldDuration, sim.Config.ShieldBonus.Duration) : sim.Config.ShieldBonus.Duration;
             if (hasHuman && inPlay && sim.Players[h].Alive)
             {
-                multiplier = sim.View.SpeedMultiplier(h);
+                multiplier = sim.View.TotalSpeedMultiplier(h);   // includes the Boost field bonus, whatever the biome
+                if (sim.View.IsBoosted(h)) boostLeft = Math.Max(0.0, sim.View.BoostEndTime(h) - renderTime);
                 if (sim.View.IsShielded(h)) shieldLeft = Math.Max(0.0, sim.View.ShieldEndTime(h) - renderTime);
             }
             if (UiRoot.DemoShows("rewards"))
@@ -653,7 +662,7 @@ namespace PainterIO.Runtime
                 }
             }
             Color human = Palette.ColorOf(h >= 0 ? h : 0);
-            rewardChips.Tick(dt, multiplier, perKill, cap, shieldLeft, shieldDuration, human);
+            rewardChips.Tick(dt, multiplier, perKill, cap, shieldLeft, shieldDuration, human, boostLeft);
         }
 
         private void UpdateBoard(Simulation sim, int h)

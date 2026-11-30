@@ -950,6 +950,19 @@ namespace PainterIO.Runtime
                     if (live) PlayCue(SfxId.RingChime, SfxScope.BotGainDb, 0.84f, -1, SpectatorPriority);
                     break;
 
+                // Rule v2.0 (contract 35): the field bonuses reuse the ring chimes; the effects reuse the speed-up and shield cues.
+                case SimEventType.BonusPicked:
+                    if (live && h >= 0 && e.Player == h) PlayCue(SfxId.RingChime, SfxScope.HumanGainDb, 1.12f, h, HumanPriority);
+                    break;
+
+                case SimEventType.BonusSpawned:
+                    if (live) PlayCue(SfxId.RingChime, SfxScope.BotGainDb, 0.84f, -1, SpectatorPriority);
+                    break;
+
+                case SimEventType.BoostStarted:
+                    if (live && h >= 0 && e.Player == h) PlayCue(SfxId.SpeedUp, -1f, 1.15f, h, HumanPriority);
+                    break;
+
                 // Wave D-2 (BIOME_TRAITS 5 and 7): trait events, for the live human only.
                 case SimEventType.TerritoryGrew:
                     if (live && h >= 0 && e.Player == h && e.Cells != null && e.Cells.Length > 0)

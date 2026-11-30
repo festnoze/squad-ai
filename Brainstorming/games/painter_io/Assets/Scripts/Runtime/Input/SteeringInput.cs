@@ -62,6 +62,9 @@ namespace PainterIO.Runtime
         private Vector2 touchAnchor;
         private readonly HashSet<int> touchesDown = new HashSet<int>();
         private readonly HashSet<int> touchesDownBefore = new HashSet<int>();
+        private readonly HashSet<int> zoomTouches = new HashSet<int>();
+        private int pinchFirst = -1, pinchSecond = -1;
+        private float pinchDistance, pinchZoom;
         private bool dragging;
         private Vector2 dragAnchor;
         private Vector2 hoverOrigin;
@@ -187,6 +190,8 @@ namespace PainterIO.Runtime
         private void ResetPointers()
         {
             touchId = -1;
+            pinchFirst = pinchSecond = -1;
+            zoomTouches.Clear();
             dragging = false;
             owner = SteeringDevice.None;
             hoverOrigin = CursorPosition();
@@ -226,9 +231,9 @@ namespace PainterIO.Runtime
             float maxRadius = InchesToPixels(MaxRadiusInches, dpi);
 
             bool touchHasHeading = UpdateTouch(touchscreen, steer, deadZone, maxRadius, out double touchHeading);
-            bool dragHasHeading = UpdateDrag(mouse, steer, deadZone, maxRadius, out double dragHeading);
+            bool dragHasHeading = UpdateDrag(mouse, steer && pinchFirst < 0, deadZone, maxRadius, out double dragHeading);
             double? keyHeading = ReadKeyboard(keyboard);
-            bool pointerSteering = touchId >= 0 || dragging;
+            bool pointerSteering = touchId >= 0 || pinchFirst >= 0 || dragging;
 
             // Precedence: a pointer drag (touch or mouse) overrides everything while held; a held key overrides hover;
             // hover takes over only after the cursor moved HoverArmPixels since it was last blocked or reset.
@@ -276,6 +281,8 @@ namespace PainterIO.Runtime
             if (screen == null)
             {
                 touchId = -1;
+                pinchFirst = pinchSecond = -1;
+                zoomTouches.Clear();
                 return false;
             }
             var touches = screen.touches;
@@ -284,12 +291,63 @@ namespace PainterIO.Runtime
                 TouchControl t = touches[i];
                 if (!t.press.isPressed) continue;
                 int id = t.touchId.ReadValue();
-                if (id != 0) touchesDown.Add(id);
+                if (id != 0)
+                {
+                    touchesDown.Add(id);
+                    if (steer && !touchesDownBefore.Contains(id) && !HitsSelectable(t.position.ReadValue())) zoomTouches.Add(id);
+                }
             }
+            zoomTouches.RemoveWhere(id => !touchesDown.Contains(id));
             if (!steer)
             {
                 touchId = -1;
+                pinchFirst = pinchSecond = -1;
+                zoomTouches.Clear();
                 return false;
+            }
+            if (pinchFirst >= 0)
+            {
+                bool firstDown = TryTouchPosition(touches, pinchFirst, out Vector2 first);
+                bool secondDown = TryTouchPosition(touches, pinchSecond, out Vector2 second);
+                if (firstDown && secondDown)
+                {
+                    float distance = Vector2.Distance(first, second);
+                    if (pinchDistance > 1f)
+                    {
+                        float value = Mathf.Clamp(pinchZoom * distance / pinchDistance, SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+                        if (Mathf.Abs(value - SaveData.CameraZoom) > 0.0001f) SaveData.CameraZoom = value;
+                    }
+                    return false;
+                }
+                int remaining = firstDown ? pinchFirst : secondDown ? pinchSecond : -1;
+                Vector2 remainingPosition = firstDown ? first : second;
+                pinchFirst = pinchSecond = -1;
+                if (remaining >= 0)
+                {
+                    touchId = remaining;
+                    touchAnchor = remainingPosition;
+                    owner = SteeringDevice.Touch;
+                }
+                return false;
+            }
+            if (zoomTouches.Count >= 2)
+            {
+                int firstId = touchId >= 0 && zoomTouches.Contains(touchId) ? touchId : -1;
+                int secondId = -1;
+                foreach (int id in zoomTouches)
+                {
+                    if (firstId < 0) firstId = id;
+                    else if (id != firstId) { secondId = id; break; }
+                }
+                if (secondId >= 0 && TryTouchPosition(touches, firstId, out Vector2 first) && TryTouchPosition(touches, secondId, out Vector2 second))
+                {
+                    pinchFirst = firstId;
+                    pinchSecond = secondId;
+                    pinchDistance = Vector2.Distance(first, second);
+                    pinchZoom = SaveData.CameraZoom;
+                    touchId = -1;
+                    return false;
+                }
             }
             bool result = false;
             if (touchId >= 0)
@@ -328,6 +386,21 @@ namespace PainterIO.Runtime
                 }
             }
             return result;
+        }
+
+        private static bool TryTouchPosition(UnityEngine.InputSystem.Utilities.ReadOnlyArray<TouchControl> touches, int id, out Vector2 position)
+        {
+            for (int i = 0; i < touches.Count; i++)
+            {
+                TouchControl touch = touches[i];
+                if (touch.press.isPressed && touch.touchId.ReadValue() == id)
+                {
+                    position = touch.position.ReadValue();
+                    return true;
+                }
+            }
+            position = default;
+            return false;
         }
 
         private bool UpdateDrag(Mouse mouse, bool steer, float deadZone, float maxRadius, out double heading)

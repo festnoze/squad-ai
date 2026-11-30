@@ -124,6 +124,15 @@ human's `ExternalController`); no OS input is sent.
 pwsh -NoProfile -File tools/europe_shots.ps1 -Plan "progress,flags" -Sizes "540x960,1080x2400" -Out docs/europe/shots/progression/3_wins -Extra "-europe-reset -europe-wins FR,ES,CH"
 ```
 
+## Country size (contract 34)
+
+A country round plays on a bigger arena than the classic square: the area factor (Options "Taille des pays" / "Country
+size": x1, x2, x3, x5, default x5; launch flag `-countryScale <f>`) multiplies the arena area while the cell, the pawn
+speed, the head and trail sizes and the camera width stay the same. At x5 the arena is 143 x 143 u (grid 1144 x 1144),
+France is about 11 300 u2 with a 700 u border (117 s at 6 u/s, 39 s on the border ride). The campaign, the unlock rule and
+the win definition are unchanged; the 15 min limit and the 100 % goal are unchanged too (most x5 rounds are expected to end
+at the time limit, won by the largest territory). Details: docs/CONTRACT.md section 34, docs/country_scale.json.
+
 ## Tests
 
 - `Assets/Tests/EditMode/Core/EuropeProgressionTests.cs` (synthetic maps, also in the dotnet loop `tools/CoreTests`):
@@ -139,3 +148,6 @@ pwsh -NoProfile -File tools/europe_shots.ps1 -Plan "progress,flags" -Sizes "540x
   shows the country screen over the attract match.
 - `Assets/Tests/EditMode/Runtime/FlowV17Tests.cs` and `EuropeLevelsTests.EveryCountryHasAReachableConquestGoal`: the
   round time setting and its migration, the conquest texts, every winning end counted, every level's conquest goal.
+- `EuropeLevelsTests.EveryCountryWorksAtEveryCountrySize` (contract 34): every country at x1, x2, x3 and x5 (starts,
+  discs, conquerable share); `Assets/Tests/EditMode/Core/CountryScaleTests.cs`: size math, scanline grid and conquest mask
+  identical to the per-cell reference at x1 and x5, cost report.

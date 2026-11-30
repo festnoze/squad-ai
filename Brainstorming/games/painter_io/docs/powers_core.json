@@ -1,0 +1,58 @@
+{
+  "task": "Powers model, field bonuses, per-exit lasso, bot difficulty (contract 35, v2.4), step 1 of 2 (Core, bots, saved settings model, runtime wiring, bonus visuals; the menu page is step 2)",
+  "date": "2026-11-29",
+  "verification": "CODE ONLY. Core compiles (dotnet build tools/CoreTests/PainterIO.CoreTests.csproj). Run in the dotnet loop and passing: BonusTests (6 tests, new), KillRules_NewEventTypesAreAppendedAtTheEnd and Ai_DifficultyMovesSkillHumanFocusAndTheLineup (changed), plus TraitsClassicTests and BorderRideTests as a regression spot check (32 tests in total). The Runtime power model (PowerSettings, SaveData power storage, Strings merge, LaunchArgs, BiomeTraitTable shim) was compiled and exercised OUTSIDE Unity in a throwaway console project with UnityEngine stubs (about 80 checks: text parity, defaults, presets, one Changed event per preset and reset, snapping, Resolve, auto and manual difficulty, speed cap, a Simulation built with the extreme combination); that harness is not part of the repo. The other Runtime edits (BonusView, ActorViews, TraitFxView, RingIndicator, Hud, RewardChips, TutorialOverlay, Sfx, GameSession, GameDirector) are NOT compiled and were re-read by hand. No Unity run, no player build, no screenshot, no EditMode or PlayMode suite, no full Core suite.",
+  "decisions": [
+    "Field bonuses are Core (SimConfig.BoostBonus / ShieldBonus as BonusSpec value structs, Enabled false by default). Pickup reuses the ring contact-interval rule through a generalized AddPickup (a new Kind.BonusPickup appended after ShieldEnd), so it is resolved inside the event engine and is cross-rate identical.",
+    "Boost is a separate PlayerState.BoostEnd, not a change of SpeedMultiplier (KillSpeedBoost keeps its meaning). The tick speed uses it for every tick that starts before BoostEnd, so the effect starts at the next tick and ends at the end of the tick that reaches the end time (same as SpeedMultiplier changes). BoostSpeedFactor 1.3 is a SimConfig field / TraitDefaults constant, not in the page.",
+    "Shield reuses ShieldEnd and its ShieldEnd candidate (exact end). It does not extinguish a spark already on the trail (the kill shield does, the pickup does not: a pickup should not undo a cut). A pickup while shielded or boosted restarts the duration but never shortens a longer existing shield.",
+    "A spark spawned on a boosted victim follows the total multiplier (SparkFollowsVictimSpeed), so a boost does not make the victim harder to catch than an unboosted one.",
+    "Bonus lifetime 25 s, pickup radius = HeadRadius + 0.6 u, spawn rules copied from the ring (neutral disc 1 u, 4 u from heads, human bias 6 to 22 u) plus 2 u from the other bonus and from a ring. Both bonuses share one Rng stream.",
+    "Per-exit lasso is LassoMode.PerExit (default Rings keeps the old behaviour and every pinned hash). The charge is set in StepExits and dropped in StepReturns, also for a chased return. The runtime always uses PerExit; the ring code stays but is never fed except the scripted probe bot round.",
+    "StateHash includes the bonus state (and per player BoostEnd and ShieldEnd) only when a bonus is enabled.",
+    "New SimEventType values appended at the end: BonusSpawned, BonusPicked, BonusExpired, BoostStarted, BoostEnded (Other = the BonusType for the three bonus events). A picked Shield raises the existing ShieldStarted with Other = -1 so every shield view, sound, chip and toast works unchanged.",
+    "Difficulty: the new scalar d maps to the old scale E = -0.5 + 1.4 d (d = 1 is the old 0.9, d = 0 is much weaker than the old 0.25), with a new knob Sloppiness (0 for all presets) for the part below the old easiest level. DefaultDifficulty 0.3, no hunter below 0.4, two hunters from 0.8, Auto 0.0 to 0.45. The old meaning of 0.5 (the table) is now d about 0.714.",
+    "BiomeTraitTable.Resolve(biome) is a shim over PowerSettings.Resolve().Traits. The matrix helpers and SaveData.TraitMatrix / BiomeRulesOn are left in place, unused by gameplay, so the old UI compiles. SaveData.TuningModified is always false.",
+    "PowerSettings keeps the round time and the country size in SaveData (external Choice rows) so existing saves and flows keep working; ResetToDefaults does not touch them.",
+    "The attract match plays the saved powers (including border ride and bonuses); it keeps its 90 s default round and its x1 arena.",
+    "Scripted probe and DevShot sessions are untouched (DemoScenario builds its own classic SimConfig). RoundConfig(seed, lasso, traits) keeps the pre-v2.0 semantics for the probe bot round.",
+    "Bots: the V2 AI generalizes its Ring intent to the bonuses with a personality range (6 to 12 u); the legacy BotController ignores the bonuses."
+  ],
+  "files_core": [
+    "Assets/Scripts/Core/Sim/Bonus.cs (new: BonusType, LassoMode, BonusSpec, Bonus)",
+    "Assets/Scripts/Core/Sim/BonusSpawner.cs (new)",
+    "Assets/Scripts/Core/Sim/EventResolver.cs (Kind.BonusPickup, generalized AddPickup, StepBonusPickups, boost factor in BeginTick, per-exit charge, spark speed of a boosted victim, elimination clears BoostEnd)",
+    "Assets/Scripts/Core/Sim/Simulation.cs (bonus slots, spawner call, hash, HeadGrace check, DebugPlaceBonus, SpeedMultiplierAt)",
+    "Assets/Scripts/Core/Sim/SimView.cs, PlayerState.cs, SimEvents.cs, SimSetup.cs, RingSpawner.cs",
+    "Assets/Scripts/Core/World/SimConfig.cs, Assets/Scripts/Core/Traits/TraitDefaults.cs (bonus constants)",
+    "Assets/Scripts/Core/Ai/AiPlanner.cs, AiController.cs, AiMood.cs, AiCombat.cs, AiTraits.cs, BotFactory.cs"
+  ],
+  "files_runtime": [
+    "Assets/Scripts/Runtime/Game/PowerSettings.cs (new: PowerIds, PowerDef, PowerValue, PowerPreset, ResolvedPowers, PowerSettings)",
+    "Assets/Scripts/Runtime/Game/SaveData.cs (generic GetPower* / SetPower*, Batch, LassoOn and SparkFactor proxies, TuningModified false, retired matrix and rules switch)",
+    "Assets/Scripts/Runtime/Game/Strings.cs (static constructor merging PowerSettings texts, toast.boost, tut.lasso)",
+    "Assets/Scripts/Runtime/Game/GameSession.cs (RoundConfig, AttractConfig, RoundDifficulty, RefreshAttractTraits), GameDirector.cs (log line)",
+    "Assets/Scripts/Runtime/Biomes/BiomeTraitTable.cs (Resolve shim)",
+    "Assets/Scripts/Runtime/Actors/BonusView.cs (new), ActorViews.cs, TraitFxView.cs, RingIndicator.cs (tint)",
+    "Assets/Scripts/Runtime/UI/Hud.cs, RewardChips.cs, TutorialOverlay.cs; Assets/Scripts/Runtime/Audio/Sfx.cs"
+  ],
+  "tests": {
+    "added": "Assets/Tests/EditMode/Core/BonusTests.cs: disabled by default (hash unchanged by the spec), Boost pickup and speed, Shield pickup and end, spawn / expiry / respawn and determinism, per-exit lasso with and without rings, both bot brains for 120 s with both bonuses and the per-exit lasso",
+    "changed": [
+      "Assets/Tests/EditMode/Core/Traits/KillRulesTests.cs (KillRules_NewEventTypesAreAppendedAtTheEnd: 23 event types, the five new ones appended)",
+      "Assets/Tests/EditMode/Core/AiAdvancedTests.cs (Ai_DifficultyMovesSkillHumanFocusAndTheLineup: the old neutral 0.5 is d = 1/1.4, new asserts for difficulty 0 and for the manual 100 percent)",
+      "Assets/Tests/EditMode/Core/SimTestKit.cs (SimBuilder.ForcedBonusPos)",
+      "Assets/Tests/EditMode/Runtime/FlowV17Tests.cs (TuningModified is always false)"
+    ],
+    "stale_not_rewritten": "Assets/Tests/EditMode/Runtime/WaveD_TraitsInfraTests.cs and WaveD_TraitsUiTests.cs (per-biome Resolve, matrix, BiomeRulesOn, TuningModified after a matrix change) and any Runtime test that assumes a biome table; they belong to the old UI that step 2 replaces."
+  },
+  "not_verified": [
+    "Unity compile of every Runtime file except the ones covered by the stub harness",
+    "Every visual: BonusView shapes and colors, the edge icon, the speed chip text width, the boost aura, the shield timer with a bonus shield",
+    "Whether the Overlay shapes Chevron and Film look right at the bonus sizes (parameters copied from the indicator and the shield film)",
+    "The feel of the new difficulty 0 and of the bonus bot intent, the effect of the lasso on bots at every exit (they curl with the existing LassoChance)",
+    "The full Core suite (pinned hashes of other tests were not re-run; the defaults are unchanged by construction: LassoMode.Rings, Enabled false, BoostEnd -infinity)",
+    "Cross-rate runs of the new bonus rules at 30 and 144 Hz",
+    "PlayerPrefs persistence on a device (the harness stubs PlayerPrefs)"
+  ]
+}

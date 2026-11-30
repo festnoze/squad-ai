@@ -72,7 +72,9 @@ namespace PainterIO.Tests
             Assert.AreEqual(15, (int)SimEventType.ShieldEnded);
             Assert.AreEqual(16, (int)SimEventType.TerritorySevered, "rule v1.5 (contract 29), appended after the kill events");
             Assert.AreEqual(17, (int)SimEventType.InheritanceBridged, "rule v1.6 (contract 30), appended after TerritorySevered");
-            Assert.AreEqual(18, Enum.GetValues(typeof(SimEventType)).Length);
+            Assert.AreEqual(18, (int)SimEventType.BonusSpawned, "rule v2.0 (contract 35), the field bonus events are appended after InheritanceBridged");
+            Assert.AreEqual(22, (int)SimEventType.BoostEnded);
+            Assert.AreEqual(23, Enum.GetValues(typeof(SimEventType)).Length);
         }
 
         // ------------------------------------------------------------------------------------------------------------

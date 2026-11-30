@@ -242,6 +242,18 @@ namespace PainterIO.Runtime
                     // along the territory border and must not blink the lesson away before it could be read.
                     selfCrossPending = false;
                     if (selfCrossDone) selfCrossActive = false;
+                    // Rule v2.0 (contract 35): with the Lasso power on, every exit earns a charge (no ring any more), so the
+                    // lasso lesson starts at the first exit after the exit lesson was learnt (the ring pickup it used to wait for is gone).
+                    if (!lassoShown && !SaveData.TutLassoDone && SaveData.TutExitDone && s.Sim.Config.LassoEnabled
+                        && s.Sim.Config.LassoMode == LassoMode.PerExit)
+                    {
+                        lassoShown = true;
+                        lassoActive = true;
+                        lassoTime = 0f;
+                        lassoEndAt = LassoSeconds;
+                        if (Persist(s)) SaveData.TutLassoDone = true;
+                        return true;
+                    }
                     break;
                 case SimEventType.LassoCrossNoCharge:
                     if (!selfCrossShown && !SaveData.TutSelfCrossDone) selfCrossPending = true;

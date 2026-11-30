@@ -1,8 +1,8 @@
-// Owned by traits-ui (wave D-2). EditMode checks of the trait UI (docs/BIOME_TRAITS.md sections 5 and 7.2): names and
-// one-line descriptions of all 11 traits in FR and EN (with their parameters), the exact reward toasts, the procedural
-// icons, the biome cards and the rules list following BiomeTraitTable.Resolve and the "Règles des biomes" switch, the
-// hidden trait matrix writing SaveData.TraitMatrix, the reward chips, the kill toast merge and the results stats items.
-// Every test runs with SaveData.MemoryOnly (no PlayerPrefs written).
+// Owned by traits-ui (wave D-2), reworked for rule v2.0 (contract 35: the biome holds no power, the menu has a Powers page).
+// EditMode checks of the trait texts (names and one-line descriptions of all 11 traits in FR and EN, with their parameters),
+// the exact reward toasts, the procedural icons, the Powers page (PowersPanel: texts of every PowerSettings row in both languages,
+// one row per power, preset and reset buttons, steppers and switches writing through PowerSettings, dimming), the reward chips,
+// the kill toast merge and the results stats items. Every test runs with SaveData.MemoryOnly (no PlayerPrefs written).
 using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
@@ -25,8 +25,7 @@ namespace PainterIO.Tests
         {
             savedMemoryOnly = SaveData.MemoryOnly;
             SaveData.MemoryOnly = true;
-            SaveData.BiomeRulesOn = true;
-            SaveData.ResetTraitMatrix();
+            PowerSettings.ResetToDefaults();
         }
 
         [TearDown]
@@ -37,6 +36,22 @@ namespace PainterIO.Tests
 
         // ------------------------------------------------------------------------------------------------------------
         // Strings.
+
+        [Test]
+        public void Options_CountryDifficultyAndCameraZoom()
+        {
+            Assert.AreEqual(1, CountryScale.Default);
+            Assert.AreEqual(2f, SaveData.DefaultCameraZoom);
+            Assert.AreEqual(0.0, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), 1e-9);
+            SaveData.CameraZoom = 1;
+            Assert.AreEqual(1, SaveData.CameraZoom);
+            SaveData.CameraZoom = 3;
+            Assert.AreEqual(3, SaveData.CameraZoom);
+            SaveData.CameraZoom = 1.56f;
+            Assert.AreEqual(1.56f, SaveData.CameraZoom, 0.0001f);
+            SaveData.CameraZoom = 4;
+            Assert.AreEqual(3, SaveData.CameraZoom);
+        }
 
         [Test]
         public void TraitsUi_EveryTraitHasANameAndADescriptionInBothLanguages()
@@ -60,9 +75,6 @@ namespace PainterIO.Tests
                 Assert.IsTrue(Strings.Has(k, Fr), k);
                 Assert.IsTrue(Strings.Has(k, En), k);
             }
-            Assert.AreEqual("Règles des biomes", Strings.Get("options.biome_rules", Fr));
-            Assert.AreEqual("Règles classiques", Strings.Get("options.classic_rules", Fr));
-            Assert.AreEqual("Réinitialiser", Strings.Get("options.reset", Fr));
         }
 
         [Test]
@@ -128,121 +140,57 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // Menu.
+        // Powers page.
 
         [Test]
-        public void TraitsUi_MenuCardsAndRulesFollowTheResolvedSetsAndTheMasterSwitch()
+        public void TraitsUi_EveryPowerRowHasItsTextsAndIconInBothLanguages()
         {
-            BiomeId saved = BiomeTheme.Current.Id;
-            BiomeTheme.SetCurrent(BiomeId.Electric);
-            UiRoot ui = UiRoot.Create(null);
-            try
+            foreach (int lang in new[] { Fr, En })
             {
-                MenuScreen menu = ui.Menu;
-                menu.RefreshTraits();
-                menu.Tick(1f / 60f);
-                for (int b = 0; b < BiomeTheme.Count; b++)
+                foreach (PowerDef d in PowerSettings.All)
                 {
-                    var biome = (BiomeId)b;
-                    List<TraitSpec> expected = TraitText.Enabled(BiomeTraitTable.Resolve(biome));
-                    List<TraitSpec> shown = menu.TraitsShown(biome);
-                    Assert.AreEqual(Ids(expected), Ids(shown), biome + ": the card shows BiomeTraitTable.Resolve");
-                    Assert.That(shown.Count, Is.GreaterThan(0), biome + " has default traits (v1.1 table)");
-                    Assert.AreEqual(Mathf.Min(shown.Count, TraitChipRow.MaxChips), menu.ChipsOf(biome).ChipCount, biome + " chips");
-                    Assert.AreSame(TraitIcons.Get(shown[0].Id), menu.ChipsOf(biome).IconAt(0));
-                }
-                List<TraitSpec> elec = menu.TraitsShown(BiomeId.Electric);
-                Assert.AreEqual(elec.Count, menu.Rules.VisibleRows, "one row per trait of the selected biome");
-                Assert.IsNull(menu.Rules.LineText);
-                Assert.AreEqual(TraitText.Name(elec[0].Id) + "|" + TraitText.Describe(elec[0]), menu.Rules.RowText(0), "icon, name and description");
-
-                // A new selection redraws the list.
-                BiomeTheme.SetCurrent(BiomeId.Liquid);
-                menu.Tick(1f / 60f);
-                Assert.AreEqual(menu.TraitsShown(BiomeId.Liquid).Count, menu.Rules.VisibleRows);
-
-                // "Règles classiques": no chip, one line.
-                SaveData.BiomeRulesOn = false;
-                menu.RefreshTraits();
-                Assert.IsTrue(menu.ClassicRulesShown);
-                for (int b = 0; b < BiomeTheme.Count; b++) Assert.AreEqual(0, menu.ChipsOf((BiomeId)b).ChipCount);
-                Assert.AreEqual(0, menu.Rules.VisibleRows);
-                Assert.AreEqual(Strings.Get("menu.rules_classic"), menu.Rules.LineText);
-                SaveData.BiomeRulesOn = true;
-                menu.RefreshTraits();
-                Assert.IsFalse(menu.ClassicRulesShown);
-                Assert.AreEqual(menu.TraitsShown(BiomeId.Liquid).Count, menu.Rules.VisibleRows);
-
-                // Every trait on one biome (custom matrix): compact list and a "+N" chip, nothing lost.
-                foreach (TraitId id in TraitDefaults.All) BiomeTraitTable.SetAssigned(id, BiomeId.Liquid, true);
-                menu.RefreshTraits();
-                Assert.AreEqual(11, menu.TraitsShown(BiomeId.Liquid).Count);
-                Assert.AreEqual(11, menu.Rules.VisibleRows);
-                StringAssert.EndsWith("|", menu.Rules.RowText(0), "compact: names only");
-                Assert.AreEqual(TraitChipRow.MaxChips, menu.ChipsOf(BiomeId.Liquid).ChipCount);
-                Assert.AreEqual(Strings.Format("menu.rules_more", "7"), menu.ChipsOf(BiomeId.Liquid).MoreText);
-            }
-            finally
-            {
-                Object.DestroyImmediate(ui.gameObject);
-                BiomeTheme.SetCurrent(saved);
-            }
-        }
-
-        // ------------------------------------------------------------------------------------------------------------
-        // Options: the trait matrix.
-
-        [Test]
-        public void TraitsUi_MatrixHasOneRowPerTraitAndWritesTheSavedMatrix()
-        {
-            UiRoot ui = UiRoot.Create(null);
-            try
-            {
-                TraitMatrixPanel m = ui.Settings.Matrix;
-                Assert.IsNotNull(m);
-                Assert.AreEqual(TraitDefaults.All.Count, m.RowCount, "one row per trait");
-                ui.Settings.SetMatrixOpen(true);
-                Assert.IsTrue(m.IsOpen);
-                foreach (TraitId id in TraitDefaults.All)
-                {
-                    for (int b = 0; b < BiomeTheme.Count; b++)
+                    Assert.IsTrue(Strings.Has(d.NameKey, lang), d.Id + " name, language " + lang);
+                    Assert.IsTrue(Strings.Has(d.DescKey, lang), d.Id + " desc, language " + lang);
+                    Assert.IsFalse(string.IsNullOrWhiteSpace(Strings.Get(d.NameKey, lang)), d.Id + " name text");
+                    Assert.IsFalse(string.IsNullOrWhiteSpace(Strings.Get(d.DescKey, lang)), d.Id + " desc text");
+                    Assert.IsTrue(Strings.Has(PowersPanel.GroupKey(d.Group), lang), d.Id + " group title");
+                    foreach (PowerValue v in d.Values)
                     {
-                        Assert.AreEqual(BiomeTraitTable.IsDefault(id, (BiomeId)b), m.IsChecked(id, (BiomeId)b), id + " / " + (BiomeId)b + " default");
-                        Assert.IsFalse(m.IsMarkedModified(id, (BiomeId)b));
+                        Assert.IsTrue(Strings.Has(v.LabelKey, lang), d.Id + "/" + v.Id + " label");
+                        Assert.IsFalse(string.IsNullOrEmpty(PowerSettings.FormatValue(v, v.Default, lang)), d.Id + "/" + v.Id + " number text");
                     }
+                    foreach (string key in d.ChoiceKeys) Assert.IsTrue(Strings.Has(key, lang), d.Id + " option " + key);
                 }
-                Assert.IsFalse(SaveData.TuningModified);
+                foreach (PowerPreset p in PowerSettings.Presets) Assert.IsTrue(Strings.Has(p.NameKey, lang), p.Id + " preset name");
+                foreach (string key in new[] { "menu.powers", "powers.title", "power.presets", "power.reset", "options.back" })
+                {
+                    Assert.IsTrue(Strings.Has(key, lang), key + ", language " + lang);
+                }
+            }
+            foreach (PowerDef d in PowerSettings.All) Assert.IsTrue(TraitIcons.PowerHasOwnShape(d.Id), d.Id + " has its own icon");
+            Assert.AreEqual("Pouvoirs", Strings.Get("menu.powers", Fr));
+            Assert.AreEqual("Powers", Strings.Get("menu.powers", En));
+        }
 
-                // Move KillShield from Liquide to Feu.
-                m.Toggle(TraitId.KillShield, BiomeId.Fire);
-                m.Toggle(TraitId.KillShield, BiomeId.Liquid);
-                Assert.IsTrue(m.IsChecked(TraitId.KillShield, BiomeId.Fire));
-                Assert.IsFalse(m.IsChecked(TraitId.KillShield, BiomeId.Liquid));
-                Assert.IsTrue(m.IsMarkedModified(TraitId.KillShield, BiomeId.Fire));
-                Assert.IsTrue(m.IsMarkedModified(TraitId.KillShield, BiomeId.Liquid));
-                Assert.AreEqual("KillShield=F", SaveData.TraitMatrix);
-                Assert.IsTrue(SaveData.TuningModified, "a modified matrix is a test setting");
-                Assert.IsTrue(BiomeTraitTable.Resolve(BiomeId.Fire).Has(TraitId.KillShield), "the next round uses it");
-                Assert.IsFalse(BiomeTraitTable.Resolve(BiomeId.Liquid).Has(TraitId.KillShield));
-                ui.Menu.RefreshTraits();
-                Assert.IsTrue(Ids(ui.Menu.TraitsShown(BiomeId.Fire)).Contains(TraitId.KillShield), "the Feu card shows it");
-
-                // The master switch off: the matrix waits (note), stays editable.
-                SaveData.BiomeRulesOn = false;
-                m.Refresh();
-                Assert.AreEqual(Strings.Get("options.matrix_classic"), m.NoteText);
-                SaveData.BiomeRulesOn = true;
-                m.Refresh();
-                Assert.AreEqual(Strings.Get("options.matrix_note"), m.NoteText);
-
-                // Réinitialiser.
-                SaveData.ResetTraitMatrix();
-                m.Refresh();
-                Assert.AreEqual("", SaveData.TraitMatrix);
-                Assert.IsTrue(m.IsChecked(TraitId.KillShield, BiomeId.Liquid));
-                Assert.IsFalse(m.IsMarkedModified(TraitId.KillShield, BiomeId.Fire));
-                ui.Settings.SetMatrixOpen(false);
-                Assert.IsFalse(m.IsOpen);
+        [Test]
+        public void TraitsUi_TheMenuHasPowersAndOptionsButtonsAndNoTraitChips()
+        {
+            UiRoot ui = UiRoot.Create(null);
+            try
+            {
+                Button[] buttons = ui.Menu.Canvas.GetComponentsInChildren<Button>(true);
+                Assert.IsNotNull(System.Array.Find(buttons, b => b.name == "Options"));
+                Assert.IsNotNull(System.Array.Find(buttons, b => b.name == "Powers"));
+                foreach (Transform t in ui.Menu.Canvas.GetComponentsInChildren<Transform>(true))
+                {
+                    Assert.AreNotEqual("Traits", t.name, "a biome card holds no power: no trait chips");
+                    Assert.AreNotEqual("BiomeRules", t.name, "no rules list under the cards");
+                }
+                foreach (Button b in ui.Settings.Canvas.GetComponentsInChildren<Button>(true))
+                {
+                    Assert.AreNotEqual("TraitMatrix", b.name);
+                    Assert.AreNotEqual("Reset", b.name);
+                }
             }
             finally
             {
@@ -250,6 +198,95 @@ namespace PainterIO.Tests
             }
         }
 
+        [Test]
+        public void TraitsUi_PowersPageHasOneRowPerPowerAndItsButtonsWriteThroughPowerSettings()
+        {
+            UiRoot ui = UiRoot.Create(null);
+            try
+            {
+                PowersPanel page = ui.Powers;
+                Assert.IsNotNull(page);
+                Assert.AreEqual(PowerSettings.All.Count, page.Rows.Count, "every power is listed");
+                for (int i = 0; i < page.Rows.Count; i++) Assert.AreSame(PowerSettings.All[i], page.Rows[i].Def);
+                Assert.IsNotNull(page.Scroll);
+                Assert.IsTrue(page.Scroll.vertical);
+                Assert.IsFalse(page.Scroll.horizontal);
+
+                // The preset buttons set the expected state and the matching one is highlighted.
+                foreach (PowerPreset p in PowerSettings.Presets)
+                {
+                    page.PresetButton(p.Id).onClick.Invoke();
+                    Assert.AreEqual(p.Id, PowerSettings.MatchingPreset(), p.Id);
+                    foreach (string id in p.On) Assert.IsTrue(PowerSettings.IsOn(id), p.Id + " switches " + id + " on");
+                    page.Relabel();   // SaveData.Changed only marks the screens for a relabel (UiRoot.LateUpdate); do it by hand
+                    Assert.AreEqual(p.Id, page.HighlightedPreset, p.Id + " highlighted");
+                }
+                PowerSettings.SetOn(PowerIds.Lasso, true);
+                page.Relabel();
+                Assert.IsNull(page.HighlightedPreset, "a tweak that matches no preset highlights none");
+
+                // Reset.
+                page.ResetButton.onClick.Invoke();
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.Lasso), "every power is on by default");
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.BorderRide));
+                page.Relabel();
+                Assert.IsNull(page.HighlightedPreset, "the all-on defaults match no preset");
+
+                // A switch and a stepper of a biome power.
+                PowerRowView inertia = page.Rows[IndexOf(page, PowerIds.Inertia)];
+                Assert.IsNotNull(inertia.Switch);
+                Assert.AreEqual(1, inertia.StepperCount);
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.Inertia), "on by default");
+                inertia.Switch.Rect.GetComponent<Button>().onClick.Invoke();
+                Assert.IsFalse(PowerSettings.IsOn(PowerIds.Inertia));
+                page.Relabel();
+                Assert.AreEqual(PowerRowView.DimmedAlpha, inertia.ValuesAlpha, 1e-6f, "off: values dimmed but present");
+                inertia.Switch.Rect.GetComponent<Button>().onClick.Invoke();
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.Inertia));
+                page.Relabel();
+                Assert.AreEqual(1f, inertia.ValuesAlpha, 1e-6f, "on: values fully visible");
+                PowerValue turn = PowerSettings.Get(PowerIds.Inertia).Value(PowerIds.TurnRateDeg);
+                double before = PowerSettings.GetValue(PowerIds.Inertia, PowerIds.TurnRateDeg);
+                inertia.StepButton(0, true).onClick.Invoke();
+                Assert.AreEqual(System.Math.Min(turn.Max, before + turn.Step), PowerSettings.GetValue(PowerIds.Inertia, PowerIds.TurnRateDeg), 1e-6);
+                page.Relabel();
+                Assert.AreEqual(PowerSettings.FormatValue(turn, PowerSettings.GetValue(PowerIds.Inertia, PowerIds.TurnRateDeg)), inertia.NumberText(0));
+
+                // A choice row (severed territory) and the external rows (round time, country size) use their segments.
+                PowerRowView severed = page.Rows[IndexOf(page, PowerIds.SeveredTerritory)];
+                Assert.IsNotNull(severed.Segments);
+                Assert.IsNull(severed.Switch, "a choice has no switch");
+                PowerSettings.SetChoice(PowerIds.SeveredTerritory, 2);
+                page.Relabel();
+                Assert.AreEqual(2, severed.Segments.Selected);
+                Assert.AreEqual(PowerSettings.GetChoice(PowerIds.RoundDuration), page.Rows[IndexOf(page, PowerIds.RoundDuration)].Segments.Selected);
+                Assert.AreEqual(PowerSettings.GetChoice(PowerIds.CountryScale), page.Rows[IndexOf(page, PowerIds.CountryScale)].Segments.Selected);
+
+                // Spark speed and bot difficulty have a value and no switch (no Auto mode).
+                PowerRowView spark = page.Rows[IndexOf(page, PowerIds.SparkSpeed)];
+                Assert.IsNull(spark.Switch);
+                Assert.AreEqual(1, spark.StepperCount);
+                PowerRowView bots = page.Rows[IndexOf(page, PowerIds.BotDifficulty)];
+                Assert.IsNull(bots.Switch, "no Auto mode: the difficulty is always a value");
+                Assert.AreEqual(1, bots.StepperCount);
+                Assert.IsTrue(bots.ValuesInteractable);
+                Assert.AreEqual(0.0, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), 1e-9);
+            }
+            finally
+            {
+                Object.DestroyImmediate(ui.gameObject);
+            }
+        }
+
+        private static int IndexOf(PowersPanel page, string powerId)
+        {
+            for (int i = 0; i < page.Rows.Count; i++)
+            {
+                if (page.Rows[i].Def.Id == powerId) return i;
+            }
+            Assert.Fail("no row for " + powerId);
+            return -1;
+        }
         // ------------------------------------------------------------------------------------------------------------
         // HUD and results.
 
@@ -365,13 +402,5 @@ namespace PainterIO.Tests
             }
         }
 
-        // ------------------------------------------------------------------------------------------------------------
-
-        private static List<TraitId> Ids(List<TraitSpec> specs)
-        {
-            var ids = new List<TraitId>();
-            foreach (TraitSpec s in specs) ids.Add(s.Id);
-            return ids;
-        }
     }
 }

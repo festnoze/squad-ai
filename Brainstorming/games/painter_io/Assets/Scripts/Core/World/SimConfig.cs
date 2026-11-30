@@ -195,6 +195,44 @@ namespace PainterIO.Core
         /// <summary>Rule v1.9: seconds of continuous contact with the boundary (sim time) before the ride starts.</summary>
         public double BorderRideDelay = 1.0;
 
+        // Rule v2.0 (contract 35): lasso charge mode and field bonuses. Every default reproduces the pre-v2.0 simulation exactly.
+
+        /// <summary>
+        /// Rule v2.0: how the lasso charge is earned while LassoEnabled. Rings (the default) is the pre-v2.0 ring on the field;
+        /// PerExit gives every player one charge at each exit from its territory and never spawns a ring.
+        /// </summary>
+        public LassoMode LassoMode = LassoMode.Rings;
+
+        /// <summary>Rule v2.0: the Boost field bonus (Enabled false by default: bit-identical to the simulation before v2.0).</summary>
+        public BonusSpec BoostBonus = new BonusSpec(false, TraitDefaults.BonusSpawnInterval, TraitDefaults.BoostDuration);
+
+        /// <summary>Rule v2.0: the Shield field bonus (Enabled false by default).</summary>
+        public BonusSpec ShieldBonus = new BonusSpec(false, TraitDefaults.BonusSpawnInterval, TraitDefaults.ShieldBonusDuration);
+
+        /// <summary>Rule v2.0: speed factor of a boosted player (a factor of the tick speed product, like Conduction). A constant, not a setting.</summary>
+        public double BoostSpeedFactor = TraitDefaults.BoostSpeedFactor;
+
+        /// <summary>Rule v2.0: seconds a bonus waits on the field before it vanishes (the spawn timer then restarts).</summary>
+        public double BonusLifetime = TraitDefaults.BonusLifetime;
+
+        /// <summary>Rule v2.0: pickup disc radius of a bonus (a head picks it up within HeadRadius + BonusRadius).</summary>
+        public double BonusRadius = Tuning.RingRadius;
+
+        /// <summary>Rule v2.0: a bonus never spawns closer than this to a live head (u).</summary>
+        public double BonusMinHeadDistance = Tuning.RingMinHeadDistance;
+
+        /// <summary>Rule v2.0: every arena cell within this radius of a bonus spawn point must be neutral (u).</summary>
+        public double BonusClearance = Tuning.RingClearance;
+
+        /// <summary>The bonus configuration of a type.</summary>
+        public BonusSpec BonusOf(BonusType type) => type == BonusType.Boost ? BoostBonus : ShieldBonus;
+
+        /// <summary>True when at least one field bonus is enabled.</summary>
+        public bool BonusesEnabled => BoostBonus.Enabled || ShieldBonus.Enabled;
+
+        /// <summary>Bonus pickup distance: HeadRadius + BonusRadius.</summary>
+        public double BonusPickupRadius => HeadRadius + BonusRadius;
+
         /// <summary>Tick duration in seconds.</summary>
         public double Dt => 1.0 / TickRate;
 

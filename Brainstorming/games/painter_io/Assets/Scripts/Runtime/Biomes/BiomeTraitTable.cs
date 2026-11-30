@@ -1,11 +1,12 @@
 // Owned by traits-infra (wave D-2). docs/BIOME_TRAITS.md section 5 (Runtime architecture) with the default table of
-// sections 3 and 7 (kill rewards). A biome is only a default list of traits: this file is the ONE place that knows which
-// trait belongs to which biome (Core never sees a biome id).
+// sections 3 and 7 (kill rewards).
+// RULE v2.0 (contract 35): a biome holds NO power any more (it is only a visual and audio theme). The saved powers live in
+// PowerSettings; Resolve(biome) below is a thin compatibility shim that ignores its argument. The table, the matrix helpers
+// (Defaults, DefaultMask, SpecFor, FromMatrix, SetAssigned, ...) are kept only for the old matrix panel, the old menu cards and
+// the scripted sessions (ResolveScripted, Compose); no gameplay path reads them.
 //
-// Resolution of the trait set of a round (BIOME_TRAITS 5):
-//   Resolve(biome)         game rounds and the attract match:
-//                          defaults (Table) -> SaveData.TraitMatrix overrides -> command line -> master switch
-//                          (SaveData.BiomeRulesOn = false, "Regles classiques", gives the classic set).
+// Resolution of the trait set of a round (BIOME_TRAITS 5, replaced by rule v2.0):
+//   Resolve(biome)         game rounds and the attract match: PowerSettings.Resolve().Traits, the biome does not matter.
 //   ResolveScripted(biome) DemoScenario sessions (probe, DevShot): CLASSIC unless the command line says otherwise, and
 //                          never the saved options, so the probe hash does not depend on the machine's PlayerPrefs.
 // Command line (LaunchArgs): -classic (every trait off, wins over everything), -traits "<RuleTraits key>" (the exact set,
@@ -207,15 +208,13 @@ namespace PainterIO.Runtime
         // Resolution.
 
         /// <summary>
-        /// The trait set of a game round or attract match in this biome (BIOME_TRAITS 5): the table, then the saved
-        /// matrix, then the command line (-classic, -traits, -trait), then the master switch SaveData.BiomeRulesOn.
+        /// Rule v2.0 compatibility shim: the trait set of a game round or attract match, which no longer depends on the biome:
+        /// the enabled biome powers of the saved PowerSettings, with the command line (-classic, -traits, -trait) on top. The
+        /// argument is ignored; SaveData.TraitMatrix and SaveData.BiomeRulesOn are retired.
         /// </summary>
         public static RuleTraits Resolve(BiomeId biome)
         {
-            RuleTraits set = FromMatrix(biome, SaveData.TraitMatrix);
-            set = ApplyCommandLine(set, biome);
-            if (!SaveData.BiomeRulesOn) return RuleTraits.Classic;
-            return set;
+            return PowerSettings.Resolve().Traits;
         }
 
         /// <summary>

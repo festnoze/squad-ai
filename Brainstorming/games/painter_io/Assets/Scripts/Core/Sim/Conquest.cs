@@ -52,51 +52,108 @@ namespace PainterIO.Core
             byte[] cells = grid.Cells;
             bool[] inset = InsetCells(arena, grid);
 
+            // One state byte per cell (Head or Lost) and an int stack instead of bool arrays, a Stack<int> and delegate
+            // floods (contract 34: a x 5 country has 5 times the cells; the result is the same set, any flood order).
+            var state = new byte[n];
+            var stack = new IntStack(Math.Max(1024, 4 * size));
+
             // Head cells: the pieces of the inset cells that hold a seed (every inset cell when no seed is usable).
-            var head = new bool[n];
-            var stack = new Stack<int>();
             bool seeded = false;
             if (seeds != null)
             {
                 for (int s = 0; s < seeds.Count; s++)
                 {
                     int start = NearestInset(grid, inset, seeds[s]);
-                    if (start < 0 || head[start]) continue;
+                    if (start < 0 || state[start] == Head) continue;
                     seeded = true;
-                    head[start] = true;
+                    state[start] = Head;
                     stack.Push(start);
-                    Flood(stack, size, k => inset[k] && !head[k], k => head[k] = true);
+                    FloodHead(stack, size, inset, state);
                 }
             }
-            if (!seeded) Array.Copy(inset, head, n);
+            if (!seeded)
+            {
+                for (int k = 0; k < n; k++) if (inset[k]) state[k] = Head;
+            }
 
             // Lost cells: non-head arena cells joined to the Void or to the grid border through non-head arena cells.
-            var lost = new bool[n];
             for (int j = 0; j < size; j++)
             {
                 for (int i = 0; i < size; i++)
                 {
                     int k = j * size + i;
-                    if (cells[k] == OwnerGrid.Void || head[k] || lost[k]) continue;
+                    if (cells[k] == OwnerGrid.Void || state[k] != 0) continue;
                     bool edge = i == 0 || j == 0 || i == size - 1 || j == size - 1
                                 || cells[k - 1] == OwnerGrid.Void || cells[k + 1] == OwnerGrid.Void
                                 || cells[k - size] == OwnerGrid.Void || cells[k + size] == OwnerGrid.Void;
                     if (!edge) continue;
-                    lost[k] = true;
+                    state[k] = Lost;
                     stack.Push(k);
                 }
             }
-            Flood(stack, size, k => cells[k] != OwnerGrid.Void && !head[k] && !lost[k], k => lost[k] = true);
+            FloodLost(stack, size, cells, state);
 
             var mask = new bool[n];
             count = 0;
             for (int k = 0; k < n; k++)
             {
-                if (cells[k] == OwnerGrid.Void || lost[k]) continue;
+                if (cells[k] == OwnerGrid.Void || state[k] == Lost) continue;
                 mask[k] = true;
                 count++;
             }
             return mask;
+        }
+
+        private const byte Head = 1;
+        private const byte Lost = 2;
+
+        /// <summary>4-connected flood of head cells from the stack: marks every inset cell not yet marked.</summary>
+        private static void FloodHead(IntStack stack, int size, bool[] inset, byte[] state)
+        {
+            while (stack.Count > 0)
+            {
+                int k = stack.Pop();
+                int j = k / size, i = k - j * size;
+                if (i > 0) { int q = k - 1; if (inset[q] && state[q] == 0) { state[q] = Head; stack.Push(q); } }
+                if (i < size - 1) { int q = k + 1; if (inset[q] && state[q] == 0) { state[q] = Head; stack.Push(q); } }
+                if (j > 0) { int q = k - size; if (inset[q] && state[q] == 0) { state[q] = Head; stack.Push(q); } }
+                if (j < size - 1) { int q = k + size; if (inset[q] && state[q] == 0) { state[q] = Head; stack.Push(q); } }
+            }
+        }
+
+        /// <summary>4-connected flood of lost cells from the stack: marks every arena cell that is neither head nor lost.</summary>
+        private static void FloodLost(IntStack stack, int size, byte[] cells, byte[] state)
+        {
+            while (stack.Count > 0)
+            {
+                int k = stack.Pop();
+                int j = k / size, i = k - j * size;
+                if (i > 0) { int q = k - 1; if (state[q] == 0 && cells[q] != OwnerGrid.Void) { state[q] = Lost; stack.Push(q); } }
+                if (i < size - 1) { int q = k + 1; if (state[q] == 0 && cells[q] != OwnerGrid.Void) { state[q] = Lost; stack.Push(q); } }
+                if (j > 0) { int q = k - size; if (state[q] == 0 && cells[q] != OwnerGrid.Void) { state[q] = Lost; stack.Push(q); } }
+                if (j < size - 1) { int q = k + size; if (state[q] == 0 && cells[q] != OwnerGrid.Void) { state[q] = Lost; stack.Push(q); } }
+            }
+        }
+
+        /// <summary>A growable int stack without bounds checks beyond the array's own.</summary>
+        private sealed class IntStack
+        {
+            private int[] items;
+
+            public IntStack(int capacity)
+            {
+                items = new int[capacity];
+            }
+
+            public int Count { get; private set; }
+
+            public void Push(int value)
+            {
+                if (Count == items.Length) Array.Resize(ref items, items.Length * 2);
+                items[Count++] = value;
+            }
+
+            public int Pop() => items[--Count];
         }
 
         /// <summary>
@@ -119,42 +176,72 @@ namespace PainterIO.Core
             return 100.0 * Math.Min(ownedCells, conquerable) / conquerable;
         }
 
+        /// <summary>Side (cells) of the top-level tiles of InsetCells.</summary>
+        private const int InsetTile = 32;
+
         /// <summary>
-        /// Arena cells whose center lies in the inset shape (SignedDistance &lt;= -Margin). Along each row the distance
-        /// is 1-Lipschitz, so one evaluation classifies a run of cells (a small safety margin keeps the runs conservative).
+        /// Arena cells whose center lies in the inset shape (SignedDistance &lt;= -Margin). The distance is 1-Lipschitz, so
+        /// one evaluation at the center of a block of cells classifies the whole block when it is farther than the block's
+        /// half diagonal from the threshold (a small safety margin keeps it conservative); other blocks split in four down
+        /// to single cells, which are evaluated exactly. The cost follows the length of the inset contour, not the cell
+        /// count (contract 34: about 10 times fewer distance evaluations than the former per-row runs on a x 5 country).
         /// </summary>
         private static bool[] InsetCells(Arena arena, OwnerGrid grid)
         {
             int size = grid.Size;
-            double cs = grid.CellSize, margin = arena.Margin;
-            const double guard = 1e-9;
-            byte[] cells = grid.Cells;
             var inset = new bool[size * size];
-            for (int j = 0; j < size; j++)
+            for (int j0 = 0; j0 < size; j0 += InsetTile)
             {
-                int row = j * size;
-                int i = 0;
-                while (i < size)
+                for (int i0 = 0; i0 < size; i0 += InsetTile)
                 {
-                    double d = arena.SignedDistance(grid.CellCenter(i, j));
-                    int run;
-                    if (double.IsNaN(d)) run = 1;
-                    else if (d <= -margin)
-                    {
-                        // sd(i + k) <= d + k cs <= -margin while k cs <= -margin - d.
-                        run = 1 + (int)Math.Floor(Math.Max(0.0, -margin - d - guard) / cs);
-                        int end = Math.Min(size, i + run);
-                        for (int x = i; x < end; x++) inset[row + x] = cells[row + x] != OwnerGrid.Void;
-                    }
-                    else
-                    {
-                        // sd(i + k) >= d - k cs > -margin while k cs < d + margin.
-                        run = Math.Max(1, (int)Math.Ceiling((d + margin - guard) / cs));
-                    }
-                    i += run;
+                    ClassifyInset(arena, grid, inset, i0, j0, Math.Min(InsetTile, size - i0), Math.Min(InsetTile, size - j0));
                 }
             }
             return inset;
+        }
+
+        private static void ClassifyInset(Arena arena, OwnerGrid grid, bool[] inset, int i0, int j0, int w, int h)
+        {
+            const double guard = 1e-9;
+            int size = grid.Size;
+            double cs = grid.CellSize, margin = arena.Margin, origin = grid.Origin;
+            byte[] cells = grid.Cells;
+            if (w * h <= 4)
+            {
+                for (int j = j0; j < j0 + h; j++)
+                {
+                    for (int i = i0; i < i0 + w; i++)
+                    {
+                        int k = j * size + i;
+                        inset[k] = cells[k] != OwnerGrid.Void && arena.SignedDistance(grid.CellCenter(i, j)) <= -margin;
+                    }
+                }
+                return;
+            }
+            // Center of the block's cell centers and the largest distance from it to one of them.
+            var c = new Vec2d(origin + (i0 + 0.5 * w) * cs, origin + (j0 + 0.5 * h) * cs);
+            double hx = 0.5 * (w - 1) * cs, hy = 0.5 * (h - 1) * cs;
+            double reach = Math.Sqrt(hx * hx + hy * hy);
+            double d = arena.SignedDistance(c);
+            if (!double.IsNaN(d))
+            {
+                if (d + reach <= -margin - guard)
+                {
+                    // Every center is at least guard inside the threshold.
+                    for (int j = j0; j < j0 + h; j++)
+                    {
+                        int row = j * size;
+                        for (int i = i0; i < i0 + w; i++) inset[row + i] = cells[row + i] != OwnerGrid.Void;
+                    }
+                    return;
+                }
+                if (d - reach > -margin + guard) return;   // every center is outside the inset shape
+            }
+            int w1 = (w + 1) / 2, h1 = (h + 1) / 2;
+            ClassifyInset(arena, grid, inset, i0, j0, w1, h1);
+            if (w > w1) ClassifyInset(arena, grid, inset, i0 + w1, j0, w - w1, h1);
+            if (h > h1) ClassifyInset(arena, grid, inset, i0, j0 + h1, w1, h - h1);
+            if (w > w1 && h > h1) ClassifyInset(arena, grid, inset, i0 + w1, j0 + h1, w - w1, h - h1);
         }
 
         /// <summary>The cell of p when it is an inset cell, else the nearest inset cell within SeedSearchRadius, else -1.</summary>
@@ -185,27 +272,6 @@ namespace PainterIO.Core
                 }
             }
             return best;
-        }
-
-        /// <summary>4-connected flood from the cells already on the stack (already marked): marks every open neighbour.</summary>
-        private static void Flood(Stack<int> stack, int size, Func<int, bool> open, Action<int> mark)
-        {
-            while (stack.Count > 0)
-            {
-                int k = stack.Pop();
-                int j = k / size, i = k - j * size;
-                if (i > 0) Visit(stack, k - 1, open, mark);
-                if (i < size - 1) Visit(stack, k + 1, open, mark);
-                if (j > 0) Visit(stack, k - size, open, mark);
-                if (j < size - 1) Visit(stack, k + size, open, mark);
-            }
-        }
-
-        private static void Visit(Stack<int> stack, int k, Func<int, bool> open, Action<int> mark)
-        {
-            if (!open(k)) return;
-            mark(k);
-            stack.Push(k);
         }
     }
 }

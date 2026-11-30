@@ -30,6 +30,19 @@ namespace PainterIO.Core
         // TerritoryInherited), Cells = the band cells that became the killer's (ascending; cells it already owned are not
         // listed). The single-domain rule severs whatever stays apart with TerritorySevered (Other = -1, Recipient = -1).
         InheritanceBridged,
+
+        // Rule v2.0 (contract 35, field bonuses), appended at the END. Only raised when a bonus is enabled.
+        // BonusSpawned: Point = the position, Value = the expiry time, Cells null, Other = the BonusType (0 Boost, 1 Shield).
+        // BonusPicked: Player = the picker, Point = the bonus position, Other = the BonusType.
+        // BonusExpired: Point = the position, Other = the BonusType (nobody picked it in BonusLifetime).
+        // BoostStarted: Player, Value = the boost end time (also raised on a refresh). BoostEnded: Player, Value = the end time.
+        // A picked Shield raises ShieldStarted (Player = picker, Other = -1, Value = the end time) and its end raises the
+        // usual ShieldEnded.
+        BonusSpawned,
+        BonusPicked,
+        BonusExpired,
+        BoostStarted,
+        BoostEnded,
     }
 
     /// <summary>One resolved event of a Step (section 6), raised in resolution order.</summary>

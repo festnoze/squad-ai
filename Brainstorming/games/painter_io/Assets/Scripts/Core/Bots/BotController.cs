@@ -38,8 +38,11 @@ namespace PainterIO.Core
         /// <summary>Extra margin of every plan point from the arena rim on top of ArenaMargin (section 9).</summary>
         public const double PlanBorderMargin = 1.0;
 
-        /// <summary>Radius of NearestOwned searches (section 9).</summary>
-        public const double SearchRadius = 100.0;
+        /// <summary>
+        /// Radius of NearestOwned searches (section 9): GridQueries.CoverRadius of the round's grid, set at Bind (100 u on
+        /// the default 512 grid, the grid diagonal on a bigger country, contract 34).
+        /// </summary>
+        public double SearchRadius { get; private set; } = GridQueries.DefaultSearchRadius;
 
         /// <summary>Contract 24: a non-lethal (denial) cut is considered only on a victim trail at least this long (u).</summary>
         public const double DenialMinTrail = 6.0;
@@ -241,6 +244,7 @@ namespace PainterIO.Core
             SimConfig c = v.Config;
             double margin = Math.Min(c.ArenaMargin + PlanBorderMargin, 0.5 * c.ArenaHalfSize);
             planArena = new Arena(c.ArenaHalfSize, c.ArenaCornerRadius, margin, c.ArenaBoundary);
+            SearchRadius = GridQueries.CoverRadius(v.Grid);
             homeFactor = ConductionTrait.HomeSpeedFactorOf(c.Traits);
             reachBonus = c.ContactRadius - (c.HeadRadius + c.TrailHalfWidth);
             TraitSpec inherit = c.Traits?.Get(TraitId.KillInheritance);

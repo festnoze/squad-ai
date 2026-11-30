@@ -3,9 +3,15 @@
 // Wave D-2 (traits-infra, docs/BIOME_TRAITS.md section 5): BiomeRulesOn (the Options toggle "Regles des biomes", OFF =
 // "Regles classiques") and TraitMatrix (the hidden trait matrix, canonical text of BiomeTraitTable, "" = the table) with
 // ResetTraitMatrix; TuningModified also covers a matrix that differs from the table (BiomeRulesOn does not).
+// Contract 34: CountryScale (the area factor of country rounds, 1 / 2 / 3 / 5; a normal option).
+// Rule v2.0 (contract 35, powers): the biome holds no power any more. Every power is saved by PowerSettings through the generic
+// GetPower* / SetPower* accessors below (keys "pio.Pw.<name>"); LassoOn and SparkFactor now read and write that storage, BiomeRulesOn
+// and TraitMatrix are retired from gameplay (kept only so the old menu code compiles), and TuningModified is always false (a power
+// never marks a round as modified; only the command line does, LaunchArgs.HasTuningOverride).
 // Every PlayerPrefs access is wrapped in try/catch and falls back to the default. Values are cached in memory after the
 // first read (only this class writes these keys), so per-frame readers (Palette, Sfx) cost nothing.
 using System;
+using System.Collections.Generic;
 using PainterIO.Core;
 using UnityEngine;
 
@@ -14,9 +20,11 @@ namespace PainterIO.Runtime
     public static class SaveData
     {
         public const string Prefix = "pio.";
+        public const float DefaultCameraZoom = 2f;
+        public const float MinCameraZoom = 1f, MaxCameraZoom = 3f;
 
         // Test-setting ranges (contract 15.2).
-        public const float SparkFactorMin = 1.4f, SparkFactorMax = 2.4f, SparkFactorStep = 0.1f;
+        public const float SparkFactorMin = 1.4f, SparkFactorMax = 3.0f, SparkFactorStep = 0.1f;
         public const float RingDelayMin = 10f, RingDelayMax = 30f, RingDelayStep = 5f;
         /// <summary>
         /// Rule v1.7 (contract 31): the round time is only the ultimate limit of a country round (the goal is to conquer
@@ -31,7 +39,6 @@ namespace PainterIO.Runtime
 
         private static readonly BoolPref soundOn = new BoolPref("SoundOn", true);
         private static readonly BoolPref hapticsOn = new BoolPref("HapticsOn", true);
-        private static readonly BoolPref lassoOn = new BoolPref("LassoOn", false);
         private static readonly IntPref language = new IntPref("Language", 0, 0, 1);
         private static readonly IntPref quality = new IntPref("Quality", 0, 0, 3);
         private static readonly IntPref colorIndex = new IntPref("ColorIndex", 0, 0, 3);
@@ -43,12 +50,44 @@ namespace PainterIO.Runtime
         private static readonly BoolPref tutCutDone = new BoolPref("TutCutDone", false);
         private static readonly BoolPref tutLassoDone = new BoolPref("TutLassoDone", false);
         private static readonly BoolPref tutSelfCrossDone = new BoolPref("TutSelfCrossDone", false);
-        private static readonly FloatPref sparkFactor = new FloatPref("SparkFactor", (float)Tuning.SparkSpeedFactor, SparkFactorMin, SparkFactorMax);
         // The stored range is wider than the choices so an old saved value survives the clamp and is migrated by the getter.
         private static readonly FloatPref roundSeconds = new FloatPref("RoundSeconds", DefaultRoundSeconds, 0f, 3600f);
         private static readonly FloatPref ringDelay = new FloatPref("RingDelay", (float)Tuning.LassoFirstSpawn, RingDelayMin, RingDelayMax);
         private static readonly BoolPref biomeRulesOn = new BoolPref("BiomeRulesOn", true);
         private static readonly StringPref traitMatrix = new StringPref("TraitMatrix", "", BiomeTraitTable.CanonicalMatrix);
+        private static readonly IntPref countryScale = new IntPref("CountryScale", global::PainterIO.Runtime.CountryScale.Default, 1, 8);
+        private static readonly FloatPref cameraZoom = new FloatPref("CameraZoomPrecise", DefaultCameraZoom, MinCameraZoom, MaxCameraZoom);
+        private static bool cameraZoomMigrated;
+
+        /// <summary>
+        /// Contract 34: the area factor of country rounds (CountryScale.Choices 1 / 2 / 3 / 5, default 1; a stored value
+        /// reads as its nearest choice). A normal option (not a test setting: TuningModified ignores it).
+        /// </summary>
+        public static int CountryScale
+        {
+            get => global::PainterIO.Runtime.CountryScale.Snap(countryScale.Get());
+            set => Set(countryScale, global::PainterIO.Runtime.CountryScale.Snap(value));
+        }
+
+        /// <summary>Gameplay camera magnification, from 1 to 3.</summary>
+        public static float CameraZoom
+        {
+            get
+            {
+                if (!cameraZoomMigrated)
+                {
+                    cameraZoomMigrated = true;
+                    try
+                    {
+                        if (!PlayerPrefs.HasKey(Prefix + "CameraZoomPrecise") && PlayerPrefs.HasKey(Prefix + "CameraZoom"))
+                            cameraZoom.Set(PlayerPrefs.GetInt(Prefix + "CameraZoom", (int)DefaultCameraZoom));
+                    }
+                    catch (Exception) { }
+                }
+                return cameraZoom.Get();
+            }
+            set { cameraZoomMigrated = true; Set(cameraZoom, value); }
+        }
 
         /// <summary>Default true.</summary>
         public static bool SoundOn { get => soundOn.Get(); set => Set(soundOn, value); }
@@ -56,8 +95,12 @@ namespace PainterIO.Runtime
         /// <summary>Default true.</summary>
         public static bool HapticsOn { get => hapticsOn.Get(); set => Set(hapticsOn, value); }
 
-        /// <summary>Default FALSE (first Revanche trial without lasso, brief closing paragraph).</summary>
-        public static bool LassoOn { get => lassoOn.Get(); set => Set(lassoOn, value); }
+        /// <summary>Default FALSE. Rule v2.0: the Lasso power switch of PowerSettings (a charge at every exit from the territory).</summary>
+        public static bool LassoOn
+        {
+            get => PowerSettings.IsOn(PowerIds.Lasso);
+            set => PowerSettings.SetOn(PowerIds.Lasso, value);
+        }
 
         /// <summary>0 FR (default), 1 EN; Strings.Language reads and writes it.</summary>
         public static int Language { get => language.Get(); set => Set(language, value); }
@@ -109,11 +152,11 @@ namespace PainterIO.Runtime
 
         private static bool memoryOnly;
 
-        /// <summary>Test setting, default 1.8, range 1.4..2.4 step 0.1 (rounded to the step).</summary>
+        /// <summary>Rule v2.0: the base value "spark speed factor" of PowerSettings, default 1.8, range 1.4..3.0 step 0.1 (not a test setting any more).</summary>
         public static float SparkFactor
         {
-            get => sparkFactor.Get();
-            set => Set(sparkFactor, Snap(value, SparkFactorMin, SparkFactorMax, SparkFactorStep));
+            get => (float)PowerSettings.GetValue(PowerIds.SparkSpeed, PowerIds.Factor);
+            set => PowerSettings.SetValue(PowerIds.SparkSpeed, PowerIds.Factor, value);
         }
 
         /// <summary>
@@ -141,16 +184,15 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Wave D-2 (BIOME_TRAITS 5): the Options toggle "Regles des biomes" (default true). False = "Regles classiques":
-        /// every round and the attract match run the classic rules (no trait). A normal option: it does not mark the
-        /// tuning as modified.
+        /// Wave D-2 (BIOME_TRAITS 5): the Options toggle "Regles des biomes" (default true). RETIRED by rule v2.0: nothing in
+        /// gameplay reads it any more (a biome holds no power); it only keeps the old menu code compiling.
         /// </summary>
         public static bool BiomeRulesOn { get => biomeRulesOn.Get(); set => Set(biomeRulesOn, value); }
 
         /// <summary>
         /// Wave D-2 (BIOME_TRAITS 5): the hidden trait matrix (trait -> set of biomes) as canonical text of
-        /// BiomeTraitTable ("Id=letters;...", only the rows that differ from the table); "" = the default table. The
-        /// setter canonicalizes (unknown rows dropped). Edit it through BiomeTraitTable.SetAssigned.
+        /// BiomeTraitTable ("Id=letters;...", only the rows that differ from the table); "" = the default table. RETIRED by
+        /// rule v2.0: nothing in gameplay reads it any more; it only keeps the old matrix panel compiling.
         /// </summary>
         public static string TraitMatrix { get => traitMatrix.Get(); set => Set(traitMatrix, value ?? ""); }
 
@@ -164,19 +206,15 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Any test setting differs from its default (Tuning; the round time from DefaultRoundSeconds since rule v1.7), or
-        /// the trait matrix differs from the table (BiomeRulesOn excluded).
+        /// Rule v2.0: always false. Every round counts for the stats and the country wins whatever the saved powers and
+        /// settings; only the command line (LaunchArgs.HasTuningOverride) keeps marking a round as modified.
         /// </summary>
-        public static bool TuningModified =>
-            Mathf.Abs(SparkFactor - (float)Tuning.SparkSpeedFactor) > 1e-3f
-            || Mathf.Abs(RoundSeconds - DefaultRoundSeconds) > 1e-3f
-            || Mathf.Abs(RingDelay - (float)Tuning.LassoFirstSpawn) > 1e-3f
-            || TraitMatrixModified;
+        public static bool TuningModified => false;
 
-        /// <summary>Restores the three test settings to their Tuning defaults (the Options "Reinitialiser" button).</summary>
+        /// <summary>Restores the round time and the (unused) ring delay to their defaults and the spark speed factor to Tuning's.</summary>
         public static void ResetTestSettings()
         {
-            sparkFactor.Set((float)Tuning.SparkSpeedFactor);
+            PowerSettings.SetValue(PowerIds.SparkSpeed, PowerIds.Factor, Tuning.SparkSpeedFactor);
             roundSeconds.Set(DefaultRoundSeconds);
             ringDelay.Set((float)Tuning.LassoFirstSpawn);
             RaiseChanged();
@@ -202,11 +240,92 @@ namespace PainterIO.Runtime
         /// </summary>
         public static void ReloadCache()
         {
-            soundOn.Invalidate(); hapticsOn.Invalidate(); lassoOn.Invalidate(); language.Invalidate();
+            soundOn.Invalidate(); hapticsOn.Invalidate(); language.Invalidate();
             quality.Invalidate(); colorIndex.Invalidate(); biome.Invalidate(); bestArea.Invalidate(); wins.Invalidate();
             roundsPlayed.Invalidate(); tutExitDone.Invalidate(); tutCutDone.Invalidate(); tutLassoDone.Invalidate();
-            tutSelfCrossDone.Invalidate(); sparkFactor.Invalidate(); roundSeconds.Invalidate(); ringDelay.Invalidate();
-            biomeRulesOn.Invalidate(); traitMatrix.Invalidate();
+            tutSelfCrossDone.Invalidate(); roundSeconds.Invalidate(); ringDelay.Invalidate();
+            biomeRulesOn.Invalidate(); traitMatrix.Invalidate(); countryScale.Invalidate(); cameraZoom.Invalidate();
+            cameraZoomMigrated = false;
+            foreach (BoolPref p in powerBools.Values) p.Invalidate();
+            foreach (FloatPref p in powerFloats.Values) p.Invalidate();
+            foreach (IntPref p in powerInts.Values) p.Invalidate();
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Rule v2.0 (contract 35): generic storage of the powers (PowerSettings). Keys "pio.Pw.<name>"; each name is created on
+        // first use with its default and range (the caller passes the same ones every time).
+
+        private static readonly Dictionary<string, BoolPref> powerBools = new Dictionary<string, BoolPref>();
+        private static readonly Dictionary<string, FloatPref> powerFloats = new Dictionary<string, FloatPref>();
+        private static readonly Dictionary<string, IntPref> powerInts = new Dictionary<string, IntPref>();
+        private static int batchDepth;
+        private static bool batchPending;
+
+        /// <summary>A saved power flag (PowerSettings).</summary>
+        public static bool GetPowerBool(string name, bool defaultValue) => PowerBoolPref(name, defaultValue).Get();
+
+        /// <summary>Saves a power flag and raises Changed (once per Batch).</summary>
+        public static void SetPowerBool(string name, bool defaultValue, bool value) => Set(PowerBoolPref(name, defaultValue), value);
+
+        /// <summary>A saved power value, clamped to [min, max] (NaN and infinity read as the default).</summary>
+        public static float GetPowerFloat(string name, float defaultValue, float min, float max) => PowerFloatPref(name, defaultValue, min, max).Get();
+
+        /// <summary>Saves a power value (clamped) and raises Changed (once per Batch).</summary>
+        public static void SetPowerFloat(string name, float defaultValue, float min, float max, float value) => Set(PowerFloatPref(name, defaultValue, min, max), value);
+
+        /// <summary>A saved power choice index, clamped to [min, max].</summary>
+        public static int GetPowerInt(string name, int defaultValue, int min, int max) => PowerIntPref(name, defaultValue, min, max).Get();
+
+        /// <summary>Saves a power choice index (clamped) and raises Changed (once per Batch).</summary>
+        public static void SetPowerInt(string name, int defaultValue, int min, int max, int value) => Set(PowerIntPref(name, defaultValue, min, max), value);
+
+        /// <summary>Runs the action and raises Changed once at the end instead of once per setter (presets, reset).</summary>
+        public static void Batch(Action action)
+        {
+            batchDepth++;
+            try
+            {
+                action();
+            }
+            finally
+            {
+                batchDepth--;
+            }
+            if (batchDepth == 0 && batchPending)
+            {
+                batchPending = false;
+                RaiseChanged();
+            }
+        }
+
+        private static BoolPref PowerBoolPref(string name, bool defaultValue)
+        {
+            if (!powerBools.TryGetValue(name, out BoolPref pref))
+            {
+                pref = new BoolPref("Pw." + name, defaultValue);
+                powerBools[name] = pref;
+            }
+            return pref;
+        }
+
+        private static FloatPref PowerFloatPref(string name, float defaultValue, float min, float max)
+        {
+            if (!powerFloats.TryGetValue(name, out FloatPref pref))
+            {
+                pref = new FloatPref("Pw." + name, defaultValue, min, max);
+                powerFloats[name] = pref;
+            }
+            return pref;
+        }
+
+        private static IntPref PowerIntPref(string name, int defaultValue, int min, int max)
+        {
+            if (!powerInts.TryGetValue(name, out IntPref pref))
+            {
+                pref = new IntPref("Pw." + name, defaultValue, min, max);
+                powerInts[name] = pref;
+            }
+            return pref;
         }
 
         private static void Set<T>(Pref<T> pref, T value)
@@ -217,6 +336,11 @@ namespace PainterIO.Runtime
 
         private static void RaiseChanged()
         {
+            if (batchDepth > 0)
+            {
+                batchPending = true;
+                return;
+            }
             Action handler = Changed;
             if (handler == null) return;
             foreach (Delegate d in handler.GetInvocationList())

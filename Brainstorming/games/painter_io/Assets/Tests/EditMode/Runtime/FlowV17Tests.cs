@@ -22,7 +22,8 @@ namespace PainterIO.Tests
         public void SetUp()
         {
             SaveData.MemoryOnly = true;
-            SaveData.TraitMatrix = "";
+            PowerSettings.ResetToDefaults();
+            PowerSettings.ApplyPreset("Classic");   // the defaults switch every power on: these tests start from the classic set
             SaveData.ResetTestSettings();
             LaunchArgs.Reload(new[] { "PainterIO.exe" });
         }
@@ -45,7 +46,7 @@ namespace PainterIO.Tests
 
             SaveData.RoundSeconds = 600f;
             Assert.AreEqual(600f, SaveData.RoundSeconds);
-            Assert.IsTrue(SaveData.TuningModified, "10 min is a test setting");
+            Assert.IsFalse(SaveData.TuningModified, "rule v2.0: a saved setting never marks a round as modified (only the command line does)");
             SaveData.RoundSeconds = 380f;
             Assert.AreEqual(300f, SaveData.RoundSeconds, "snapped to the nearest choice");
             SaveData.ResetTestSettings();

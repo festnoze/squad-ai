@@ -45,7 +45,7 @@ namespace PainterIO.Runtime
         private readonly List<UiScreen> screens = new List<UiScreen>();
         private readonly HashSet<string> failedScreens = new HashSet<string>();
         private bool relabelPending = true;
-        private bool optionsOpen, quitOpen, europeOpen;
+        private bool optionsOpen, quitOpen, europeOpen, powersOpen;
         private EuropeScreen europe;
         private int backFrame = -1;
         private GameState stateLastFrame = GameState.Boot;
@@ -57,11 +57,12 @@ namespace PainterIO.Runtime
         public ResultsScreen Results { get; private set; }
         public TutorialOverlay Tutorial { get; private set; }
         public SettingsPanel Settings { get; private set; }
+        public PowersPanel Powers { get; private set; }
         public PausePanel Pause { get; private set; }
         public QuitPanel Quit { get; private set; }
 
         /// <summary>
-        /// Dev aid for screenshots: "-uidemo options,quit,pause,board,hint,selfcross" forces those screens visible (visual only: the pause
+        /// Dev aid for screenshots: "-uidemo options,powers,quit,pause,board,hint,selfcross" forces those screens visible (visual only: the pause
         /// overlay does not pause, Options and quit show in Menu, the leaderboard starts expanded, the step 0 steering hint shows during play,
         /// TutorialOverlay shows the self-crossing bubble during play) so a DevShot run can
         /// capture them. Never used by the game itself.
@@ -82,6 +83,7 @@ namespace PainterIO.Runtime
 
         public bool IsQuitPanelOpen => quitOpen;
         public bool IsOptionsOpen => optionsOpen;
+        public bool IsPowersOpen => powersOpen;
 
         public static UiRoot Create(GameDirector d)
         {
@@ -95,6 +97,7 @@ namespace PainterIO.Runtime
             ui.Build("Menu", () => ui.Menu = new MenuScreen(ui));
             ui.Build("Results", () => ui.Results = new ResultsScreen(ui));
             ui.Build("Settings", () => ui.Settings = new SettingsPanel(ui));
+            ui.Build("Powers", () => ui.Powers = new PowersPanel(ui));
             ui.Build("Pause", () => ui.Pause = new PausePanel(ui));
             ui.Build("Quit", () => ui.Quit = new QuitPanel(ui));
             if (d != null)
@@ -135,7 +138,8 @@ namespace PainterIO.Runtime
             if (director == null || director.State != GameState.Menu) return false;
             if (backFrame == Time.frameCount) return true;
             backFrame = Time.frameCount;
-            if (europeOpen) CloseEurope();
+            if (powersOpen) ClosePowers();
+            else if (europeOpen) CloseEurope();
             else if (optionsOpen) CloseOptions();
             else if (quitOpen) HideQuitPanel();
             else
@@ -166,6 +170,7 @@ namespace PainterIO.Runtime
             if (director == null || director.State != GameState.Menu) return;
             if (backFrame == Time.frameCount) return;
             backFrame = Time.frameCount;
+            if (powersOpen) ClosePowers();
             if (optionsOpen) CloseOptions();
             quitOpen = true;
             ApplyVisibility(false);
@@ -190,6 +195,26 @@ namespace PainterIO.Runtime
         {
             if (!optionsOpen) return;
             optionsOpen = false;
+            SaveData.Flush();
+            ApplyVisibility(false);
+        }
+
+        /// <summary>Rule v2.0: opens the Powers page (Menu only), in place of the menu content.</summary>
+        public void OpenPowers()
+        {
+            if (director != null && director.State != GameState.Menu) return;
+            quitOpen = false;
+            optionsOpen = false;
+            powersOpen = true;
+            if (Powers != null) Powers.OnOpened();
+            ApplyVisibility(false);
+        }
+
+        /// <summary>Closes the Powers page (the changes were saved as they were made; flushes SaveData).</summary>
+        public void ClosePowers()
+        {
+            if (!powersOpen) return;
+            powersOpen = false;
             SaveData.Flush();
             ApplyVisibility(false);
         }
@@ -275,6 +300,7 @@ namespace PainterIO.Runtime
             {
                 optionsOpen = false;
                 quitOpen = false;
+                powersOpen = false;
             }
             if (state == GameState.Results && Results != null) Safe("Results", () => Results.ShowOutcome(director != null ? director.LastOutcome : null));
             ApplyVisibility(false);
@@ -392,22 +418,21 @@ namespace PainterIO.Runtime
                 optionsOpen = false;
                 quitOpen = false;
                 europeOpen = false;
+                powersOpen = false;
             }
-            else if (DemoShows("options"))
-            {
-                if (!optionsOpen && Settings != null) Settings.RevealTests();
-                optionsOpen = true;
-            }
+            else if (DemoShows("options")) optionsOpen = true;
+            else if (DemoShows("powers")) powersOpen = true;
             else if (DemoShows("quit")) quitOpen = true;
-            Show(Menu, (st == GameState.Menu || st == GameState.Boot) && !europeOpen, instant);
+            Show(Menu, (st == GameState.Menu || st == GameState.Boot) && !europeOpen && !powersOpen, instant);
             Show(europe, st == GameState.Menu && europeOpen, instant);
             Show(Hud, st == GameState.Playing, instant);
             Show(Tutorial, st == GameState.Playing, instant);
             Show(Results, st == GameState.Results, instant);
             Show(Settings, st == GameState.Menu && optionsOpen, instant);
+            Show(Powers, st == GameState.Menu && powersOpen, instant);
             Show(Pause, st == GameState.Playing && (paused || DemoShows("pause")), instant);
             Show(Quit, st == GameState.Menu && quitOpen, instant);
-            if (Menu != null) Menu.SetInteractable(!optionsOpen && !quitOpen && !europeOpen);
+            if (Menu != null) Menu.SetInteractable(!optionsOpen && !quitOpen && !europeOpen && !powersOpen);
         }
 
         private static void Show(UiScreen s, bool visible, bool instant)

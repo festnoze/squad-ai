@@ -1,0 +1,327 @@
+{
+ "scope": "46 countries of Assets/Resources/Europe/countries.json (shared atlas borders and playable level)",
+ "vertex_counts": {
+  "parts_rings_before": 34500,
+  "parts_rings_after": 17656,
+  "level_before": 4666,
+  "level_after": 2782,
+  "file_total_before": 39166,
+  "file_total_after": 20438,
+  "file_total_reduction_pct": 47.8,
+  "parts_reduction_pct": 48.8,
+  "level_reduction_pct": 40.4,
+  "triangles_before": 33756,
+  "triangles_after": 16912
+ },
+ "simplification": {
+  "shared_atlas_edges": "Visvalingam-Whyatt via shapely.coverage_simplify, area threshold 2.5 km2 (was 1.2 km2); a shared edge is simplified once, so both neighbours keep the same vertices",
+  "playable_level": "Douglas-Peucker (shapely simplify, preserve_topology) on the normalized largest part, distance tolerance 0.05 normalized units (the level spans [-1, 1]); the tolerance grows only if a level has more than 128 vertices after rounding (none does)"
+ },
+ "fillet_rule": {
+  "where": "tools/generate_europe.py fillet_outline, applied to the playable level before it is stored",
+  "corners": "vertices with a turning angle from 30 to 120 degrees (sharper spikes and peninsula tips and nearly straight vertices are kept)",
+  "radius": "0.04 normalized units, reduced so that the tangent length is at most 0.35 x the shorter adjacent edge",
+  "arc": "circular, tangent to both edges, at most 90 degrees per segment (so 1 or 2 segments per corner)"
+ },
+ "adjacency_check": {
+  "before_pairs": 80,
+  "after_pairs": 80,
+  "unchanged": true
+ },
+ "validity": {
+  "parts_invalid_before": 0,
+  "parts_invalid_after": 0,
+  "level_invalid_after": 0
+ },
+ "countries": {
+  "AD": {
+   "parts_vertices_before": 24,
+   "parts_vertices_after": 16,
+   "level_vertices_before": 24,
+   "level_vertices_after": 32
+  },
+  "AL": {
+   "parts_vertices_before": 246,
+   "parts_vertices_after": 129,
+   "level_vertices_before": 106,
+   "level_vertices_after": 47
+  },
+  "AT": {
+   "parts_vertices_before": 450,
+   "parts_vertices_after": 253,
+   "level_vertices_before": 110,
+   "level_vertices_after": 51
+  },
+  "BA": {
+   "parts_vertices_before": 272,
+   "parts_vertices_after": 152,
+   "level_vertices_before": 109,
+   "level_vertices_after": 56
+  },
+  "BE": {
+   "parts_vertices_before": 270,
+   "parts_vertices_after": 140,
+   "level_vertices_before": 103,
+   "level_vertices_after": 87
+  },
+  "BG": {
+   "parts_vertices_before": 378,
+   "parts_vertices_after": 213,
+   "level_vertices_before": 115,
+   "level_vertices_after": 54
+  },
+  "BY": {
+   "parts_vertices_before": 556,
+   "parts_vertices_after": 322,
+   "level_vertices_before": 121,
+   "level_vertices_after": 75
+  },
+  "CH": {
+   "parts_vertices_before": 336,
+   "parts_vertices_after": 181,
+   "level_vertices_before": 123,
+   "level_vertices_after": 52
+  },
+  "CY": {
+   "parts_vertices_before": 113,
+   "parts_vertices_after": 63,
+   "level_vertices_before": 113,
+   "level_vertices_after": 32
+  },
+  "CZ": {
+   "parts_vertices_before": 394,
+   "parts_vertices_after": 212,
+   "level_vertices_before": 127,
+   "level_vertices_after": 47
+  },
+  "DE": {
+   "parts_vertices_before": 1238,
+   "parts_vertices_after": 651,
+   "level_vertices_before": 122,
+   "level_vertices_after": 82
+  },
+  "DK": {
+   "parts_vertices_before": 969,
+   "parts_vertices_after": 471,
+   "level_vertices_before": 113,
+   "level_vertices_after": 104
+  },
+  "EE": {
+   "parts_vertices_before": 459,
+   "parts_vertices_after": 244,
+   "level_vertices_before": 127,
+   "level_vertices_after": 82
+  },
+  "ES": {
+   "parts_vertices_before": 1183,
+   "parts_vertices_after": 627,
+   "level_vertices_before": 120,
+   "level_vertices_after": 63
+  },
+  "FI": {
+   "parts_vertices_before": 1349,
+   "parts_vertices_after": 655,
+   "level_vertices_before": 127,
+   "level_vertices_after": 47
+  },
+  "FR": {
+   "parts_vertices_before": 1549,
+   "parts_vertices_after": 786,
+   "level_vertices_before": 112,
+   "level_vertices_after": 92
+  },
+  "GB": {
+   "parts_vertices_before": 2754,
+   "parts_vertices_after": 1307,
+   "level_vertices_before": 126,
+   "level_vertices_after": 105
+  },
+  "GR": {
+   "parts_vertices_before": 2379,
+   "parts_vertices_after": 1229,
+   "level_vertices_before": 114,
+   "level_vertices_after": 103
+  },
+  "HR": {
+   "parts_vertices_before": 930,
+   "parts_vertices_after": 464,
+   "level_vertices_before": 125,
+   "level_vertices_after": 79
+  },
+  "HU": {
+   "parts_vertices_before": 359,
+   "parts_vertices_after": 204,
+   "level_vertices_before": 114,
+   "level_vertices_after": 46
+  },
+  "IE": {
+   "parts_vertices_before": 950,
+   "parts_vertices_after": 418,
+   "level_vertices_before": 117,
+   "level_vertices_after": 115
+  },
+  "IS": {
+   "parts_vertices_before": 1182,
+   "parts_vertices_after": 528,
+   "level_vertices_before": 95,
+   "level_vertices_after": 120
+  },
+  "IT": {
+   "parts_vertices_before": 1505,
+   "parts_vertices_after": 803,
+   "level_vertices_before": 102,
+   "level_vertices_after": 76
+  },
+  "LI": {
+   "parts_vertices_before": 17,
+   "parts_vertices_after": 8,
+   "level_vertices_before": 17,
+   "level_vertices_after": 16
+  },
+  "LT": {
+   "parts_vertices_before": 279,
+   "parts_vertices_after": 157,
+   "level_vertices_before": 122,
+   "level_vertices_after": 46
+  },
+  "LU": {
+   "parts_vertices_before": 66,
+   "parts_vertices_after": 32,
+   "level_vertices_before": 66,
+   "level_vertices_after": 38
+  },
+  "LV": {
+   "parts_vertices_before": 283,
+   "parts_vertices_after": 156,
+   "level_vertices_before": 114,
+   "level_vertices_after": 47
+  },
+  "MC": {
+   "parts_vertices_before": 5,
+   "parts_vertices_after": 3,
+   "level_vertices_before": 5,
+   "level_vertices_after": 7
+  },
+  "MD": {
+   "parts_vertices_before": 316,
+   "parts_vertices_after": 164,
+   "level_vertices_before": 120,
+   "level_vertices_after": 67
+  },
+  "ME": {
+   "parts_vertices_before": 170,
+   "parts_vertices_after": 86,
+   "level_vertices_before": 110,
+   "level_vertices_after": 67
+  },
+  "MK": {
+   "parts_vertices_before": 156,
+   "parts_vertices_after": 82,
+   "level_vertices_before": 113,
+   "level_vertices_after": 43
+  },
+  "MT": {
+   "parts_vertices_before": 24,
+   "parts_vertices_after": 12,
+   "level_vertices_before": 17,
+   "level_vertices_after": 12
+  },
+  "NL": {
+   "parts_vertices_before": 386,
+   "parts_vertices_after": 215,
+   "level_vertices_before": 127,
+   "level_vertices_after": 83
+  },
+  "NO": {
+   "parts_vertices_before": 5425,
+   "parts_vertices_after": 2675,
+   "level_vertices_before": 88,
+   "level_vertices_after": 79
+  },
+  "PL": {
+   "parts_vertices_before": 579,
+   "parts_vertices_after": 322,
+   "level_vertices_before": 126,
+   "level_vertices_after": 64
+  },
+  "PT": {
+   "parts_vertices_before": 447,
+   "parts_vertices_after": 234,
+   "level_vertices_before": 124,
+   "level_vertices_after": 64
+  },
+  "RO": {
+   "parts_vertices_before": 551,
+   "parts_vertices_after": 288,
+   "level_vertices_before": 117,
+   "level_vertices_after": 53
+  },
+  "RS": {
+   "parts_vertices_before": 426,
+   "parts_vertices_after": 229,
+   "level_vertices_before": 108,
+   "level_vertices_after": 73
+  },
+  "SE": {
+   "parts_vertices_before": 1810,
+   "parts_vertices_after": 879,
+   "level_vertices_before": 113,
+   "level_vertices_after": 41
+  },
+  "SI": {
+   "parts_vertices_before": 207,
+   "parts_vertices_after": 119,
+   "level_vertices_before": 122,
+   "level_vertices_after": 72
+  },
+  "SK": {
+   "parts_vertices_before": 251,
+   "parts_vertices_after": 146,
+   "level_vertices_before": 116,
+   "level_vertices_after": 49
+  },
+  "SM": {
+   "parts_vertices_before": 8,
+   "parts_vertices_after": 5,
+   "level_vertices_before": 8,
+   "level_vertices_after": 13
+  },
+  "TR": {
+   "parts_vertices_before": 1661,
+   "parts_vertices_after": 871,
+   "level_vertices_before": 123,
+   "level_vertices_after": 58
+  },
+  "UA": {
+   "parts_vertices_before": 1459,
+   "parts_vertices_after": 834,
+   "level_vertices_before": 117,
+   "level_vertices_after": 87
+  },
+  "VA": {
+   "parts_vertices_before": 3,
+   "parts_vertices_after": 3,
+   "level_vertices_before": 3,
+   "level_vertices_after": 5
+  },
+  "XK": {
+   "parts_vertices_before": 126,
+   "parts_vertices_after": 68,
+   "level_vertices_before": 125,
+   "level_vertices_after": 51
+  }
+ },
+ "files_changed": [
+  "tools/generate_europe.py",
+  "Assets/Resources/Europe/countries.json",
+  "tools/check_europe_geometry.py (new)",
+  "docs/EUROPE_CONTOURS.md",
+  "docs/europe/REPRISE.md",
+  "docs/borders_simplified.json (new)"
+ ],
+ "not_verified": [
+  "no Unity compile of Runtime, no player build, no screenshot, no PlayMode or EditMode run",
+  "gameplay effect of the coarser level (conquerable share, start discs, arena cell counts) on the Unity side",
+  "the 3D map (EuropeMapView) still draws the simplified parts with sharp corners: the rounding is only on the playable level"
+ ]
+}

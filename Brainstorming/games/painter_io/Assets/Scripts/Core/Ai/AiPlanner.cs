@@ -1,0 +1,488 @@
+// Bot AI v2: conquest (the loop shapes of M2-1), the way home, the patrol and guard behaviour at home (M2-3), and the ring and
+// lasso (M2-8).
+using System;
+
+namespace PainterIO.Core
+{
+    public sealed partial class AiController
+    {
+        private const double RingRange = 8.0;            // the ring is considered only when this close to the head
+        private const double BonusRangeMin = 6.0;        // field bonuses (rule v2.0): the range runs from here to BonusRangeMax by personality
+        private const double BonusRangeMax = 12.0;
+        private const double BonusRefreshLeft = 1.0;     // seconds of the same effect left below which a bonus is wanted again
+        private const double RingThreatRadius = 6.0;     // no visible enemy head this close to the bot or the ring
+        private const double LassoMinBack = 3.0;         // a lasso curl crosses the trail at least this far back along its arc
+        private const double CurlOvershoot = 1.2;
+        private const double CurlMinWidth = 2.5;
+        private const double CurlMaxWidth = 6.0;
+        private const double LassoChance = 0.75;
+        private const double AvoidRecentArc = 1.0;       // the last 1 u of trail never counts as a crossing
+        private const double MinSegment = 0.6;           // two waypoints closer than this make a degenerate loop
+        private const double ArcRadiusFactor = 0.75;
+        private static readonly double[] ArcAngles = { -70.0 * Math.PI / 180.0, -35.0 * Math.PI / 180.0, 0.0, 35.0 * Math.PI / 180.0, 70.0 * Math.PI / 180.0 };
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Conquest
+
+        private bool TryStartPlan(PlayerState me, double t)
+        {
+            return PlanLoop(me, t, 1.0) || PlanLoop(me, t, 0.6);
+        }
+
+        private AiShape DrawShape()
+        {
+            double wb = eff.ShapeWeight(AiShape.Bite), ws = eff.ShapeWeight(AiShape.Strip);
+            double wl = eff.ShapeWeight(AiShape.Lobe), wa = eff.ShapeWeight(AiShape.Arc);
+            double x = rng.NextDouble() * (wb + ws + wl + wa);
+            if ((x -= wb) < 0.0) return AiShape.Bite;
+            if ((x -= ws) < 0.0) return AiShape.Strip;
+            if ((x -= wl) < 0.0) return AiShape.Lobe;
+            return AiShape.Arc;
+        }
+
+        /// <summary>
+        /// Writes the waypoints of a loop shape into plan[0 ..] (the closing point R is added by the caller) and returns how
+        /// many. 0 means the shape does not fit (first point on own land, or two points almost on top of each other).
+        /// </summary>
+        private int BuildShape(AiShape shape, Vec2d e, Vec2d dir, Vec2d side, double depth, double widthFactor, out double width)
+        {
+            int n = 0;
+            width = 0.0;
+            switch (shape)
+            {
+                case AiShape.Strip:
+                {
+                    double dd = Math.Max(AiTraits.MinDepth, 0.4 * depth);
+                    double ww = Math.Max(3.0, 1.9 * depth * widthFactor);
+                    Vec2d a = e + dir * dd;
+                    plan[n++] = planArena.ClampInside(a);
+                    plan[n++] = planArena.ClampInside(a + side * (0.5 * ww));
+                    plan[n++] = planArena.ClampInside(a + side * ww);
+                    width = ww;
+                    break;
+                }
+                case AiShape.Lobe:
+                {
+                    double dd = 1.25 * depth;
+                    double ww = Math.Max(2.0, 0.35 * depth * widthFactor);
+                    Vec2d a = e + dir * dd;
+                    plan[n++] = planArena.ClampInside(a);
+                    plan[n++] = planArena.ClampInside(a + side * ww);
+                    width = ww;
+                    break;
+                }
+                case AiShape.Arc:
+                {
+                    double r = ArcRadiusFactor * depth;
+                    double sign = Vec2d.Dot(side, dir.Perp()) >= 0.0 ? 1.0 : -1.0;
+                    double baseAngle = dir.Angle();
+                    for (int k = 0; k < ArcAngles.Length; k++)
+                        plan[n++] = planArena.ClampInside(e + Vec2d.FromAngle(baseAngle + sign * ArcAngles[k]) * r);
+                    width = 2.0 * r * Math.Sin(70.0 * Math.PI / 180.0);
+                    break;
+                }
+                default:
+                {
+                    double ww = depth * widthFactor;
+                    Vec2d a = e + dir * depth;
+                    plan[n++] = planArena.ClampInside(a);
+                    plan[n++] = planArena.ClampInside(plan[0] + side * ww);
+                    width = ww;
+                    break;
+                }
+            }
+            if (view.Grid.OwnerAt(plan[0]) == myId) return 0;   // the sector beyond E is own land after all (hole, clamp)
+            Vec2d prev = e;
+            for (int k = 0; k < n; k++)
+            {
+                if (Vec2d.Distance(prev, plan[k]) < MinSegment) return 0;
+                prev = plan[k];
+            }
+            return n;
+        }
+
+        /// <summary>At least a third of a sample of the loop's area is not own land (neutral or rival).</summary>
+        private bool LoopHasGain(Vec2d e, int n)
+        {
+            OwnerGrid g = view.Grid;
+            Vec2d c = e;
+            for (int k = 0; k < n; k++) c = c + plan[k];
+            c = c / (n + 1);
+            int total = 0, gain = 0;
+            for (int k = 0; k < n; k++)
+            {
+                for (int s = 0; s < 2; s++)
+                {
+                    byte o = g.OwnerAt(Vec2d.Lerp(c, plan[k], s == 0 ? 0.5 : 0.85));
+                    total++;
+                    if (o != myId && o != OwnerGrid.Void) gain++;
+                }
+            }
+            return gain * 3 >= total;
+        }
+
+        private bool PlanLoop(PlayerState me, double t, double scale)
+        {
+            SimConfig c = view.Config;
+            OwnerGrid g = view.Grid;
+            Vec2d head = me.Pos;
+            double reach = 3.0 * c.ArenaHalfSize;
+            double depthMin = eff.DepthMin * scale * depthScale * eff.ExcursionDepthFactor;
+            double depthMax = eff.DepthMax * scale * depthScale * eff.ExcursionDepthFactor;
+            double maxOut = Math.Max(depthMax * 1.25, 1.0);
+            double rival = eff.RivalLandValue * rivalBoost;
+            double radius = traits.SenseRadius;
+            double midDepth = 0.5 * maxOut;
+
+            double step = 2.0 * Math.PI / RayCount;
+            double phase = rng.NextDouble() * step;
+            for (int d = 0; d < RayCount; d++)
+            {
+                scoreScratch[d] = double.NegativeInfinity;
+                double theta = phase + d * step;
+                thetaScratch[d] = theta;
+                Vec2d dir = Vec2d.FromAngle(theta);
+                if (!AiSenses.EdgePoint(g, notMine, isMine, head, dir, reach, out Vec2d e)) continue;
+                // An edge inside the rim band leaves no room for an excursion in that direction.
+                if (planArena.SignedDistance(e) > -planArena.Margin) continue;
+                AiSenses.ScoreSector(g, myId, e, theta, maxOut, rival, out double tot, out double l, out double r);
+                if (!(tot > 0.0)) continue;
+                Vec2d mid = e + dir * midDepth;
+                double risk = 0.0;
+                for (int k = 0; k < srcCount; k++)
+                    risk += Math.Max(0.0, 1.0 - Vec2d.Distance(srcPos[k], mid) / radius);
+                double compact = Math.Min(3.0, Vec2d.Distance(e, anchor) / 10.0);
+                scoreScratch[d] = tot * rng.Range(0.85, 1.15) - eff.RiskWeight * risk - eff.CompactWeight * compact
+                                  - 0.02 * Vec2d.Distance(head, e);
+                edgeScratch[d] = e;
+                leftScratch[d] = l;
+                rightScratch[d] = r;
+            }
+
+            double depth = rng.Range(depthMin, depthMax);
+            double widthFactor = rng.Range(0.7, 1.3);
+            bool tieLeft = rng.NextDouble() < 0.5;
+            double mySpeed = c.PawnSpeed * view.TotalSpeedMultiplier(self);   // KillSpeedBoost and the Boost bonus
+
+            for (int attempt = 0; attempt < PlanAttempts; attempt++)
+            {
+                int best = -1;
+                for (int d = 0; d < RayCount; d++)
+                {
+                    if (scoreScratch[d] > double.NegativeInfinity && (best < 0 || scoreScratch[d] > scoreScratch[best])) best = d;
+                }
+                if (best < 0) return false;
+                scoreScratch[best] = double.NegativeInfinity;
+
+                Vec2d dir = Vec2d.FromAngle(thetaScratch[best]);
+                Vec2d e = edgeScratch[best];
+                bool toLeft = leftScratch[best] > rightScratch[best] || (leftScratch[best] == rightScratch[best] && tieLeft);
+                Vec2d side = toLeft ? dir.Perp() : -dir.Perp();
+
+                Vec2d r = e - dir * 1.0;
+                if (g.OwnerAt(r) != myId && !GridQueries.NearestOwned(g, myId, e, SearchRadius, out r, out _)) continue;
+
+                AiShape shape = DrawShape();
+                double dep = depth;
+                int n = BuildShape(shape, e, dir, side, dep, widthFactor, out double width);
+                if (n == 0) continue;
+                double outLength = LoopLength(e, n, r);
+
+                // End of round: the loop must end a little before the round does.
+                double transit = Vec2d.Distance(head, e);
+                double budget = (c.RoundDuration - AiTraits.EndOfRoundSlack - t) * mySpeed - transit;
+                if (outLength > budget)
+                {
+                    dep = depth * budget / outLength;
+                    if (dep < AiTraits.MinDepth) continue;
+                    n = BuildShape(shape, e, dir, side, dep, widthFactor, out width);
+                    if (n == 0) continue;
+                    outLength = LoopLength(e, n, r);
+                }
+                if (!LoopHasGain(e, n)) continue;
+
+                plan[n] = r;
+                if (!SafeToStart(e, n + 1, outLength, mySpeed)) continue;
+
+                planCount = n + 1;
+                planIndex = 0;
+                planExit = e;
+                planOutLength = outLength;
+                planSide = side;
+                planWidth = width;
+                LastShape = shape;
+                ShapeUses[(int)shape]++;
+                double maxDepth = 0.0;
+                for (int k = 0; k < n; k++) maxDepth = Math.Max(maxDepth, Vec2d.Dot(plan[k] - e, dir));
+                DepthSum += maxDepth;
+                PlansMade++;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Length of the trail of a loop: exit, the n waypoints, then the straight way back to R.</summary>
+        private double LoopLength(Vec2d e, int n, Vec2d r)
+        {
+            double len = 0.0;
+            Vec2d prev = e;
+            for (int k = 0; k < n; k++)
+            {
+                len += Vec2d.Distance(prev, plan[k]);
+                prev = plan[k];
+            }
+            return len + Vec2d.Distance(prev, r);
+        }
+
+        /// <summary>
+        /// A loop may start only when the nearest enemy (or remembered enemy) needs longer to reach it than the bot needs to
+        /// draw it. plan[0 .. count - 1] is the loop with R last.
+        /// </summary>
+        private bool SafeToStart(Vec2d e, int count, double outLength, double mySpeed)
+        {
+            if (srcCount == 0) return true;
+            double contact = view.Config.ContactRadius;
+            double needed = eff.StartSafety * traits.DepartureSafetyFactor * outLength / mySpeed;
+            for (int k = 0; k < srcCount; k++)
+            {
+                Vec2d pos = srcPos[k];
+                double d = Geo.DistancePointSegment(pos, e, plan[0]);
+                for (int j = 1; j < count; j++) d = Math.Min(d, Geo.DistancePointSegment(pos, plan[j - 1], plan[j]));
+                double tReach = Math.Max(0.0, d - srcSlack[k] - contact) / srcSpeed[k];
+                if (tReach < needed) return false;
+            }
+            return true;
+        }
+
+        private void UpdateOut(PlayerState me, double t)
+        {
+            OwnerGrid g = view.Grid;
+            // Skip every excursion point (not R) that has become own territory.
+            while (planIndex < planCount - 1 && g.OwnerAt(plan[planIndex]) == myId) planIndex++;
+            // R is no longer own: head for the nearest own land instead.
+            if (planCount > 0 && g.OwnerAt(plan[planCount - 1]) != myId
+                && GridQueries.NearestOwned(g, myId, trailing ? me.Pos : planExit, SearchRadius, out Vec2d fresh, out _))
+                plan[planCount - 1] = fresh;
+
+            if (Intent == AiIntent.Roam && !SafeToStart(planExit, planCount, planOutLength, speed))
+            {
+                // An enemy came close to the planned loop while the bot was still walking to its start: hesitate.
+                planCount = planIndex = 0;
+                Intent = AiIntent.Patrol;
+                planRetryAt = t + PlanRetrySeconds;
+                UpdatePatrolTarget(me);
+            }
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Return and patrol
+
+        private void UpdateReturnTarget(PlayerState me, double t)
+        {
+            OwnerGrid g = view.Grid;
+            bool refresh = !returnHasTarget || g.OwnerAt(returnTarget) != myId || t - returnTime >= ReturnRetargetSeconds - 1e-9;
+            if (refresh)
+            {
+                returnHasTarget = GridQueries.NearestOwned(g, myId, me.Pos, SearchRadius, out returnTarget, out _);
+                returnTime = t;
+            }
+            target = returnTarget;
+            hasTarget = returnHasTarget;
+        }
+
+        /// <summary>
+        /// Walks along the own border from the inside: aims at the border point 35 degrees off the heading, pulled back by
+        /// PatrolInset. In a dead end (no border within 2.5 u) it flips side and makes a small orbit. A guardian that sees an
+        /// enemy drifts toward the border on that side instead (M2-3), ready to cut what crosses its land. Hunters stalk through
+        /// TryStalk (iteration 3). The walking side and the angle vary from one stay at home to the next.
+        /// </summary>
+        private void UpdatePatrolTarget(PlayerState me)
+        {
+            OwnerGrid g = view.Grid;
+            bool guard = traits.GuardWeight >= 0.3;
+            if (guard && visibleCount > 0)
+            {
+                // A guardian watches the nearest enemy.
+                int near = NearestVisibleEnemy(me.Pos);
+                if (near >= 0)
+                {
+                    Vec2d toward = view.Player(near).Pos - me.Pos;
+                    double dist = toward.Length;
+                    if (dist > 3.0)
+                    {
+                        Vec2d dirE = toward / dist;
+                        if (AiSenses.EdgePoint(g, notMine, isMine, me.Pos, dirE, traits.SenseRadius, out Vec2d edge)
+                            && Vec2d.Distance(edge, me.Pos) > 2.5)
+                        {
+                            patrolTarget = edge - dirE * AiTraits.PatrolInset;
+                            target = patrolTarget;
+                            hasTarget = true;
+                            return;
+                        }
+                    }
+                }
+            }
+            MaybeFlipPatrol(lastTime);
+            Vec2d dir = Vec2d.FromAngle(me.Heading + patrolSign * patrolAngle);
+            if (AiSenses.EdgePoint(g, notMine, isMine, me.Pos, dir, traits.SenseRadius, out Vec2d e)
+                && Vec2d.Distance(e, me.Pos) > 2.5)
+            {
+                patrolTarget = e - dir * AiTraits.PatrolInset;
+            }
+            else
+            {
+                patrolSign = -patrolSign;
+                patrolTarget = me.Pos + Vec2d.FromAngle(me.Heading + patrolSign * (60.0 * Math.PI / 180.0)) * 1.0;
+            }
+            target = patrolTarget;
+            hasTarget = true;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Ring, field bonuses and lasso
+
+        /// <summary>
+        /// Rule v2.0: how far a bot walks for a field bonus, from its personality (6 to 12 u): a Boost suits ambitious and
+        /// aggressive bots, a Shield suits cautious ones (and aggressive ones, which use it to go deep). A boosted or
+        /// shielded bot ignores the bonus of its own kind while more than BonusRefreshLeft seconds of it remain.
+        /// </summary>
+        private double BonusRange(BonusType type)
+        {
+            double w = type == BonusType.Boost ? 0.5 * eff.Ambition + 0.5 * eff.Aggression : 0.6 * eff.Caution + 0.4 * eff.Aggression;
+            return BonusRangeMin + (BonusRangeMax - BonusRangeMin) * AiTraits.Clamp(w, 0.0, 1.0);
+        }
+
+        private bool BonusWanted(PlayerState me, BonusType type)
+        {
+            double left = type == BonusType.Boost ? me.BoostEnd - view.Time : me.ShieldEnd - view.Time;
+            return !(left > BonusRefreshLeft);
+        }
+
+        /// <summary>
+        /// The ring (lasso rings only) or a field bonus is taken when it is close enough for the personality, the trail budget
+        /// allows it and no visible enemy is near. The nearest acceptable one wins.
+        /// </summary>
+        private void TryRing(PlayerState me)
+        {
+            int bestKind = -2;
+            Vec2d bestPos = default(Vec2d);
+            double bestD = double.PositiveInfinity;
+            Ring ring = view.Ring;
+            if (ring != null && !me.Charged && RingSafe(me, ring.Pos, RingRange))
+            {
+                bestKind = -1;
+                bestPos = ring.Pos;
+                bestD = Vec2d.Distance(me.Pos, ring.Pos);
+            }
+            if (bonusesOn)
+            {
+                for (int k = 0; k < 2; k++)
+                {
+                    var type = (BonusType)k;
+                    Bonus b = view.BonusOnField(type);
+                    if (b == null || !BonusWanted(me, type)) continue;
+                    double d = Vec2d.Distance(me.Pos, b.Pos);
+                    if (d >= bestD || !RingSafe(me, b.Pos, BonusRange(type))) continue;
+                    bestKind = k;
+                    bestPos = b.Pos;
+                    bestD = d;
+                }
+            }
+            if (bestKind == -2) return;
+            ringKind = bestKind;
+            ringPos = bestPos;
+            Intent = AiIntent.Ring;
+        }
+
+        private bool RingSafe(PlayerState me, Vec2d pos, double range)
+        {
+            double d = Vec2d.Distance(me.Pos, pos);
+            if (d > range) return false;
+            double length = trailing ? me.Trail.Length : 0.0;
+            if (length + 2.0 * d > eff.MaxTrailLength) return false;
+            // An uncharged crossing of the own trail erases the capture: the way to the ring must not cross it.
+            if (trailing && AiSenses.CrossesTrail(me.Trail, length - AvoidRecentArc, me.Pos, pos)) return false;
+            for (int k = 0; k < visibleCount; k++)
+            {
+                Vec2d e = view.Player(visible[k]).Pos;
+                if (Vec2d.Distance(e, me.Pos) <= RingThreatRadius || Vec2d.Distance(e, pos) <= RingThreatRadius) return false;
+            }
+            return true;
+        }
+
+        private bool RingStillValid(PlayerState me)
+        {
+            if (ringKind < 0)
+            {
+                Ring ring = view.Ring;
+                return ring != null && ring.Pos == ringPos && !me.Charged && RingSafe(me, ring.Pos, RingRange);
+            }
+            var type = (BonusType)ringKind;
+            Bonus b = view.BonusOnField(type);
+            return b != null && b.Pos == ringPos && BonusWanted(me, type) && RingSafe(me, b.Pos, BonusRange(type));
+        }
+
+        private void EndRing(double t)
+        {
+            if (!trailing)
+            {
+                Intent = AiIntent.Patrol;
+                planCount = planIndex = 0;
+            }
+            else if (PlanRemaining) Intent = AiIntent.Expand;
+            else EnterReturn();
+        }
+
+        /// <summary>
+        /// Lasso: once per exit while charged, a draw below LassoChance makes the bot curl a loop once it has passed the first
+        /// point of its plan: sideways by w, back parallel to the trail, then across the trail at X = the point b (3 u or more)
+        /// back along the arc, ending CurlOvershoot beyond it, then R. The loop X..head..Q1..Q2..X is a b x w pocket. Skipped
+        /// when the trail budget or the arena cannot hold it.
+        /// </summary>
+        private void TryCurl(PlayerState me)
+        {
+            if (!lassoDrawn)
+            {
+                lassoDrawn = true;
+                lassoWanted = rng.NextDouble() < LassoChance;
+            }
+            if (!lassoWanted || curlDone || planIndex < 1 || !PlanRemaining) return;
+
+            Trail trail = me.Trail;
+            double length = trail.Length;
+            double back = Math.Min(Math.Max(LassoMinBack, 0.7 * length), Math.Min(8.0, length - 0.5));
+            if (back < LassoMinBack) return;   // not enough trail yet: retry at the next decision
+            curlDone = true;                   // one attempt per exit from here on
+
+            Vec2d head = me.Pos;
+            Vec2d x = trail.PointAt(length - back);
+            Vec2d axis = head - x;
+            double axisLength = axis.Length;
+            if (axisLength < 0.5 * back) return;   // the recent trail is too curved for a clean rectangle
+            axis = axis / axisLength;
+            Vec2d n = axis.Perp();
+            if (Vec2d.Dot(n, planSide) < 0.0) n = -n;
+
+            double width = Math.Min(Math.Max(planWidth, CurlMinWidth), CurlMaxWidth);
+            double widthBudget = (eff.MaxTrailLength - length - axisLength - CurlOvershoot - 1.0) / 2.0;
+            width = Math.Min(width, widthBudget);
+            if (width < CurlMinWidth) return;
+
+            Vec2d q1 = head + n * width;
+            Vec2d q2 = x + n * width;
+            Vec2d q3 = x - n * CurlOvershoot;
+            if (!InsidePlanArena(q1) || !InsidePlanArena(q2) || !InsidePlanArena(q3)) return;
+
+            Vec2d r = plan[planCount - 1];
+            plan[0] = q1;
+            plan[1] = q2;
+            plan[2] = q3;
+            plan[3] = r;
+            planCount = 4;
+            planIndex = 0;
+            CurlsMade++;
+        }
+
+        private bool InsidePlanArena(Vec2d p) => Vec2d.Distance(planArena.ClampInside(p), p) <= 0.5;
+    }
+}

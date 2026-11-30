@@ -1,3 +1,5 @@
+// Contract 34: on a bigger country the quad grows to cover the arena plus ArenaMargin (FitArena, from LiquidRenderer at
+// every session start); the default arena keeps [-40, 40]^2.
 // Owned by BI since wave B-2 (written by B1). Contract 12.2 item 3: the static composite quad. It covers [-40, 40]^2 at z = 0 (the camera clamp of
 // contract 14 keeps the view inside it) and is drawn by the main camera with the LiquidComposite graph, queue
 // Geometry-100 (1900), ZWrite Off, ZTest Always (graph settings). The mesh carries the world position of each vertex
@@ -10,8 +12,19 @@ namespace PainterIO.Runtime
 {
     public sealed class LiquidSurface : MonoBehaviour
     {
-        /// <summary>Half size of the composite quad, world units.</summary>
+        /// <summary>Half size of the composite quad for the default arena, world units (the smallest extent ever used).</summary>
         public const float HalfExtent = 40f;
+
+        /// <summary>
+        /// Contract 34: the quad covers the arena plus this margin (u) on a bigger country (the camera clamp shows at most
+        /// CameraRig.ArenaOverscan = 4 u beyond the edge); 32 + 8 = 40 keeps the default quad unchanged.
+        /// </summary>
+        public const float ArenaMargin = 8f;
+
+        private float extent = HalfExtent;
+
+        /// <summary>The current half size of the quad (u).</summary>
+        public float Extent => extent;
         /// <summary>Render queue of the composite material (Geometry - 100).</summary>
         public const int RenderQueue = 1900;
 
@@ -34,7 +47,7 @@ namespace PainterIO.Runtime
             go.layer = 0;
             go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             var s = go.AddComponent<LiquidSurface>();
-            s.mesh = BuildMesh();
+            s.mesh = BuildMesh(HalfExtent);
             go.AddComponent<MeshFilter>().sharedMesh = s.mesh;
             s.material = new Material(composite) { name = "PIO LiquidComposite", renderQueue = RenderQueue };
             MeshRenderer r = go.AddComponent<MeshRenderer>();
@@ -62,6 +75,22 @@ namespace PainterIO.Runtime
             material.renderQueue = RenderQueue;
         }
 
+        /// <summary>
+        /// Contract 34: resizes the quad to cover an arena of this half size (max(HalfExtent, half + ArenaMargin)); the
+        /// mesh is rebuilt only when the extent changes (session start of a bigger or smaller arena).
+        /// </summary>
+        public void FitArena(double arenaHalfSize)
+        {
+            float want = Mathf.Max(HalfExtent, (float)arenaHalfSize + ArenaMargin);
+            if (Mathf.Approximately(want, extent) || mesh == null) return;
+            Mesh old = mesh;
+            mesh = BuildMesh(want);
+            extent = want;
+            MeshFilter filter = GetComponent<MeshFilter>();
+            if (filter != null) filter.sharedMesh = mesh;
+            LiquidRenderer.SafeDestroy(old);
+        }
+
         private void LateUpdate()
         {
             // The surface maps uv1 = world position: keep the quad on the world origin whatever its parent does.
@@ -77,9 +106,8 @@ namespace PainterIO.Runtime
             LiquidRenderer.SafeDestroy(mesh);
         }
 
-        private static Mesh BuildMesh()
+        private static Mesh BuildMesh(float e)
         {
-            float e = HalfExtent;
             var m = new Mesh { name = "PIO LiquidSurface", hideFlags = HideFlags.HideAndDontSave };
             m.vertices = new[]
             {

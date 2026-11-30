@@ -98,7 +98,7 @@ namespace PainterIO.Runtime
             RectTransform st = speedText.rectTransform;
             st.anchorMin = st.anchorMax = new Vector2(0f, 0.5f);
             st.pivot = new Vector2(0f, 0.5f);
-            st.sizeDelta = new Vector2(160f, ChipHeight);
+            st.sizeDelta = new Vector2(320f, ChipHeight);   // wide enough for "+30 % · 12 s"
             st.anchoredPosition = new Vector2(64f, 0f);
             for (int i = 0; i < MaxPips; i++)
             {
@@ -158,7 +158,8 @@ namespace PainterIO.Runtime
         /// One frame: speedMultiplier (1 = no bonus), perKill and cap of KillSpeedBoost (0 when unknown), the seconds of
         /// shield left (0 or less = none) and its full duration, the human's color for the accents.
         /// </summary>
-        public void Tick(float dt, double speedMultiplier, double perKill, double cap, double shieldLeft, double shieldDuration, Color human)
+        public void Tick(float dt, double speedMultiplier, double perKill, double cap, double shieldLeft, double shieldDuration, Color human,
+                         double boostLeft = 0.0)
         {
             bool speedOn = speedMultiplier > 1.0 + 1e-6;
             bool shieldOn = shieldLeft > 1e-6;
@@ -171,7 +172,7 @@ namespace PainterIO.Runtime
             float x = 0f;
             if (speedOn || speedAlpha > 0f)
             {
-                if (speedOn) SetSpeed(speedMultiplier, perKill, cap, accent);
+                if (speedOn) SetSpeed(speedMultiplier, perKill, cap, accent, boostLeft);
                 speedRect.anchoredPosition = new Vector2(x, 0f);
                 x += speedRect.sizeDelta.x + ChipGap;
             }
@@ -182,7 +183,7 @@ namespace PainterIO.Runtime
             }
         }
 
-        private void SetSpeed(double multiplier, double perKill, double cap, Color accent)
+        private void SetSpeed(double multiplier, double perKill, double cap, Color accent, double boostLeft)
         {
             double bonus = multiplier - 1.0;
             int levels = perKill > 1e-9 ? (int)Math.Round(bonus / perKill) : 0;
@@ -191,10 +192,13 @@ namespace PainterIO.Runtime
             levels = Mathf.Clamp(levels, 0, Mathf.Max(maxLevels, 0));
             long key = ((long)Math.Round(bonus * 1000.0) * 16 + levels) * 16 + maxLevels;
             key = key * 4 + Strings.Language;
+            int boostSeconds = boostLeft > 1e-6 ? (int)Math.Ceiling(boostLeft) : 0;   // rule v2.0: the Boost bonus shows its seconds left
+            key = key * 64 + Mathf.Clamp(boostSeconds, 0, 63);
             speedIcon.color = accent;
             if (key == speedKey) return;
             speedKey = key;
             speedText.text = Strings.Format("hud.speed", TraitText.Percent(bonus, Strings.Language));
+            if (boostSeconds > 0) speedText.text += " · " + Strings.Format("hud.seconds", boostSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
             float textWidth = speedText.preferredWidth;
             float pipsX = 64f + textWidth + 14f;
             for (int i = 0; i < MaxPips; i++)

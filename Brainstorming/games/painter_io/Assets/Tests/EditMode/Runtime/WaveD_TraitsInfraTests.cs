@@ -1,13 +1,10 @@
-// Owned by traits-infra (wave D-2). EditMode checks of docs/BIOME_TRAITS.md section 5 (Runtime architecture) with the
-// section 3 + 7 default table:
-// - BiomeTraitTable's default lines equal the keys the Core tests reason on (TraitTestKit.LiquidV11Key / FireV11Key /
-//   ElectricV11Key), so the two copies cannot drift;
-// - the trait matrix text (parse, canonical form, SetAssigned, parameters of a moved trait);
-// - the resolution order: table -> SaveData.TraitMatrix -> command line (-classic, -traits, -trait) -> BiomeRulesOn, and
-//   the scripted resolution (classic unless flags) of the probe and DevShot;
-// - SaveData: BiomeRulesOn default true and not a tuning change, a modified matrix is (TuningModified), ResetTraitMatrix;
-// - GameSession.CreateRound / CreateAttract carry the selected biome's traits, RefreshAttractTraits restarts the attract
-//   match only when its traits change; the demo stays classic by default (hash 246577239DE179C4) and runs traited with
+// Owned by traits-infra (wave D-2), reworked for rule v2.0 (contract 35: the biome holds no power, PowerSettings does).
+// EditMode checks of:
+// - BiomeTraitTable's default lines (kept for "-traits default") equal the keys the Core tests reason on
+//   (TraitTestKit.LiquidV11Key / FireV11Key / ElectricV11Key), so the two copies cannot drift;
+// - the scripted resolution (classic unless flags) of the probe and DevShot, the command-line flags and their composition;
+// - GameSession.CreateRound / CreateAttract carry the saved powers whatever the biome, RefreshAttractTraits restarts the attract
+//   match only when its powers change; the demo stays classic by default (hash 246577239DE179C4) and runs traited with
 //   -traits default (deterministic, EvaluateTraited);
 // - Sfx: the Grow clip and the kill reward cues play for the live human only, Grow at -18 dB and rate limited.
 // No test writes PlayerPrefs (SaveData.MemoryOnly) and every LaunchArgs.Reload is undone.
@@ -29,9 +26,8 @@ namespace PainterIO.Tests
         public void SetUp()
         {
             SaveData.MemoryOnly = true;
-            SaveData.TraitMatrix = "";
-            SaveData.BiomeRulesOn = true;
-            SaveData.ResetTestSettings();
+            PowerSettings.ResetToDefaults();
+            PowerSettings.ApplyPreset("Classic");   // the defaults switch every power on: these tests start from the classic set
             SaveData.Biome = (int)BiomeId.Liquid;
             LaunchArgs.Reload(new[] { "PainterIO.exe" });
         }
@@ -67,101 +63,10 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void WaveD_MatrixTextParsesAndCanonicalizes()
-        {
-            Assert.AreEqual("", BiomeTraitTable.CanonicalMatrix(null));
-            Assert.AreEqual("", BiomeTraitTable.CanonicalMatrix(""));
-            Assert.AreEqual("", BiomeTraitTable.CanonicalMatrix("Inertia=L;SparkSpeed=EF"), "rows equal to the table vanish");
-            Assert.AreEqual("SparkSpeed=LFE;KillShield=-", BiomeTraitTable.CanonicalMatrix(" killshield = - ; 3=efl ; Nope=L ; Inertia=X"));
-            Dictionary<TraitId, int> m = BiomeTraitTable.ParseMatrix("KillShield=F;Conduction=LE");
-            Assert.AreEqual(2, m.Count);
-            Assert.AreEqual(1 << (int)BiomeId.Fire, m[TraitId.KillShield]);
-            Assert.AreEqual("Conduction=LE;KillShield=F", BiomeTraitTable.FormatMatrix(m), "ascending id");
-
-            // Moving a trait: KillShield to Feu (from Liquide); SparkSpeed into Liquide takes TraitDefaults' factor.
-            RuleTraits fire = BiomeTraitTable.FromMatrix(BiomeId.Fire, "KillShield=F");
-            RuleTraits liquid = BiomeTraitTable.FromMatrix(BiomeId.Liquid, "KillShield=F;SparkSpeed=LFE");
-            Assert.IsTrue(fire.Has(TraitId.KillShield));
-            Assert.AreEqual(3.0, fire.Get(TraitId.KillShield).P1);
-            Assert.IsFalse(liquid.Has(TraitId.KillShield));
-            Assert.AreEqual(TraitDefaults.SparkSpeedFactor, liquid.Get(TraitId.SparkSpeed).P1);
-            Assert.AreEqual(1.5, BiomeTraitTable.FromMatrix(BiomeId.Electric, "SparkSpeed=LFE").Get(TraitId.SparkSpeed).P1, "Electricite keeps its own 1.5");
-            Assert.AreEqual(BiomeTraitTable.Defaults(BiomeId.Electric), BiomeTraitTable.FromMatrix(BiomeId.Electric, "KillShield=F"));
-        }
-
-        [Test]
-        public void WaveD_SetAssignedWritesTheCanonicalMatrixAndMarksTheTuning()
-        {
-            Assert.IsFalse(SaveData.TuningModified);
-            int changes = 0;
-            System.Action count = () => changes++;
-            SaveData.Changed += count;
-            try
-            {
-                BiomeTraitTable.SetAssigned(TraitId.Propagation, BiomeId.Liquid, true);
-                Assert.AreEqual("Propagation=LF", SaveData.TraitMatrix);
-                Assert.IsTrue(BiomeTraitTable.IsAssigned(TraitId.Propagation, BiomeId.Liquid));
-                Assert.IsTrue(SaveData.TraitMatrixModified);
-                Assert.IsTrue(SaveData.TuningModified, "a modified matrix is a test setting");
-                Assert.IsTrue(BiomeTraitTable.Resolve(BiomeId.Liquid).Has(TraitId.Propagation));
-
-                BiomeTraitTable.SetAssigned(TraitId.Propagation, BiomeId.Liquid, false);
-                Assert.AreEqual("", SaveData.TraitMatrix, "back to the table: the canonical text is empty");
-                Assert.IsFalse(SaveData.TuningModified);
-
-                BiomeTraitTable.SetAssigned(TraitId.KillShield, BiomeId.Liquid, false);
-                Assert.AreEqual("KillShield=-", SaveData.TraitMatrix);
-                SaveData.ResetTraitMatrix();
-                Assert.AreEqual("", SaveData.TraitMatrix);
-                Assert.IsTrue(BiomeTraitTable.IsAssigned(TraitId.KillShield, BiomeId.Liquid));
-                Assert.That(changes, Is.GreaterThanOrEqualTo(4), "every write raises SaveData.Changed");
-
-                SaveData.TraitMatrix = "garbage;;Inertia=Q";
-                Assert.AreEqual("", SaveData.TraitMatrix, "the setter canonicalizes");
-            }
-            finally
-            {
-                SaveData.Changed -= count;
-            }
-        }
-
-        // ------------------------------------------------------------------------------------------------------------
-        // Resolution.
-
-        [Test]
-        public void WaveD_ResolveFollowsTableMatrixCommandLineThenTheMasterSwitch()
-        {
-            foreach (BiomeId b in Biomes) Assert.AreEqual(BiomeTraitTable.Defaults(b), BiomeTraitTable.Resolve(b), b + " defaults");
-
-            SaveData.TraitMatrix = "KillInheritance=FE";
-            Assert.IsTrue(BiomeTraitTable.Resolve(BiomeId.Electric).Has(TraitId.KillInheritance), "the matrix over the table");
-
-            LaunchArgs.Reload(new[] { "PainterIO.exe", "-trait", "KillInheritance=0", "-trait", "Coalescence=1" });
-            RuleTraits e = BiomeTraitTable.Resolve(BiomeId.Electric);
-            Assert.IsFalse(e.Has(TraitId.KillInheritance), "-trait over the matrix");
-            Assert.IsTrue(e.Has(TraitId.Coalescence));
-            Assert.AreEqual(TraitDefaults.CoalescenceMaxHoleArea, e.Get(TraitId.Coalescence).P1);
-
-            LaunchArgs.Reload(new[] { "PainterIO.exe", "-traits", "Propagation(2,2)" });
-            Assert.AreEqual("Propagation(2,2)", BiomeTraitTable.Resolve(BiomeId.Liquid).ToKey(), "-traits is the exact set, any biome");
-            LaunchArgs.Reload(new[] { "PainterIO.exe", "-traits", "default" });
-            Assert.AreEqual(TraitTestKit.ElectricV11Key, BiomeTraitTable.Resolve(BiomeId.Electric).ToKey(), "-traits default ignores the saved matrix");
-            LaunchArgs.Reload(new[] { "PainterIO.exe", "-traits", "default", "-classic" });
-            Assert.IsTrue(BiomeTraitTable.Resolve(BiomeId.Fire).IsClassic, "-classic wins");
-
-            LaunchArgs.Reload(new[] { "PainterIO.exe" });
-            SaveData.BiomeRulesOn = false;
-            Assert.IsFalse(SaveData.TraitMatrix.Length == 0, "matrix still saved");
-            foreach (BiomeId b in Biomes) Assert.IsTrue(BiomeTraitTable.Resolve(b).IsClassic, b + ": Regles classiques");
-            SaveData.TraitMatrix = "";
-            Assert.IsFalse(SaveData.TuningModified, "BiomeRulesOn = false is a normal option, not a tuning change");
-        }
-
-        [Test]
         public void WaveD_ScriptedSessionsAreClassicUnlessTheCommandLineSaysOtherwise()
         {
-            SaveData.TraitMatrix = "Propagation=LFE";
-            foreach (BiomeId b in Biomes) Assert.IsTrue(BiomeTraitTable.ResolveScripted(b).IsClassic, b + ": never the saved options");
+            PowerSettings.SetOn(PowerIds.Propagation, true);
+            foreach (BiomeId b in Biomes) Assert.IsTrue(BiomeTraitTable.ResolveScripted(b).IsClassic, b + ": never the saved powers");
             LaunchArgs.Reload(new[] { "PainterIO.exe", "-traits", "default", "-trait", "KillInheritance=0" });
             Assert.AreEqual("SparkSpeed(2.1,0);Propagation(4,1);ScorchedEarth(15,0)", BiomeTraitTable.ResolveScripted(BiomeId.Fire).ToKey());
             LaunchArgs.Reload(new[] { "PainterIO.exe", "-trait", "ArcReach=1" });
@@ -216,8 +121,10 @@ namespace PainterIO.Tests
         // Sessions.
 
         [Test]
-        public void WaveD_RoundsAndTheAttractCarryTheSelectedBiomesTraits()
+        public void WaveD_RoundsAndTheAttractCarryTheSavedPowersWhateverTheBiome()
         {
+            PowerSettings.SetOn(PowerIds.Inertia, true);
+            PowerSettings.SetOn(PowerIds.ArcReach, true);
             foreach (BiomeId b in Biomes)
             {
                 SaveData.Biome = (int)b;
@@ -225,9 +132,9 @@ namespace PainterIO.Tests
                 GameSession attract = GameSession.CreateAttract(7UL);
                 try
                 {
-                    Assert.AreEqual(BiomeTraitTable.DefaultKey(b), round.Traits.ToKey(), b + " round");
-                    Assert.AreEqual(BiomeTraitTable.DefaultKey(b), attract.Traits.ToKey(), b + " attract");
-                    Assert.AreEqual(Tuning.SparkSpeedFactor, GameSession.RoundConfig(7UL, false).SparkSpeedFactor, "config traits apply to the sim's clone only");
+                    Assert.IsTrue(round.Traits.Has(TraitId.Inertia) && round.Traits.Has(TraitId.ArcReach), b + " round");
+                    Assert.IsTrue(attract.Traits.Has(TraitId.Inertia) && attract.Traits.Has(TraitId.ArcReach), b + " attract");
+                    Assert.IsFalse(round.Traits.Has(TraitId.Propagation), b + ": only the powers that are on");
                 }
                 finally
                 {
@@ -235,15 +142,14 @@ namespace PainterIO.Tests
                     attract.Close();
                 }
             }
-            SaveData.BiomeRulesOn = false;
+            PowerSettings.ApplyPreset("Classic");
             GameSession classic = GameSession.CreateRound(7UL, false);
-            Assert.IsTrue(classic.Traits.IsClassic, "Regles classiques");
+            Assert.IsTrue(classic.Traits.IsClassic, "no power on: classic rules");
             classic.Close();
-            Assert.IsTrue(GameSession.RoundConfig(7UL, true, null).Traits.IsClassic);
         }
 
         [Test]
-        public void WaveD_TheAttractRestartsOnlyWhenItsTraitsChange()
+        public void WaveD_TheAttractRestartsOnlyWhenItsPowersChange()
         {
             GameSession attract = GameSession.CreateAttract(11UL);
             try
@@ -251,24 +157,27 @@ namespace PainterIO.Tests
                 int restarts = 0;
                 attract.Restarted += s => restarts++;
                 Simulation first = attract.Sim;
-                Assert.IsFalse(attract.RefreshAttractTraits(), "same traits: no restart");
+                Assert.IsFalse(attract.RefreshAttractTraits(), "same powers: no restart");
                 Assert.AreSame(first, attract.Sim);
 
                 SaveData.Biome = (int)BiomeId.Electric;
+                Assert.IsFalse(attract.RefreshAttractTraits(), "a biome pick is only a theme: no restart");
+
+                PowerSettings.SetOn(PowerIds.Conduction, true);
                 Assert.IsTrue(attract.RefreshAttractTraits());
                 Assert.AreEqual(1, restarts);
                 Assert.AreNotSame(first, attract.Sim);
-                Assert.AreEqual(TraitTestKit.ElectricV11Key, attract.Traits.ToKey());
+                Assert.IsTrue(attract.Traits.Has(TraitId.Conduction));
                 Assert.AreSame(attract.Sim, attract.Runner.Sim);
 
-                SaveData.BiomeRulesOn = false;
+                PowerSettings.ApplyPreset("Classic");
                 Assert.IsTrue(attract.RefreshAttractTraits());
                 Assert.IsTrue(attract.Traits.IsClassic);
                 Assert.IsFalse(attract.RefreshAttractTraits());
                 Assert.AreEqual(2, restarts);
 
                 GameSession round = GameSession.CreateRound(3UL, false);
-                Assert.IsFalse(round.RefreshAttractTraits(), "real rounds keep their traits");
+                Assert.IsFalse(round.RefreshAttractTraits(), "real rounds keep their powers");
                 round.Close();
             }
             finally
@@ -276,11 +185,10 @@ namespace PainterIO.Tests
                 attract.Close();
             }
         }
-
         [Test]
         public void WaveD_TheDemoIsClassicByDefaultAndRunsTraitedWithTheFlags()
         {
-            SaveData.TraitMatrix = "Propagation=LFE";
+            PowerSettings.SetOn(PowerIds.Propagation, true);
             GameSession demo = DemoScenario.CreateSession(out DemoScenario.Monitor monitor, BiomeId.Fire);
             Assert.IsTrue(demo.Traits.IsClassic, "the probe and DevShot run classic by default");
             Assert.AreEqual(ClassicDemoHash, RunToEnd(demo.Sim, monitor), "the classic probe hash");

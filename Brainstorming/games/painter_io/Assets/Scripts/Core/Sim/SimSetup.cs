@@ -13,5 +13,6 @@ namespace PainterIO.Core
         public string[] Names;
         public int HumanIndex = 0;                    // -1 => all bots (attract mode)
         public Vec2d? ForcedRingPos;                  // when set, RingSpawner uses it instead of a random cell (probe, tests)
+        public Vec2d? ForcedBonusPos;                 // when set, BonusSpawner uses it for every spawn (tests)
     }
 }

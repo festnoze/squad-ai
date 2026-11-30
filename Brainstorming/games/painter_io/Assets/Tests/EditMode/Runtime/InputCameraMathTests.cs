@@ -232,6 +232,17 @@ namespace PainterIO.Tests
             }
         }
 
+        [TestCase(1, 18f)]
+        [TestCase(2, 9f)]
+        [TestCase(3, 6f)]
+        public void Camera_ZoomMagnifiesTheGameplayView(int zoom, float expectedWidth)
+        {
+            float scale = CameraRig.MagnifiedViewScale(1f, zoom);
+            Assert.AreEqual(expectedWidth, CameraRig.ViewWidthFor(PortraitAspect, scale), 1e-5f);
+            float chase = CameraRig.MagnifiedViewScale(CameraRig.MaxChaseScale, zoom);
+            Assert.AreEqual(CameraRig.ChaseMaxWidth / zoom, CameraRig.ViewWidthFor(PortraitAspect, chase), 1e-5f);
+        }
+
         // ------------------------------------------------------------------------------------------------------------
         // Contract 14: chase framing.
 

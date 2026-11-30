@@ -33,7 +33,7 @@ namespace PainterIO.Core
         public void Run(Simulation sim)
         {
             SimConfig cfg = sim.Config;
-            if (sim.Ring != null || !cfg.LassoEnabled || sim.Time < sim.NextRingTime) return;
+            if (sim.Ring != null || !cfg.LassoEnabled || cfg.LassoMode != LassoMode.Rings || sim.Time < sim.NextRingTime) return;
             if (!TryPick(sim, out Vec2d pos)) return;
             double now = sim.Time;
             sim.Ring = new Ring { Pos = pos, SpawnTime = now };

@@ -14,7 +14,8 @@ namespace PainterIO.Core
     {
         // ShieldEnd (docs/BIOME_TRAITS.md 7.1, kill-core) is appended last so the in-group order of the older kinds is
         // unchanged.
-        private enum Kind { Return, Exit, SparkCatch, Cut, Lasso, Pickup, TimeUp, ShieldEnd }
+        // BonusPickup (rule v2.0, contract 35) is appended after ShieldEnd for the same reason.
+        private enum Kind { Return, Exit, SparkCatch, Cut, Lasso, Pickup, TimeUp, ShieldEnd, BonusPickup }
 
         private struct Candidate
         {
@@ -25,7 +26,7 @@ namespace PainterIO.Core
             public Vec2d Point;       // Return / Exit crossing point, Lasso X
             public double S;          // Cut: s_cut. ShieldEnd: the shield end time the candidate was computed for
             public int TrailVersion;  // Cut (victim trail), Lasso (owner trail)
-            public int Segment;       // Lasso: crossed segment k
+            public int Segment;       // Lasso: crossed segment k. BonusPickup: the BonusType
             public List<Vec2d> Loop;  // Lasso: loop polygon taken BEFORE X is appended (section 8)
         }
 
@@ -91,6 +92,7 @@ namespace PainterIO.Core
         private readonly bool singleDomain;
         private readonly bool linkBands;
         private readonly bool inheritanceJoin;
+        private readonly bool perExitLasso;   // rule v2.0 (contract 35): LassoMode PerExit with the lasso enabled
         private readonly List<int> linkExtra = new List<int>();
         private readonly List<int> domainSevered = new List<int>();
         private readonly List<int> domainSeveredWithBand = new List<int>();
@@ -111,6 +113,7 @@ namespace PainterIO.Core
             singleDomain = sim.SingleDomain;
             linkBands = singleDomain && cfg.SingleDomain == SingleDomainRule.On;
             inheritanceJoin = singleDomain && sim.Inheritance != null && sim.Inheritance.Share > 0.0;
+            perExitLasso = cfg.LassoEnabled && cfg.LassoMode == LassoMode.PerExit;
             p0 = new Vec2d[n];
             p1 = new Vec2d[n];
             growth = new double[n];
@@ -185,6 +188,7 @@ namespace PainterIO.Core
                 // (SpeedMultiplier 1, no behaviour) keep the exact classic step.
                 double step = stepLength;
                 double factor = p.SpeedMultiplier;
+                if (p.BoostEnd > t0) factor *= cfg.BoostSpeedFactor;   // rule v2.0: boosted at tick start (never in classic rounds)
                 if (speedTraits) factor *= sim.SpeedFactorOf(p);
                 if (factor != 1.0) step = stepLength * factor;
                 // Rule v1.9 (contract 33): with the border ride on, BorderRide.Move replaces the R4 step (x BorderRideFactor
@@ -310,7 +314,19 @@ namespace PainterIO.Core
             {
                 if (players[i].Alive && !players[i].Home) AddLasso(i, uCur);
             }
-            if (sim.Ring != null) AddPickup(uCur);
+            if (sim.Ring != null) AddPickup(sim.Ring.Pos, cfg.PickupRadius, true, Kind.Pickup, 0, uEnd, uCur);
+            if (cfg.BonusesEnabled)
+            {
+                for (int k = 0; k < 2; k++)
+                {
+                    Bonus bonus = sim.BonusOnField((BonusType)k);
+                    if (bonus == null) continue;
+                    // A bonus cannot be picked up at or after its expiry (the spawner removes it at the end of that tick).
+                    double uLimit = Math.Min(uEnd, (bonus.ExpireTime - t0) / dt);
+                    if (uLimit < uCur) continue;
+                    AddPickup(bonus.Pos, cfg.BonusPickupRadius, false, Kind.BonusPickup, k, uLimit, uCur);
+                }
+            }
             if (lastTick)
             {
                 candidates.Add(new Candidate { Kind = Kind.TimeUp, U = uEnd, Player = -1, Attacker = -1 });
@@ -450,10 +466,10 @@ namespace PainterIO.Core
 
         // R15: pickup by contact intervals I_i = [in_i, out_i) of the eligible players (alive, not charged). The candidate
         // is the smallest u in {uCur} and the interval bounds >= uCur where exactly one eligible player is in contact.
-        private void AddPickup(double uCur)
+        // Rule v2.0 (contract 35): the same rule serves the field bonuses (kind BonusPickup, aux = the BonusType, every alive
+        // player is eligible, uLimit = the tick end or the bonus expiry). The ring call passes uLimit = uEnd, unchanged.
+        private void AddPickup(Vec2d ring, double r, bool skipCharged, Kind kind, int aux, double uLimit, double uCur)
         {
-            Vec2d ring = sim.Ring.Pos;
-            double r = cfg.PickupRadius;
             pickupTimes.Clear();
             pickupTimes.Add(uCur);
             bool any = false;
@@ -462,13 +478,13 @@ namespace PainterIO.Core
                 pickupIn[i] = double.PositiveInfinity;
                 pickupOut[i] = double.NegativeInfinity;
                 PlayerState p = players[i];
-                if (!p.Alive || p.Charged) continue;
+                if (!p.Alive || (skipCharged && p.Charged)) continue;
                 if (!ContactInterval(p0[i], p1[i], ring, r, out double uin, out double uout)) continue;
                 pickupIn[i] = uin;
                 pickupOut[i] = uout;
                 any = true;
-                if (uin >= uCur && uin <= uEnd) pickupTimes.Add(uin);
-                if (uout >= uCur && uout <= uEnd) pickupTimes.Add(uout);
+                if (uin >= uCur && uin <= uLimit) pickupTimes.Add(uin);
+                if (uout >= uCur && uout <= uLimit) pickupTimes.Add(uout);
             }
             if (!any) return;
             pickupTimes.Sort();
@@ -480,7 +496,7 @@ namespace PainterIO.Core
             for (int k = 0; k < pickupTimes.Count; k++)
             {
                 double u = pickupTimes[k];
-                if (u > uEnd) break;
+                if (u > uLimit) break;
                 int inContact = 0, who = -1;
                 for (int i = 0; i < n; i++)
                 {
@@ -492,7 +508,7 @@ namespace PainterIO.Core
                 }
                 if (inContact == 1)
                 {
-                    candidates.Add(new Candidate { Kind = Kind.Pickup, U = u, Player = who, Attacker = -1 });
+                    candidates.Add(new Candidate { Kind = kind, U = u, Player = who, Attacker = -1, Segment = aux });
                     return;
                 }
             }
@@ -586,6 +602,7 @@ namespace PainterIO.Core
             StepCuts(t);             // c
             StepLassos(t);           // d
             StepPickups(t);          // e
+            StepBonusPickups(t);     // e, end: field bonuses (rule v2.0, contract 35)
             StepExits(t);            // f
 
             int alive = 0;
@@ -735,6 +752,7 @@ namespace PainterIO.Core
                 p.Spark = null;
                 p.ExitWasCut = false;
                 p.Pocket.Clear();   // validated into applied[r] when unchased; erased unvalidated when chased (contract 24)
+                if (perExitLasso) p.Charged = false;   // rule v2.0: an unused per-exit charge is discarded at the return
                 p.Home = true;
                 // Contract 23.2 D2: Captures counts only the returns that applied cells (after the R18 conflict rule);
                 // the Return event is still emitted for every return (a chased one with an empty Cells array).
@@ -1410,7 +1428,7 @@ namespace PainterIO.Core
                 // docs/BIOME_TRAITS.md 7.1: the spark speed is fixed now from the victim's SpeedMultiplier (classic: SparkSpeed).
                 victim.Spark = new Spark
                 {
-                    SCut = win.S, TimeCut = t, Attacker = win.Attacker, S = win.S, PrevS = win.S, Speed = cfg.SparkSpeedOf(victim.SpeedMultiplier),
+                    SCut = win.S, TimeCut = t, Attacker = win.Attacker, S = win.S, PrevS = win.S, Speed = cfg.SparkSpeedOf(sim.SpeedMultiplierAt(victim, t)),
                     ExitWasCutBefore = victim.ExitWasCut,
                 };
                 if (inheritanceJoin) RecordCutGeometry(victim.Spark, win.Attacker, win.U);
@@ -1501,6 +1519,39 @@ namespace PainterIO.Core
             }
         }
 
+        // e (rule v2.0, contract 35). A field bonus: the single eligible player of the candidate takes it if still alive and
+        // the bonus is still there. The effect starts now: Boost sets BoostEnd (the tick speed uses it from the next tick,
+        // BoostStarted), Shield sets ShieldEnd (enemy heads cannot cut the trail, ShieldStarted; the ShieldEnd candidate ends
+        // it). A pickup while already boosted or shielded restarts the duration (no stacking: the end never moves earlier).
+        // The type's spawn timer restarts at the pickup.
+        private void StepBonusPickups(double t)
+        {
+            for (int c = 0; c < group.Count; c++)
+            {
+                Candidate cand = group[c];
+                if (cand.Kind != Kind.BonusPickup) continue;
+                var type = (BonusType)cand.Segment;
+                Bonus bonus = sim.BonusOnField(type);
+                PlayerState p = players[cand.Player];
+                if (bonus == null || !p.Alive) continue;
+                BonusSpec spec = cfg.BonusOf(type);
+                sim.SetBonus(type, null);
+                sim.SetNextBonusTime(type, t + spec.SpawnInterval);
+                sim.Emit(new SimEvent { Type = SimEventType.BonusPicked, Time = t, Player = cand.Player, Point = bonus.Pos, Other = cand.Segment });
+                double end = t + spec.Duration;
+                if (type == BonusType.Boost)
+                {
+                    if (end > p.BoostEnd) p.BoostEnd = end;
+                    sim.Emit(new SimEvent { Type = SimEventType.BoostStarted, Time = t, Player = cand.Player, Value = p.BoostEnd });
+                }
+                else
+                {
+                    if (end > p.ShieldEnd) p.ShieldEnd = end;
+                    sim.Emit(new SimEvent { Type = SimEventType.ShieldStarted, Time = t, Player = cand.Player, Point = bonus.Pos, Value = p.ShieldEnd });
+                }
+            }
+        }
+
         // f. Exits (R5): a player still alive and still home (one already made to exit in step a is skipped).
         private void StepExits(double t)
         {
@@ -1513,6 +1564,8 @@ namespace PainterIO.Core
                 if (!p.Alive || !p.Home) continue;
                 p.Home = false;
                 p.ExitWasCut = false;
+                // Rule v2.0 (contract 35): with LassoMode PerExit every exit earns one lasso charge.
+                if (perExitLasso) p.Charged = true;
                 p.Trail.Start(cand.Point);
                 uTrailEnd[i] = cand.U;
                 sim.Emit(new SimEvent { Type = SimEventType.Exit, Time = t, Player = i, Point = cand.Point });
@@ -1532,7 +1585,7 @@ namespace PainterIO.Core
             if (cause == EliminationCause.Spark)
             {
                 double distance = -1.0;
-                if (GridQueries.NearestOwned(grid, p.Id, head, 100.0, out Vec2d _, out double dist)) distance = dist;
+                if (GridQueries.NearestOwned(grid, p.Id, head, GridQueries.CoverRadius(grid), out Vec2d _, out double dist)) distance = dist;
                 sim.Emit(new SimEvent
                 {
                     Type = SimEventType.SparkCaught, Time = t, Player = i, Other = other, Point = head, DistanceHome = distance,
@@ -1563,6 +1616,7 @@ namespace PainterIO.Core
             p.Spark = null;
             p.ExitWasCut = false;
             p.ShieldEnd = double.NegativeInfinity;   // an elimination ends a shield silently (Eliminated tells it)
+            p.BoostEnd = double.NegativeInfinity;    // and a boost (rule v2.0)
             p.Pocket.Clear();
             p.Charged = false;
             p.Alive = false;

@@ -1,0 +1,109 @@
+{
+  "task": "Configurable country size (contract 34, v2.3)",
+  "date": "2026-11-27",
+  "designer_request": "Change the proportion of the levels (countries): they must be 5 times bigger than now, with a configurable size.",
+  "decision": "5 times bigger = 5 times the AREA relative to the pawn and the screen (side x sqrt(5) = 2.24). 5 times the side would be 25 times the area (2560 x 2560 grid, about 18 screens wide): unplayable in a 15 min round with a 99.5 % goal and too heavy on a phone. The factor is configurable.",
+  "verification": "CODE ONLY. Core compile check passes (dotnet build tools/CoreTests/PainterIO.CoreTests.csproj). Only the new CountryScaleTests and the existing ConquestTests fixture were run in the dotnet loop (all pass). Runtime files are NOT compiled by that command and were re-read by hand. No Unity run, no player build, no screenshot, no EditMode/PlayMode suite: the Runtime edits, the new EuropeLevelsTests test, the visuals at x5 and the phone costs are NOT verified.",
+  "setting": {
+    "save_data": "SaveData.CountryScale (PlayerPrefs pio.CountryScale), area factor, choices CountryScale.Choices = 1 / 2 / 3 / 5, default 5, stored value snapped to the nearest choice; normal option (TuningModified ignores it)",
+    "options_row": "Taille des pays / Country size: x1 x2 x3 x5, under Qualite (SettingsPanel, Strings options.country_size and options.country_size_1/2/3/5 in FR and EN)",
+    "launch_flag": "-countryScale <f>, any value clamped to [1, 8] (LaunchArgs.CountryScale), overrides the saved choice",
+    "scope": "GameSession.CreateRound with a country only. Classic square arena, attract match, probe, DevShot, GameSession.RoundConfig and every Core default keep x1."
+  },
+  "sizes": {
+    "formula": "ArenaScale.HalfSizeFor(f) = 32 x sqrt(f), snapped to whole cells (even grid side)",
+    "x1": { "half_size_u": 32.0, "grid": 512, "cells": 262144 },
+    "x2": { "half_size_u": 45.25, "grid": 724, "cells": 524176 },
+    "x3": { "half_size_u": 55.375, "grid": 886, "cells": 784996 },
+    "x5": { "half_size_u": 71.5, "grid": 1144, "cells": 1308736, "country_polygon_half_u": 70.3 },
+    "unchanged": "CellSize 0.125 u, PawnSpeed 6 u/s, HeadRadius, TrailHalfWidth, StartDiscRadius 3.5 u, camera width 18 u, round 900 s, conquest goal 100 % (99.5 %)"
+  },
+  "size_flow_map": {
+    "core_config": "Tuning.ArenaHalfSize / CellSize -> SimConfig.ArenaHalfSize / CellSize (per round) -> SimConfig.GridSize; Simulation builds Arena(config) and OwnerGrid(arena, CellSize). No Core reader uses Tuning.ArenaHalfSize directly.",
+    "owner_grid": "OwnerGrid ctor: Void mask from Arena.Contains per cell center. Polygon arenas now use a scanline (ArenaPolygon.ContainsRow), bit-identical.",
+    "full_grid_scans": [
+      "Conquest.ConquerableMask (capturable set, built at the first HUD read during the ready pause): inset classification + 2 floods + mask, O(cells)",
+      "CaptureSolver.Compute: own-row scan of the whole grid + flags and span fills over bbox(own + trail)",
+      "TerritorySplit.KeepOnePiece: one flood of the returner's territory per unchased return (pool of 5 int arrays of grid size)",
+      "OwnerGrid.Neutralize on elimination",
+      "TerritoryField.Bind (full mask rebuild) and TerritoryField.Reconcile (whole grid after every grid version change)",
+      "CoalescenceTrait (Liquide): visit + stack arrays of grid size"
+    ],
+    "start_discs": "Tuning.StartDiscOffset only for the square arena (R2). Countries: EuropeCatalog.Country.Configure scales the polygon to ArenaHalfSize - 1.2 and picks starts on a 1 u lattice (clearance and separation, unchanged rule); StartDiscRadius stays in u.",
+    "ring_spawner": "RingSpawner picks near the human (u) then over arena.HalfSize: follows the arena.",
+    "bots": "AiController / BotController plan arena from SimConfig, edge reach 3 x ArenaHalfSize; NearestOwned radius was a fixed 100 u (too small for a 202 u diagonal) -> GridQueries.CoverRadius(grid).",
+    "event_resolver": "SparkCaught DistanceHome NearestOwned radius 100 u -> CoverRadius.",
+    "camera": "CameraRig clamp used Tuning.ArenaHalfSize -> ArenaHalfOf(session). Debug overlay grid follows the session arena.",
+    "home_arrow": "HomeArrow NearestOwned radius 100 u -> max(100, CoverRadius). CameraRig.HomeSearchRadius 40 u (framing only) unchanged.",
+    "render": {
+      "TerritoryField": "Already allocated from the grid size at Bind (VisualMask, PocketMask, RevealTime, ping A/B/C, field, height, dome, dome H/V) and published _PIO_ArenaRect from the grid. Added the MaxFieldSide cap on the x2 field/height upsample.",
+      "LiquidSurface": "Static [-40, 40]^2 quad (did not cover a x5 arena) -> FitArena(max(40, half + 8)).",
+      "LiquidRenderer": "_PIO_ArenaShape static default used Tuning (frame globals already used the session arena) -> bound arena; country border distance texture fixed 384^2 (0.37 u texels at x5) -> 6 texels per u, 858^2 at x5, saturated blocks skipped.",
+      "shaders": "Composites (Liquid, Fire, Electric) and CountryDistance.hlsl read _PIO_ArenaRect, _PIO_ArenaShape and the published texel sizes: no 32 / 64 / 512 constant. TerritoryBlur passes take _PIO_BlurTexel and work at any field scale. No change needed.",
+      "ActorFieldCamera": "Covers the camera view rect: independent of the arena.",
+      "biome_fx": "FireFx / ElectricFx use CellSize only: independent of the arena."
+    },
+    "hud_minimap": "No minimap. HUD percentages use Simulation.ConquestPercent (conquerable cells): scale independent.",
+    "probe_devshot": "PlayerProbe / DemoScenario / DevShot use the square arena: unchanged. EuropeShot drives real country rounds, so it plays at the saved or flagged factor (add -countryScale 1 for the old size)."
+  },
+  "files_changed": [
+    "Assets/Scripts/Core/World/ArenaScale.cs (new)",
+    "Assets/Scripts/Core/World/ArenaPolygon.cs (ContainsRow)",
+    "Assets/Scripts/Core/Grid/OwnerGrid.cs (scanline Void mask for polygons)",
+    "Assets/Scripts/Core/Grid/GridQueries.cs (DefaultSearchRadius, CoverRadius)",
+    "Assets/Scripts/Core/Sim/Conquest.cs (quadtree inset classification, typed floods)",
+    "Assets/Scripts/Core/Sim/EventResolver.cs (DistanceHome radius)",
+    "Assets/Scripts/Core/Ai/AiController.cs (SearchRadius from the grid)",
+    "Assets/Scripts/Core/Bots/BotController.cs (SearchRadius from the grid)",
+    "Assets/Scripts/Runtime/Game/CountryScale.cs (new)",
+    "Assets/Scripts/Runtime/Game/SaveData.cs (CountryScale)",
+    "Assets/Scripts/Runtime/Game/GameSession.cs (CreateRound applies the scale to country rounds; LaunchArgs -countryScale)",
+    "Assets/Scripts/Runtime/Game/GameDirector.cs (round log: arena and grid)",
+    "Assets/Scripts/Runtime/Game/EuropeCatalog.cs (clearance computed once)",
+    "Assets/Scripts/Runtime/Game/Strings.cs (FR and EN keys)",
+    "Assets/Scripts/Runtime/UI/SettingsPanel.cs (Country size row)",
+    "Assets/Scripts/Runtime/Render/TerritoryField.cs (MaxFieldSide, FieldScaleInUse)",
+    "Assets/Scripts/Runtime/Render/LiquidRenderer.cs (FitArena call, _PIO_ArenaShape, country distance texture size and block skip)",
+    "Assets/Scripts/Runtime/Render/LiquidSurface.cs (FitArena)",
+    "Assets/Scripts/Runtime/View/CameraRig.cs (ArenaHalfOf, clamp, debug overlay)",
+    "Assets/Scripts/Runtime/Actors/HomeArrow.cs (search radius)",
+    "Assets/Tests/EditMode/Core/CountryScaleTests.cs (new)",
+    "Assets/Tests/EditMode/Runtime/EuropeLevelsTests.cs (EveryCountryWorksAtEveryCountrySize)",
+    "docs/CONTRACT.md (section 34)",
+    "docs/europe/PROGRESSION.md (Country size, tests)",
+    "docs/country_scale.json (this report)"
+  ],
+  "unchanged_hashes": "Every Core change is bit-identical on the default sizes: CoverRadius is exactly 100 u on the 512 grid, the scanline grid and the new conquest mask equal the per-cell reference (CountryScaleTests at x1 and x5 on Croatia, Greece, Italy, Norway), ConquestTests pass. The square-arena OwnerGrid path is untouched. The probe hash 246577239DE179C4 is expected unchanged (not run).",
+  "costs_x5": {
+    "cells": "1144^2 = 1 308 736 grid cells (5.0 x 512^2); arena cells 156 k (Norway) to 326 k (Greece) on the test outlines, about 0.73 M for France",
+    "round_start_measured": {
+      "note": "dotnet on the desktop. Release is closer to IL2CPP on a phone (expect 3 to 5 x slower there); Debug is close to the editor's Mono.",
+      "owner_grid": "Release: per-cell Contains loop 380-550 ms (x5), 80-200 ms (x1) before -> 4-6 ms (x5) after. Debug: 820-1220 ms (x5) before -> 10-15 ms after.",
+      "conquest_mask": "Release: 17-29 ms (x5), 5-15 ms (x1, warm). Debug: 180-280 ms (x5); x1 60-115 ms against 90-160 ms before the rewrite (the 110 ms of flow_v17 in the editor).",
+      "configure": "1 u lattice of about 141^2 = 20 k points at x5 (4.4 k at x1): one polygon distance each, now computed once instead of once per player (estimate 10-30 ms on a phone).",
+      "estimate_phone": "Simulation ctor about 20-30 ms, conquest mask about 60-150 ms during the ready pause, TerritoryField reallocation and full first pass at the switch between the attract match (512) and the country (1144)."
+    },
+    "capture": "A loop of a given size costs the same cells at every scale. What grows is the territory-sized work: CaptureSolver own-row scan and bbox, TerritorySplit.KeepOnePiece flood, TerritoryField.Reconcile scan, up to 5 x late in a round. Measured 120 s bot round on Italy (Release): mean step 0.065 ms (x1 0.047), max step 13.6 ms (x1 15.4, JIT included); Debug max 54 ms (x1 17). Estimated phone cost of a late-game capture when one player owns half of a x5 country: about 10-15 ms (CaptureSolver 3-6, KeepOnePiece 3-5, Reconcile 3-5), a one-frame hitch is possible.",
+    "texture_memory_gpu": {
+      "x1": "about 29 MB (masks 3.1, ping A/B/C 6.3, field + height 1024^2 RGBA16F 16.8, dome 2.1 + 1.05)",
+      "x5_with_cap": "about 84 MB (VisualMask, PocketMask RGBA32 and RevealTime RG16F 15.7, ping A/B/C RGBA16F 31.4, field + height at 1144^2 20.9, dome 10.5, dome H/V 5.2)",
+      "x5_without_cap": "about 147 MB (field + height at 2288^2 = 83.8 MB alone)",
+      "cpu_side": "texture CPU copies 15.7 MB + TerritoryField arrays 11.8 MB at x5; country border texture 858^2 RGBA32 2.9 MB",
+      "core_pools": "TerritorySplit 26 MB, CaptureSolver 2 MB, Coalescence 10.5 MB (Liquide) at x5; pools are kept per grid size, so the 512 pools of the attract match stay allocated too"
+    }
+  },
+  "playability": {
+    "border_tour": "France at x5: 702 u of border = 117 s at 6 u/s, 39 s on the border ride (x3). Median of the 46 countries: 534 u (89 s, 30 s riding). Longest: Ireland 954 u (159 s, 53 s). At x1: France 308 u (51 s).",
+    "areas": "France at x5 about 11 300 u2 (x1 2 200), Poland 12 000, Norway 2 400.",
+    "conquest_goal": "To own 99.5 % of a x5 France in 900 s a player must average about 12 u2/s (770 cells/s) net of what the bots take. A careful loop of depth d at 6 u/s gains about 1.5 d u2/s (d = 10 u: 15 u2/s, d = 20 u: 30 u2/s), so a skilled player who keeps drawing 10-20 u loops and takes the bots' land can reach the goal in 7 to 13 minutes; most players will end at the 15 min limit, won by the largest territory (rule v1.7 fallback). The border ride makes the rim band fast to close. Bots alone reached 12 % of Italy in 120 s at x5 (32 % at x1). If x5 proves too long, x3 is one tap away in the Options.",
+    "bots": "SearchRadius covers the 202 u diagonal; excursion budgets are in u (unchanged), the end-of-round and threat logic read the home distance from NearestOwned. Starts are farther apart at x5 (the lattice rule spreads them over the bigger country), so the first contacts come later.",
+    "camera": "Same 18 u portrait width: a x5 country is about 7.8 screens wide (143 u), 3.5 at x1."
+  },
+  "open_points": [
+    "Run the EditMode suite in Unity (EuropeLevelsTests, InputCameraMathTests, UI tests that may count the Options rows) and the probe hash check.",
+    "Look at x5 rounds on a phone: the MaxFieldSide visual trade-off (contours and crease), the late-game capture hitch, memory.",
+    "Section 9 bot targets were not re-pinned at x5.",
+    "TerritoryField reallocates every texture when the grid size changes (attract 512 <-> country 1144): one hitch at each switch; caching two sets would cost memory.",
+    "No .meta files were written for the new scripts (Unity generates them on import)."
+  ]
+}

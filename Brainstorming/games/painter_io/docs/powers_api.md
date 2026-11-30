@@ -1,0 +1,153 @@
+# Powers API (rule v2.0, contract 35)
+
+Audience: the agent that builds the powers menu page. The page only reads and writes `PowerSettings`; it never touches `SaveData`
+keys, `BiomeTraitTable` or `RuleTraits` directly.
+
+## What changed
+
+- A biome is only a visual and audio theme. It holds no power. `BiomeTraitTable.Resolve(biome)` is a shim that ignores its
+  argument and returns `PowerSettings.Resolve().Traits`. `SaveData.TraitMatrix` and `SaveData.BiomeRulesOn` are retired from
+  gameplay (still present, nothing in gameplay reads them; the old `TraitMatrixPanel`, `BiomeRulesView` and the "Regles des
+  biomes" switch of `SettingsPanel` still compile but do nothing useful and should be removed by the new page).
+- Every power is one row of the table `PowerSettings.All`. Saved in `SaveData` through `PowerSettings` (keys `pio.Pw.<Id>.On`,
+  `pio.Pw.<Id>.<ValueId>`, `pio.Pw.<Id>.Choice`). Every write raises `SaveData.Changed` (once per preset or reset).
+- `SaveData.LassoOn` and `SaveData.SparkFactor` are now proxies of the `Lasso` switch and of the `SparkSpeed.Factor` value.
+  `SaveData.TuningModified` is always false: a power never marks a round as modified (stats and country wins always count).
+  Only the command line does (`LaunchArgs.HasTuningOverride`).
+- Removed as powers (Core traits still exist, only reachable from the command line): `KillSpeedBoost`, `KillShield`, `RingInterval`,
+  `SparkSpeed` (now the base value "spark speed factor", not a switch). The lasso ring is never spawned in the game.
+- `SaveData.SparkFactorMax` is now 3.0.
+
+## The table
+
+`PowerSettings.All` is an `IReadOnlyList<PowerDef>` in page order. `PowerSettings.InGroup(PowerGroup)` filters it.
+
+`PowerDef`: `Id`, `Kind`, `Group`, `NameKey`, `DescKey` (Strings keys, French and English exist), `DefaultOn`, `Values`
+(`IReadOnlyList<PowerValue>`), `Trait` (Core `TraitId?` for the seven biome powers), `ChoiceKeys` / `ChoiceNumbers` /
+`DefaultChoice` (Choice rows), `HasSwitch`, `External`, `Value(valueId)`.
+
+`PowerKind`:
+- `Switch`: on/off only (Lasso).
+- `SwitchWithValues`: a switch and one or two values.
+- `ValueOnly`: one value, no switch.
+- `Choice`: pick one option.
+
+`PowerGroup`: `BiomePower`, `FieldBonus`, `Lasso`, `BaseRule`, `Round`, `Bots`. Group titles: Strings `power.group.biome`,
+`power.group.bonus`, `power.group.lasso`, `power.group.base`, `power.group.round`, `power.group.bots`.
+
+`PowerValue`: `Id`, `Min`, `Max`, `Step`, `Default`, `Unit` (`PowerUnit`), `Decimals`, `LabelKey`, `StepCount`, `Snap(v)`.
+
+| Row id (`PowerIds`) | Kind | Group | Default | Values (id: min..max step, default) |
+|---|---|---|---|---|
+| `Inertia` | SwitchWithValues | BiomePower | on | `TurnRateDeg`: 200..540 step 20, 420 |
+| `Coalescence` | SwitchWithValues | BiomePower | on | `MaxHoleArea`: 0.5..8 step 0.5, 2.0 |
+| `Propagation` | SwitchWithValues | BiomePower | on | `Interval`: 2..10 step 1, 4 s; `Rings`: 1..3 step 1, 1 |
+| `ScorchedEarth` | SwitchWithValues | BiomePower | on | `Duration`: 5..30 step 5, 15 s |
+| `Conduction` | SwitchWithValues | BiomePower | on | `HomeSpeedFactor`: 1.1..1.5 step 0.05, 1.30 |
+| `ArcReach` | SwitchWithValues | BiomePower | on | `ContactScale`: 1.1..2.0 step 0.1, 1.4 |
+| `KillInheritance` | SwitchWithValues | BiomePower | on | `Share`: 0.1..1.0 step 0.1, 1.0 (a fraction, unit Percent) |
+| `BoostBonus` | SwitchWithValues | FieldBonus | on | `SpawnInterval`: 10..60 step 5, 20 s; `Duration`: 2..15 step 1, 5 s |
+| `ShieldBonus` | SwitchWithValues | FieldBonus | on | `SpawnInterval`: 10..60 step 5, 20 s; `Duration`: 2..15 step 1, 4 s |
+| `Lasso` | Switch | Lasso | on | none |
+| `SparkSpeed` | ValueOnly | BaseRule | always | `Factor`: 1.4..3.0 step 0.1, 1.8 |
+| `BorderRide` | SwitchWithValues | BaseRule | ON | `Factor`: 1.5..5 step 0.5, 3.0; `Delay`: 0.5..3 step 0.5, 1.0 s |
+| `SeveredTerritory` | Choice | BaseRule | Neutral | options 0 Neutral, 1 Capturer, 2 Off |
+| `BridgeBand` | ValueOnly | BaseRule | always | `HalfWidth`: 0.2..1.0 step 0.05, 0.45 u |
+| `ConquestGoal` | SwitchWithValues | BaseRule | ON | `Share`: 0.2..1.0 step 0.05, 1.0 (a fraction, unit Percent) |
+| `RoundDuration` | Choice (external) | Round | 15 min | options 300 / 600 / 900 s (index 0..2), stored in `SaveData.RoundSeconds` |
+| `CountryScale` | Choice (external) | Round | x5 | options 1 / 2 / 3 / 5 (index 0..3), stored in `SaveData.CountryScale` |
+| `BotDifficulty` | ValueOnly | Bots | always | `Percent`: 0..100 step 5, 15 (no Auto mode) |
+
+Single domain is not an option (always on, no row). Boost speed factor (1.3), the bonus field lifetime (25 s) and the pickup
+radius are Core constants (`TraitDefaults.BoostSpeedFactor`, `TraitDefaults.BonusLifetime`, `SimConfig.BonusRadius`), not in the page.
+
+## Read and write
+
+```csharp
+bool on = PowerSettings.IsOn(PowerIds.Inertia);
+PowerSettings.SetOn(PowerIds.Inertia, true);
+double v = PowerSettings.GetValue(PowerIds.Inertia, PowerIds.TurnRateDeg);   // snapped to the step
+PowerSettings.SetValue(PowerIds.Inertia, PowerIds.TurnRateDeg, 380);          // clamped and snapped
+int k = PowerSettings.GetChoice(PowerIds.SeveredTerritory);
+PowerSettings.SetChoice(PowerIds.SeveredTerritory, 1);
+string text = PowerSettings.FormatValue(valueDef, v);            // "420°", "× 1,30", "5 s", "100 %" in the current language
+```
+
+Rows without a switch (`ValueOnly`, `Choice`) report `IsOn == true`. `SetOn` on them is a no-op. `GetChoice` / `SetChoice` throw for
+a row that is not a Choice. Every setter raises `SaveData.Changed`; `GameDirector` restarts the attract match when the resolved
+powers differ from its config (`GameSession.RefreshAttractTraits`), so the menu preview follows the page immediately.
+
+Number display: `PowerValue.Unit` is `Seconds`, `Percent` (a fraction shown x 100), `PercentPoints` (already 0..100), `Degrees`,
+`Factor`, `Area` (u squared), `Distance` (u) or `None`; `FormatValue` does the formatting.
+
+## Presets
+
+Data: `PowerSettings.Presets` (`PowerPreset`: `Id`, `NameKey`, `On`, `SparkFactor`).
+
+| Id | Powers on | Spark factor |
+|---|---|---|
+| `Classic` | none | 1.8 |
+| `Liquid` | Inertia, Coalescence, ShieldBonus | 1.8 |
+| `Fire` | Propagation, ScorchedEarth, KillInheritance | 2.1 |
+| `Electric` | Conduction, ArcReach, BoostBonus | 1.5 |
+
+`PowerSettings.ApplyPreset("Fire")` (case-insensitive, returns false for an unknown name) puts every BiomePower, FieldBonus and Lasso
+row to its default values, switches on the preset's rows, switches off the others (the lasso is off in every preset) and sets the
+spark factor, in ONE `SaveData.Changed`. It does not touch border ride, severed territory, bridge band, conquest goal, round time,
+country size or bot difficulty. `PowerSettings.MatchingPreset()` returns the id whose switches and spark factor equal the current
+ones (value tweaks are ignored), else null: use it for the highlight of the preset buttons.
+
+`PowerSettings.ResetToDefaults()` puts every non-external row back to its default (every biome power, both bonuses and the lasso on,
+border ride and conquest goal on, bot difficulty 15 percent, spark 1.8, Neutral severed, band 0.45) in one event. Round time and country size are
+external rows (they live in `SaveData`, `SaveData.RoundSeconds` and `SaveData.CountryScale`) and are not touched.
+
+## Resolve
+
+`PowerSettings.Resolve(bool commandLine = true)` returns a `ResolvedPowers`: `Traits` (the `RuleTraits` of the enabled biome powers
+with their values), `LassoOn`, `Boost`, `Shield` (`BonusSpec`), `SparkSpeedFactor`, `BridgeBandHalfWidth`, `BorderRideOn` /
+`BorderRideFactor` / `BorderRideDelay`, `Severed`, `ConquestShare` (0 when the goal is off) and `ApplyTo(SimConfig)`. It also has
+`Key` (log text) and `Matches(SimConfig)`.
+
+Command line, applied on top of the saved settings (Resolve with `commandLine` true): `-classic` (traits, lasso and bonuses off),
+`-traits "<key>"` (the exact trait set; `default` keeps the saved one), `-trait Id=0|1` (repeatable, adds with `TraitDefaults`
+parameters or removes), `-sparkFactor x`. Also read elsewhere: `-lasso 0|1` (GameDirector passes it to `CreateRound`),
+`-aidiff x`, `-countryScale f`, `-bots legacy|v2`, `-roundDuration s`. `-ringInterval` is parsed but does nothing now (no ring).
+The head's largest reachable speed (Conduction x border ride x Boost) is capped to what `HeadGrace` allows (border ride factor lowered
+if needed; with the table ranges the cap never triggers).
+
+`BotDifficulty()`: `-aidiff` wins, else the saved `Percent` of the row divided by 100 (default 15 percent). There is no Auto mode and no
+dependence on the campaign. `GameSession.RoundDifficulty(country)` calls it.
+
+## Strings
+
+The texts of the whole table (names, descriptions, value labels, choice labels, group titles, units, presets) are defined next to
+the table in `PowerSettings.cs` (`Text(...)` calls in `BuildTable`, French and English together) and merged into `Strings` by its
+static constructor, so every key below exists in both languages and nothing needs adding for the table itself.
+
+Keys the page can use:
+- Row: `power.<Id>.name`, `power.<Id>.desc` (`PowerDef.NameKey` / `DescKey`).
+- Value label: `power.<Id>.v.<ValueId>` (`PowerValue.LabelKey`).
+- Choice option: `power.<Id>.c.<index>` (`PowerDef.ChoiceKeys[index]`).
+- Groups: `power.group.biome|bonus|lasso|base|round|bots`.
+- Presets: `power.presets` (title), `power.preset.Classic|Liquid|Fire|Electric` (`PowerPreset.NameKey`).
+- Misc: `power.on`, `power.off`, `power.auto`, `power.manual`, `power.reset`, units `power.unit.deg|area|dist`.
+- Added elsewhere in `Strings.cs`: `toast.boost` ("Boost ! {0} s"), `tut.lasso` (reworded: "À chaque sortie ...").
+- Existing and reused: `options.seconds_value`, `options.factor_value`, `fmt.percent`, `hud.speed`, `hud.seconds`, `toast.shield`.
+
+To add a power: add one `Row(...)` (or `ChoiceRow`) to `BuildTable`, a default in `ResetRow` needs nothing (it is generic), and, for a
+Core trait, give the row its `TraitId` and `traitParam` 1 / 2 on its values; `Resolve` picks it up.
+
+## Gameplay it drives (short)
+
+- Biome powers: the Core traits (`RuleTraits`), same as before, whatever the biome.
+- Bonuses: `SimConfig.BoostBonus` / `ShieldBonus` (`BonusSpec`: Enabled, SpawnInterval, Duration). Contract section 35.
+- Lasso: `SimConfig.LassoEnabled` with `LassoMode.PerExit`: one charge at each exit, unused charge dropped at the return, no pocket when off.
+- Border ride, severed territory, bridge band, conquest goal, spark factor: the matching `SimConfig` fields.
+- Bot difficulty: `AiTraits.ApplyDifficulty` (see BOT_AI_V2.md section 15.6).
+
+## Stale runtime tests (not run, not rewritten)
+
+These EditMode tests describe the pre-v2.0 biome rules and need to be rewritten or deleted together with the old UI:
+`WaveD_TraitsInfraTests` (per-biome `Resolve`, matrix, `BiomeRulesOn`, `CreateRound` / `CreateAttract` biome traits),
+`WaveD_TraitsUiTests` (biome cards and matrix panel, `TuningModified` after a matrix change), the `RoundConfig` lines of
+`RuntimeSkeletonTests` that assume the biome table. `FlowV17Tests` was updated (`TuningModified` is always false).

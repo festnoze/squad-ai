@@ -1,0 +1,89 @@
+{
+  "step": "powers menu page (step 2 of the powers rework, rule v2.0, contract 15.2 and 35)",
+  "request": "Modify the biome selection page to let me activate each power and/or set its value. List them all; biome selection does not hold any specific power. Include base powers like the boundary acceleration factor, lasso, etc.",
+  "verified": {
+    "compiled": "Runtime assembly compiled with dotnet against the Unity 6.3 managed DLLs (throwaway project in the scratchpad, UNITY_5_3_OR_NEWER defined): 0 errors. The EditMode test files touched (WaveD_TraitsUiTests, WaveD_TraitsInfraTests, UiStringsTests, FlowV17Tests) produced no compile error in a throwaway test project (unrelated files could not be compiled there: UnityEditor shader tests, BotTests). Core: dotnet build tools/CoreTests/PainterIO.CoreTests.csproj succeeded.",
+    "not_verified": [
+      "Nothing was run in Unity: no layout, scroll, touch, mouse wheel, dimming, safe area or font fit was seen on screen.",
+      "No test was run (EditMode tests are written, not executed).",
+      "Not checked on a device or in a player build (the editor-versus-player rule applies: shaders, fonts and the generated sprites are the usual suspects)."
+    ]
+  },
+  "layout_choice": {
+    "chosen": "a page behind a button: 'Pouvoirs' / 'Powers' next to Options, opened in place of the menu content, with a Back button",
+    "why": [
+      "The menu has no room under the cards: the title, the three cards (bottom edge near 1010 from the bottom), the color picker, JOUER, the two small buttons and the best line already fill the 1920 design height; the slot the old rules list used was 200 units high.",
+      "A scroll list of about 18 rows (about 5600 units) squeezed into that slot would fight the cards and JOUER for touches and be unreadable; a full height page scrolls cleanly and keeps the menu clean.",
+      "One tap from the main menu, no hidden gesture. Escape and the Android back action close it (UiRoot.HandleBack)."
+    ],
+    "menu_changes": "no trait chips on the cards, no rules list; swatches, JOUER and the best line moved back up into the freed band (SwatchY 745, ColorLabelY 860, PlayY 480, OptionsY 285, BestY 150); Options (left) and Powers (right) side by side, 340 x 104 each."
+  },
+  "page": {
+    "class": "PowersPanel : UiScreen (UiRoot.MenuOrder + 2), rows are PowerRowView",
+    "structure": "navy veil (0.9) over the attract match, header (Back button 200 x 88 and title 'Pouvoirs et règles'), a ScrollRect (vertical only, elastic, inertia, wheel sensitivity 60) on a transparent hit image with a RectMask2D, content built once from PowerSettings.All",
+    "list": [
+      "preset block: title, 'Tout réinitialiser' button (ResetToDefaults), four preset buttons (ApplyPreset), the button of PowerSettings.MatchingPreset() drawn light on navy text",
+      "group headers (saffron) from PowerRowView groups: power.group.biome, bonus, lasso, base, round, bots",
+      "one row per PowerSettings.All entry: icon on a navy chip, name, one-line description (best fit, 2 lines max), switch on the right when HasSwitch, then one stepper line per value or a segmented control for Choice rows"
+    ],
+    "row_rules": {
+      "SwitchWithValues": "switch plus one stepper line per value; values dimmed (0.45) while the switch is off, still editable",
+      "Switch": "switch only (Lasso)",
+      "ValueOnly": "no switch, one stepper (spark speed factor, bridge width)",
+      "Choice": "segmented control (severed territory, round time, country size); RoundDuration and CountryScale reach SaveData through PowerSettings.GetChoice/SetChoice",
+      "AutoValue": "'Auto' caption and switch (the switch means Auto), stepper dimmed and read-only while Auto is on"
+    },
+    "touch_targets": "switch 150 x 80, stepper buttons 84 x 84, segments 84 high, preset buttons 84 high, reset 76 high, back 88 high (same sizes as the Options panel)",
+    "scaling": "rows are ListWidth 1000 wide, narrower when the safe area is (FitWidth on Tick); children are anchored to the row edges so no relayout is needed; the preset buttons are resized in LayoutPresets",
+    "write_path": "every control calls PowerSettings (SetOn, SetValue, SetChoice, ApplyPreset, ResetToDefaults); the page keeps no state and Refresh() re-reads PowerSettings on every SaveData.Changed (UiRoot relabels all screens), so the attract match restart (GameSession.RefreshAttractTraits) and the biome swatches are untouched",
+    "icons": "TraitIcons.ForPower(powerId): trait drawings reused for the 7 biome powers, the two bonuses (bolt, shield), spark speed and the round clock; new generated shapes (no binary asset) for lasso, border ride, severed territory, bridge band, conquest goal, country size and bot difficulty"
+  },
+  "decisions": [
+    "Country size exists in exactly one place: the Powers page (Round group). Options keeps Son, Vibrations, Langue, Qualité and the version label.",
+    "Options lost: the hidden test settings (spark speed, round time, ring delay, Réinitialiser) and the five-tap reveal, the 'Règles des biomes' switch, the trait matrix button, the lasso switch, the country size row. Round time and spark speed are rows of the Powers page; the ring delay is gone with the ring.",
+    "Deleted: UI/TraitMatrixPanel.cs, UI/BiomeRulesView.cs (it also held TraitChipRow), with their .meta files.",
+    "SaveData.BiomeRulesOn, TraitMatrix, ResetTraitMatrix and BiomeTraitTable.SetAssigned still exist (retired, nothing reads them); removing them is a separate cleanup.",
+    "UiSwitch gained a public Rect property (the page re-anchors the switch to the right edge of its row).",
+    "Reset has no confirmation (one tap); it does not touch round time and country size (external rows).",
+    "'-uidemo powers' opens the page for screenshots (like options and quit); '-uidemo options' no longer reveals test settings."
+  ],
+  "strings": {
+    "added": ["menu.powers (Pouvoirs / Powers)", "powers.title (Pouvoirs et règles / Powers and rules)"],
+    "reused": ["power.* keys of PowerSettings.Texts (names, descriptions, value labels, options, groups, presets, power.reset, power.presets, power.auto)", "options.back", "options.minutes_value"],
+    "removed": ["options.lasso", "options.test_settings", "options.spark", "options.round", "options.ring", "options.reset", "options.biome_rules", "options.biome_rules_on", "options.classic_rules", "options.trait_matrix", "options.matrix_note", "options.matrix_classic", "options.col_liquid", "options.col_fire", "options.col_electric", "menu.rules_classic", "menu.rules_none", "menu.rules_more"],
+    "required_keys": "Strings.RequiredKeys: options.test_settings replaced by menu.powers"
+  },
+  "files": {
+    "added": ["Assets/Scripts/Runtime/UI/PowersPanel.cs (PowersPanel and PowerRowView)", "docs/powers_ui.json"],
+    "changed": [
+      "Assets/Scripts/Runtime/UI/MenuScreen.cs (chips and rules list removed, Powers button, layout constants)",
+      "Assets/Scripts/Runtime/UI/SettingsPanel.cs (rewritten top class; UiSwitch.Rect)",
+      "Assets/Scripts/Runtime/UI/UiRoot.cs (Powers screen, OpenPowers, ClosePowers, IsPowersOpen, back handling, visibility, -uidemo powers)",
+      "Assets/Scripts/Runtime/UI/TraitIcons.cs (ForPower, PowerHasOwnShape, new shapes)",
+      "Assets/Scripts/Runtime/Game/Strings.cs (keys)",
+      "Assets/Tests/EditMode/Runtime/WaveD_TraitsUiTests.cs (rewritten: powers page tests)",
+      "Assets/Tests/EditMode/Runtime/WaveD_TraitsInfraTests.cs (per-biome and matrix tests removed, power based session tests added)",
+      "Assets/Tests/EditMode/Runtime/UiStringsTests.cs (two assertions)",
+      "Assets/Tests/EditMode/Runtime/FlowV17Tests.cs (SetUp)",
+      "docs/CONTRACT.md (15.2 and 35)"
+    ],
+    "deleted": ["Assets/Scripts/Runtime/UI/TraitMatrixPanel.cs", "Assets/Scripts/Runtime/UI/BiomeRulesView.cs"]
+  },
+  "tests_written_not_run": [
+    "TraitsUi_EveryPowerRowHasItsTextsAndIconInBothLanguages (FR and EN text of every row, value label, option, group, preset, new keys; own icon per row)",
+    "TraitsUi_TheMenuHasPowersAndOptionsButtonsAndNoTraitChips",
+    "TraitsUi_PowersPageHasOneRowPerPowerAndItsButtonsWriteThroughPowerSettings (presets set the expected state and highlight, reset, switch, stepper, dimming, choice rows, Auto)",
+    "WaveD_RoundsAndTheAttractCarryTheSavedPowersWhateverTheBiome, WaveD_TheAttractRestartsOnlyWhenItsPowersChange"
+  ],
+  "risks": [
+    "uGUI behaviour of the ScrollRect (drag that starts on a button, wheel speed, elastic edges) was never seen in play.",
+    "Description text uses best fit with a two line box; long French descriptions may shrink to about 20 px.",
+    "The stepper block is 378 units wide from the right edge; on a very narrow safe area the value label (left, 420 wide) can touch it.",
+    "While the page is open the attract match restarts behind it on every change; the menu's AttractCover is not shown (the menu canvas is hidden), so the board swap is visible under the 0.9 veil.",
+    "UiRoot.ApplyVisibility resets the page when the director is null (EditMode tests with UiRoot.Create(null)): the page is tested through its controls, not through OpenPowers."
+  ],
+  "pre_existing_stale": [
+    "UiStringsTests asserted the pre-v2.0 tut.lasso text; fixed to the current wording.",
+    "RuntimeSkeletonTests RoundConfig lines that assume the biome table (listed in docs/powers_api.md) were not touched."
+  ]
+}

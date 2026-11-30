@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -41,6 +42,16 @@ ORIGIN = (4321000, 3000000)
 MAP_GRID_KM = 0.001
 ISLAND_MIN_KM2 = 20
 LEVEL_MAX_VERTICES = 128
+# Shared atlas edges: Visvalingam-Whyatt area threshold in km2 (EPSG:3035 units).
+ATLAS_SIMPLIFY_KM2 = 2.5
+# Playable level: Douglas-Peucker distance tolerance in normalized units (the level spans [-1, 1]).
+LEVEL_SIMPLIFY_TOLERANCE = 0.05
+# Corner rounding of the playable level (see fillet_outline).
+CORNER_MIN_TURN_DEG = 30.0
+CORNER_MAX_TURN_DEG = 120.0
+CORNER_MAX_RADIUS = 0.04
+CORNER_EDGE_FRACTION = 0.35
+ARC_STEP_DEG = 90.0
 PROJECT = Path(__file__).resolve().parents[1]
 PROJECTION = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
 
@@ -143,8 +154,13 @@ def repair_coverage(countries):
     coverage = [shapely.union_all(bucket) for bucket in buckets]
     if not shapely.coverage_is_valid(coverage):
         raise ValueError("Country boundaries fail coverage validation")
-    # Visvalingam–Whyatt simplifies a shared edge only once.
-    simplified = shapely.coverage_simplify(coverage, 1.2)
+    return coverage
+
+
+def simplify_atlas(coverage, tolerance=ATLAS_SIMPLIFY_KM2):
+    # Visvalingam-Whyatt simplifies a shared edge only once, so neighbours keep
+    # exactly the same reduced border and the adjacency graph is unchanged.
+    simplified = shapely.coverage_simplify(coverage, tolerance)
     if not shapely.coverage_is_valid(simplified):
         raise ValueError("Simplification broke valid atlas topology")
     return simplified
@@ -180,6 +196,48 @@ def mesh(polygon):
     }
 
 
+def fillet_outline(points):
+    """Replaces each corner of a counter-clockwise ring by a circular arc tangent to both edges.
+
+    A corner is a vertex whose turning angle lies between CORNER_MIN_TURN_DEG and
+    CORNER_MAX_TURN_DEG. Sharper turns (peninsula tips, spikes) and nearly straight vertices are
+    kept as they are: rounding a tip would cut it off. The radius is CORNER_MAX_RADIUS, reduced
+    when the tangent length would exceed CORNER_EDGE_FRACTION of the shorter adjacent edge, so
+    the arcs on one edge never meet. Arc points replace the corner vertex (both tangent points
+    included) and an arc spans at most ARC_STEP_DEG per segment.
+    """
+    ring = np.asarray(points, dtype=float)
+    count = len(ring)
+    outline = []
+    for i in range(count):
+        before, here, after = ring[i - 1], ring[i], ring[(i + 1) % count]
+        d_in, d_out = here - before, after - here
+        l_in, l_out = float(np.hypot(*d_in)), float(np.hypot(*d_out))
+        u_in, u_out = d_in / l_in, d_out / l_out
+        cross = u_in[0] * u_out[1] - u_in[1] * u_out[0]
+        turn = math.acos(float(np.clip(u_in @ u_out, -1.0, 1.0)))
+        rounded = (math.radians(CORNER_MIN_TURN_DEG) <= turn <= math.radians(CORNER_MAX_TURN_DEG)
+                   and abs(cross) > 1e-9)
+        if not rounded:
+            outline.append(here)
+            continue
+        half = turn / 2
+        radius = min(CORNER_MAX_RADIUS,
+                     CORNER_EDGE_FRACTION * min(l_in, l_out) / math.tan(half))
+        tangent = radius * math.tan(half)
+        side = 1.0 if cross > 0 else -1.0
+        start = here - u_in * tangent
+        center = start + side * np.array([-u_in[1], u_in[0]]) * radius
+        offset = start - center
+        steps = max(1, math.ceil(math.degrees(turn) / ARC_STEP_DEG))
+        for k in range(steps + 1):
+            angle = side * turn * k / steps
+            c, s = math.cos(angle), math.sin(angle)
+            outline.append(center + np.array([c * offset[0] - s * offset[1],
+                                              s * offset[0] + c * offset[1]]))
+    return outline
+
+
 def level_shape(polygon):
     polygon = Polygon(polygon.exterior)
     left, bottom, right, top = polygon.bounds
@@ -187,21 +245,25 @@ def level_shape(polygon):
     scale = 2 / max(right - left, top - bottom)
     normalized = transform(lambda x, y, z=None: ((np.asarray(x) - cx) * scale,
                                                  (np.asarray(y) - cy) * scale), polygon)
-    tolerance = 0.002
-    level = normalized.simplify(tolerance, preserve_topology=True)
-    while len(level.exterior.coords) - 1 > LEVEL_MAX_VERTICES:
+    tolerance = LEVEL_SIMPLIFY_TOLERANCE
+    while True:
+        simplified = orient(normalized.simplify(tolerance, preserve_topology=True))
+        outline = fillet_outline(list(simplified.exterior.coords)[:-1])
+        if len(outline) <= LEVEL_MAX_VERTICES:
+            break
         tolerance *= 1.25
-        level = normalized.simplify(tolerance, preserve_topology=True)
-    level = orient(level)
+    level = Polygon(outline)
+    if not level.is_valid or not level.exterior.is_ccw:
+        raise ValueError("Corner rounding broke the level outline")
     center, edge = shapely.maximum_inscribed_circle(level, tolerance=0.001).coords
-    if not level.is_valid or not level.contains(Point(center)) or level.area < .1:
+    if not level.contains(Point(center)) or level.area < .1:
         raise ValueError("Invalid level or starting point")
-    return ([point(x, y) for x, y in list(level.exterior.coords)[:-1]],
+    return ([point(x, y) for x, y in outline],
             point(*center), Point(center).distance(Point(edge)))
 
 
 def export(cache_dir, output):
-    atlas = load_atlas(cache_dir)
+    atlas = simplify_atlas(load_atlas(cache_dir))
     countries = []
     for (code, name), geometry in zip(NAMES.items(), atlas, strict=True):
         parts = sorted(polygon_parts(geometry), key=lambda part: -part.area)

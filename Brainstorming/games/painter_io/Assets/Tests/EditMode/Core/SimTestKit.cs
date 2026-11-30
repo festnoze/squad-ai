@@ -115,6 +115,7 @@ namespace PainterIO.Tests
             public readonly SimConfig Config;
             public int HumanIndex = -1;
             public Vec2d? ForcedRingPos;
+            public Vec2d? ForcedBonusPos;
             private readonly List<Vec2d> starts = new List<Vec2d>();
             private readonly List<double> headings = new List<double>();
             private readonly List<IController> controllers = new List<IController>();
@@ -168,6 +169,7 @@ namespace PainterIO.Tests
                     },
                     HumanIndex = HumanIndex,
                     ForcedRingPos = ForcedRingPos,
+                    ForcedBonusPos = ForcedBonusPos,
                 };
                 return new Simulation(Config, controllers.ToArray(), setup);
             }

@@ -20,7 +20,7 @@ La variante ukrainienne de Natural Earth inclut la Crimée dans le contour de l�
 | `outer`, `holes[].points` | Anneaux ouverts, CCW à l’extérieur et CW pour les trous. `x` est orienté vers l’est et `y` vers le nord, en kilomètres. |
 | `vertices`, `triangles` | Sommet et indices de la face supérieure pour triangulation contrainte avec trous. Triplets CCW dans le plan XY. |
 | `label` | Point situé loin des bords dans la plus grande partie cartographique. |
-| `level` | Contour continu de la partie principale, avec enclaves comblées et îles séparées écartées. Au plus 128 sommets, centré sur la boîte d’origine et normalisé sur l’axe le plus long. |
+| `level` | Contour continu de la partie principale, avec enclaves comblées et îles séparées écartées. Simplified outline with rounded corners (see "Simplified outlines and rounded corners"), centered on the origin box and normalized on the longest axis. 2 782 vertices in total for 46 levels, 128 at most each. |
 | `levelCenter`, `levelRadius` | Centre et rayon approximatifs du plus grand disque inscrit, dans le même repère que `level`. |
 
 Pour la carte, la projection EPSG:3035 conserve les proportions de surface. Les coordonnées sont recentrées à `(4 321 000 m, 3 000 000 m)`. Dans Unity, les coordonnées horizontales peuvent être converties en XZ en adaptant l’ordre des triangles à la normale de face souhaitée.
@@ -34,7 +34,20 @@ py -3.13 -m pip install shapely==2.1.2 pyproj==3.7.2 numpy==2.5.5
 py -3.13 tools/generate_europe.py --cache-dir $env:TEMP
 ```
 
-Les données livrées comportent 46 niveaux, 375 polygones cartographiques et 33 756 triangles. Les contrôles ont vérifié la validité de la couverture après sérialisation, le sens et la surface des triangles, les centres intérieurs des 46 niveaux et les frontières communes, dont le Royaume-Uni avec l’Irlande et l’Italie avec le Vatican.
+Les données livrées comportent 46 niveaux, 375 polygones cartographiques et 16 912 triangles. Les contrôles ont vérifié la validité de la couverture après sérialisation, le sens et la surface des triangles, les centres intérieurs des 46 niveaux et les frontières communes, dont le Royaume-Uni avec l’Irlande et l’Italie avec le Vatican.
+
+## Simplified outlines and rounded corners
+
+Rule (2026-11-27), applied by `tools/generate_europe.py`:
+
+- Shared atlas borders (`parts`): Visvalingam-Whyatt with `coverage_simplify`, area threshold 2.5 km2 (it was 1.2 km2). A shared edge is simplified once, so both neighbours keep the same vertices and the adjacency graph (80 land pairs) is unchanged.
+- Playable level (`level`): Douglas-Peucker on the normalized largest part, distance tolerance 0.05 (the level spans [-1, 1]). Near-collinear and staircase vertices disappear with it.
+- Corner rounding, done once in the generator (`fillet_outline`) and stored in `countries.json`: each corner with a turning angle from 30 to 120 degrees becomes a circular arc tangent to both edges, radius 0.04 at most and at most 0.35 times the shorter adjacent edge, at most 90 degrees per arc segment. Sharper turns (peninsula tips, spikes) are kept, since rounding them cuts the tip off.
+- The rounding is applied to `level` only, so the playable area and the in-round border (`ArenaPolygon`) use the same rounded outline. The 3D map draws the simplified `parts`, whose shared borders cannot be rounded independently on each side; its corners stay sharp.
+
+Vertex counts (before, after): parts rings 34 500 to 17 656 (-48.8 %), level 4 666 to 2 782 (-40.4 %), total 39 166 to 20 438 (-47.8 %). Per country: [borders_simplified.json](borders_simplified.json).
+
+Check: `py -3.13 tools/check_europe_geometry.py --before <previous countries.json>` checks validity of parts and levels, the adjacency graph and the vertex counts.
 
 ## Utilisation dans le jeu
 

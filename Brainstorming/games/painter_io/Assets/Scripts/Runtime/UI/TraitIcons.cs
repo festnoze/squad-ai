@@ -42,6 +42,28 @@ namespace PainterIO.Runtime
             }
         }
 
+        private static readonly Dictionary<string, Sprite> powerCache = new Dictionary<string, Sprite>();
+
+        /// <summary>
+        /// Rule v2.0: the icon of a row of the powers page (PowerIds). The seven biome powers, the two bonuses, the spark speed
+        /// and the round clock reuse the trait drawings; the lasso, border ride, severed territory, bridge band, conquest goal,
+        /// country size and bot difficulty have their own simple shapes. Cached; never null (an unknown id gets the plain dot).
+        /// </summary>
+        public static Sprite ForPower(string powerId)
+        {
+            string key = powerId ?? "";
+            if (powerCache.TryGetValue(key, out Sprite s) && s != null) return s;
+            s = Draw("PIO_Power_" + key, PowerShapeOf(key));
+            powerCache[key] = s;
+            return s;
+        }
+
+        /// <summary>True when the power row has its own drawing (not the plain dot of an unknown id). Tests.</summary>
+        internal static bool PowerHasOwnShape(string powerId)
+        {
+            return PowerShapeOf(powerId ?? "") != (Func<Vector2, float>)Dot;
+        }
+
         /// <summary>True when the trait has its own drawing (not the plain dot of an unknown id). Tests.</summary>
         internal static bool HasOwnShape(TraitId id)
         {
@@ -115,7 +137,88 @@ namespace PainterIO.Runtime
             }
         }
 
+        private static Func<Vector2, float> PowerShapeOf(string powerId)
+        {
+            switch (powerId)
+            {
+                case PowerIds.Inertia: return Inertia;
+                case PowerIds.Coalescence: return Coalescence;
+                case PowerIds.Propagation: return Propagation;
+                case PowerIds.ScorchedEarth: return ScorchedEarth;
+                case PowerIds.Conduction: return Conduction;
+                case PowerIds.ArcReach: return ArcReach;
+                case PowerIds.KillInheritance: return KillInheritance;
+                case PowerIds.BoostBonus: return KillSpeedBoost;
+                case PowerIds.ShieldBonus: return KillShield;
+                case PowerIds.SparkSpeed: return SparkSpeed;
+                case PowerIds.RoundDuration: return RingInterval;
+                case PowerIds.Lasso: return LassoIcon;
+                case PowerIds.BorderRide: return BorderRideIcon;
+                case PowerIds.SeveredTerritory: return SeveredIcon;
+                case PowerIds.BridgeBand: return BridgeIcon;
+                case PowerIds.ConquestGoal: return GoalIcon;
+                case PowerIds.CountryScale: return ScaleIcon;
+                case PowerIds.BotDifficulty: return BotIcon;
+                default: return Dot;
+            }
+        }
+
         private static float Dot(Vector2 p) => Circle(p, new Vector2(0.5f, 0.5f), 0.22f);
+
+        /// <summary>A loop of rope with a tail and a knot at its end.</summary>
+        private static float LassoIcon(Vector2 p)
+        {
+            float d = Arc(p, new Vector2(0.5f, 0.6f), 0.27f, 0.05f, -70f, 250f);
+            d = Mathf.Min(d, Segment(p, new Vector2(0.408f, 0.346f), new Vector2(0.62f, 0.12f), 0.05f));
+            return Mathf.Min(d, Circle(p, new Vector2(0.64f, 0.10f), 0.075f));
+        }
+
+        /// <summary>The arena frame with an arrow running inside it.</summary>
+        private static float BorderRideIcon(Vector2 p)
+        {
+            float frame = Mathf.Abs(Box(p, new Vector2(0.5f, 0.5f), new Vector2(0.38f, 0.38f))) - 0.045f;
+            float arrow = Poly(p, new[] { new Vector2(0.34f, 0.34f), new Vector2(0.34f, 0.66f), new Vector2(0.68f, 0.5f) });
+            return Mathf.Min(frame, arrow);
+        }
+
+        /// <summary>A square of land split in two by a diagonal gap.</summary>
+        private static float SeveredIcon(Vector2 p)
+        {
+            float a = Poly(p, new[] { new Vector2(0.12f, 0.12f), new Vector2(0.58f, 0.12f), new Vector2(0.12f, 0.58f) });
+            float b = Poly(p, new[] { new Vector2(0.88f, 0.88f), new Vector2(0.42f, 0.88f), new Vector2(0.88f, 0.42f) });
+            return Mathf.Min(a, b);
+        }
+
+        /// <summary>Two patches of land joined by a band.</summary>
+        private static float BridgeIcon(Vector2 p)
+        {
+            float d = Mathf.Min(Circle(p, new Vector2(0.2f, 0.5f), 0.15f), Circle(p, new Vector2(0.8f, 0.5f), 0.15f));
+            return Mathf.Min(d, Segment(p, new Vector2(0.25f, 0.5f), new Vector2(0.75f, 0.5f), 0.075f));
+        }
+
+        /// <summary>A target: the share of land to conquer.</summary>
+        private static float GoalIcon(Vector2 p)
+        {
+            var c = new Vector2(0.5f, 0.5f);
+            return Mathf.Min(Ring(p, c, 0.36f, 0.05f), Circle(p, c, 0.13f));
+        }
+
+        /// <summary>A small filled square inside a big outlined one: the size of the countries.</summary>
+        private static float ScaleIcon(Vector2 p)
+        {
+            float big = Mathf.Abs(Box(p, new Vector2(0.5f, 0.5f), new Vector2(0.38f, 0.38f))) - 0.04f;
+            float small = Box(p, new Vector2(0.33f, 0.33f), new Vector2(0.14f, 0.14f));
+            return Mathf.Min(big, small);
+        }
+
+        /// <summary>A robot head: the bots.</summary>
+        private static float BotIcon(Vector2 p)
+        {
+            float head = Mathf.Abs(Box(p, new Vector2(0.5f, 0.44f), new Vector2(0.32f, 0.24f))) - 0.045f;
+            float eyes = Mathf.Min(Circle(p, new Vector2(0.38f, 0.44f), 0.065f), Circle(p, new Vector2(0.62f, 0.44f), 0.065f));
+            float antenna = Segment(p, new Vector2(0.5f, 0.68f), new Vector2(0.5f, 0.82f), 0.032f);
+            return Mathf.Min(Mathf.Min(head, eyes), Mathf.Min(antenna, Circle(p, new Vector2(0.5f, 0.86f), 0.055f)));
+        }
 
         private static readonly Vector2 InertiaCenter = new Vector2(0.5f, 0.40f);
         private const float InertiaRadius = 0.29f, InertiaHalfWidth = 0.062f, InertiaEnd = 192f;
@@ -258,6 +361,13 @@ namespace PainterIO.Runtime
         private static float Circle(Vector2 p, Vector2 c, float r) => (p - c).magnitude - r;
 
         private static float Ring(Vector2 p, Vector2 c, float r, float halfWidth) => Mathf.Abs((p - c).magnitude - r) - halfWidth;
+
+        /// <summary>Signed distance to an axis-aligned box (sharp corners, negative inside).</summary>
+        private static float Box(Vector2 p, Vector2 c, Vector2 half)
+        {
+            Vector2 q = new Vector2(Mathf.Abs(p.x - c.x) - half.x, Mathf.Abs(p.y - c.y) - half.y);
+            return new Vector2(Mathf.Max(q.x, 0f), Mathf.Max(q.y, 0f)).magnitude + Mathf.Min(Mathf.Max(q.x, q.y), 0f);
+        }
 
         /// <summary>A capsule from a to b with the given half width.</summary>
         private static float Segment(Vector2 p, Vector2 a, Vector2 b, float halfWidth)

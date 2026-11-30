@@ -20,11 +20,13 @@ namespace PainterIO.Tests
     {
         private const double Tolerance = 1e-4;
         private GameObject game;
+        private bool savedMemoryOnly;
         private readonly List<string> ownErrors = new List<string>();
 
         [UnitySetUp]
         public IEnumerator SetUpGame()
         {
+            savedMemoryOnly = SaveData.MemoryOnly;
             ownErrors.Clear();
             if (GameDirector.Instance != null)
             {
@@ -37,6 +39,7 @@ namespace PainterIO.Tests
         [UnityTearDown]
         public IEnumerator TearDownGame()
         {
+            SaveData.MemoryOnly = savedMemoryOnly;
             Application.logMessageReceived -= OnLog;
             if (game != null) UnityEngine.Object.Destroy(game);
             game = null;
@@ -243,7 +246,7 @@ namespace PainterIO.Tests
         }
 
         [UnityTest]
-        public IEnumerator Touch_FloatingStickOwnsTheFirstFingerOnly()
+        public IEnumerator Touch_PinchZoomsAndRemainingFingerResumesSteering()
         {
             LogAssert.ignoreFailingMessages = true;
             InputSystem.AddDevice<Touchscreen>();
@@ -252,6 +255,8 @@ namespace PainterIO.Tests
             yield return StartRealRound(d);
             GameSession s = d.Session;
             yield return null;
+            SaveData.MemoryOnly = true;
+            SaveData.CameraZoom = 1f;
 
             Assert.IsNotNull(Touchscreen.current, "virtual touchscreen");
             string uiAtPress = UiHitsAt(p0);
@@ -266,29 +271,28 @@ namespace PainterIO.Tests
             yield return null;
             AssertHeading(-Math.PI * 0.5, s.HumanController.Desired, "swipe down");
 
-            // A second finger is ignored while the first one steers, and for its whole lifetime.
+            // A second finger starts a pinch; steering holds its last course.
             BeginTouch(2, p0 + new Vector2(150f, 0f));
             yield return null;
-            MoveTouch(2, p0 + new Vector2(150f, 150f));
+            MoveTouch(2, p0 + new Vector2(234f, 56f));
             yield return null;
-            AssertHeading(-Math.PI * 0.5, s.HumanController.Desired, "second finger ignored");
-
-            // The leash: the anchor is 0.20 in behind the finger, so a small move back up turns the pawn north.
-            float leash = SteeringInput.InchesToPixels(SteeringInput.MaxRadiusInches, Screen.dpi);
-            MoveTouch(1, p0 + new Vector2(0f, -100f + leash + 20f));
+            Assert.AreEqual(1.56f, SaveData.CameraZoom, 0.01f);
             yield return null;
-            AssertHeading(Math.PI * 0.5, s.HumanController.Desired, "reversal after the leash");
+            Assert.AreEqual(CameraRig.BaseOrthoSize(CameraRig.Current.Camera.aspect) / 1.56f,
+                            CameraRig.Current.Camera.orthographicSize, 0.02f, "camera follows the precise zoom");
+            AssertHeading(-Math.PI * 0.5, s.HumanController.Desired, "pinching keeps the course");
+            MoveTouch(2, p0 + new Vector2(180f, 20f));
+            yield return null;
+            Assert.AreEqual(1.2f, SaveData.CameraZoom, 0.01f, "pinching inward zooms out");
 
-            EndTouch(1, p0 + new Vector2(0f, -100f + leash + 20f));
+            EndTouch(2, p0 + new Vector2(180f, 20f));
+            yield return null;
+            MoveTouch(1, p0 + new Vector2(100f, -100f));
+            yield return null;
+            AssertHeading(0.0, s.HumanController.Desired, "remaining finger steers from its new anchor");
+            EndTouch(1, p0 + new Vector2(100f, -100f));
             yield return null;
             Assert.IsFalse(SteeringInput.Current.HasSteeringPointer, "finger lifted");
-            MoveTouch(2, p0 + new Vector2(150f, 400f));
-            yield return null;
-            MoveTouch(2, p0 + new Vector2(-150f, 400f));
-            yield return null;
-            AssertHeading(Math.PI * 0.5, s.HumanController.Desired, "the second finger never steers; lifting kept the course");
-            EndTouch(2, p0 + new Vector2(-150f, 400f));
-            yield return null;
 
             // A new finger becomes the steering finger again.
             BeginTouch(3, p0);
@@ -316,7 +320,7 @@ namespace PainterIO.Tests
             Assert.IsTrue(cam.orthographic);
             Assert.AreEqual(-50f, cam.transform.position.z, 1e-4f);
             Assert.AreEqual(0, cam.cullingMask & (1 << LiquidLayers.Field), "the field layer is never drawn by the main camera");
-            Assert.AreEqual(CameraRig.BaseOrthoSize(cam.aspect), cam.orthographicSize, 1e-3f, "base view at rest");
+            Assert.AreEqual(CameraRig.BaseOrthoSize(cam.aspect) / SaveData.CameraZoom, cam.orthographicSize, 1e-3f, "configured view at rest");
             Vector2 human = s.RenderPos(s.HumanIndex);
             Assert.IsTrue(rig.ViewRect.Contains(human), "the human is in view at the round start");
 

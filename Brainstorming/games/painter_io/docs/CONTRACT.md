@@ -1268,14 +1268,26 @@ same color.
 
 ### 15.2 Menu
 Title "Painter IO" in big rounded letters (coral, slight glossy look via outline/shadow), attract match running behind.
-Color picker: 4 round swatches (the human's color, Palette.HumanColor). Big "JOUER" button. Small buttons: Options, best
-score line ("Meilleur : 34 % · 5 victoires", from SaveData). Options panel: Son on/off, Vibrations on/off, Bonus lasso
-on/off (default OFF in this v0.1 prototype: the brief asks for the first Revanche trial without lasso spawns, then turning
-them back on; the choice is saved), Langue FR/EN, Qualité Auto/Haute/Moyenne/Basse, and a version label. Five taps on the
-version label reveal a hidden "Réglages de test" section: Vitesse étincelle 1,4 to 2,4 step 0,1 (default 1,8), Durée de
-manche 60 / 90 / 120 s, Délai anneau 10 to 30 s step 5 (default 15), Réinitialiser (SaveData test settings, 11.5). When any
-value differs from Tuning, Results show a small "réglages modifiés" tag.
-
+Three biome cards (name and animated preview): a card only picks the visual and audio theme, it holds no power (rule v2.0, section
+35): no trait chips on the cards and no rules list under them. Color picker: 4 round swatches (the human's color,
+Palette.HumanColor). Big "JOUER" button. Two small buttons side by side under it: Options (left) and "Pouvoirs" / "Powers" (right),
+then the best score line ("Meilleur : 34 % · 5 victoires", from SaveData).
+Options panel (UI/SettingsPanel.cs): Son on/off, Vibrations on/off, Langue FR/EN, Qualité Auto/Haute/Moyenne/Basse and a version
+label (plain text, no hidden gesture). Everything that is a power or a rule left Options for the Powers page: the lasso, the spark
+speed, the round time, the ring delay (gone with the ring), the biome rules switch and the trait matrix (both retired), and the
+country size (it lives in the Powers page only).
+Powers page (UI/PowersPanel.cs, one tap from the menu, opened in place of the menu content, Back button or Escape closes it):
+a header (Back, title "Pouvoirs et règles"), then one vertical scroll list (touch drag and mouse wheel). First a preset block:
+Classic, Liquid, Fire, Electric (the one returned by `PowerSettings.MatchingPreset()` is highlighted, each calls `ApplyPreset`) and
+"Tout réinitialiser" (`ResetToDefaults`). Then every row of `PowerSettings.All` under one header per `PowerGroup` (Pouvoirs, Bonus du
+terrain, Lasso, Règles de base, Manche, Adversaires). A row: icon (`TraitIcons.ForPower`), name, one-line description, the switch when
+the row has one, then one stepper (minus, value text from `PowerSettings.FormatValue`, plus, bounded by Min and Max, step Step) per
+value, or a segmented control for the Choice rows (severed territory, round time, country size). Value-only rows (spark speed, bridge
+width) have no switch. Bot difficulty is a value-only row (no Auto mode, 15 percent by default). A row whose switch is
+off keeps its values readable but dimmed (0.45 opacity). Every control writes through `PowerSettings` (so `SaveData.Changed` fires
+and the attract match restarts as in section 35); the page keeps no state of its own and re-reads `PowerSettings` on every change.
+Pre-v2.0 text, superseded: the hidden "Réglages de test" section and the "réglages modifiés" results tag no longer exist (a power never
+marks a round as modified, section 35).
 ### 15.3 HUD (Playing), mirrors the reference image
 Top bar: left = human area in the human color; center = countdown "01:30" in light text; right = best rival area in that
 rival's color. Area labels show one decimal below 10 % ("3,4 %", EN "3.4%") and whole numbers above. The human's label
@@ -2293,3 +2305,102 @@ ArenaPolygon.Follow (boundary following), PlayerState ride fields, SimView.IsBor
   instant at 30/60/144 Hz, rounded corner, convex and reflex polygon vertices without input, end on steering inward, joystick
   wobble, no boost while chased, a spark ends the ride, Off ignores every ride parameter, section 9 bot targets with the rule
   On). See docs/border_ride.json.
+
+## 34. Configurable country size (v2.3, designer decision, overrides older sections where they disagree)
+Designer request (translated): "change the proportion of the levels (countries): they must be 5 times bigger than now, with
+a configurable size". Decision: "5 times bigger" means 5 times the AREA relative to the pawn and the screen (side x sqrt(5)
+= 2.24); 5 times the side would be 25 times the area (a 2560 x 2560 grid, about 18 screens wide), unplayable in a 15 min
+round with a 99.5 % goal and too heavy for a phone. Report: docs/country_scale.json.
+- Setting: `SaveData.CountryScale` (area factor, choices `CountryScale.Choices` = 1 / 2 / 3 / 5, default 5, a stored value
+  reads as its nearest choice; a normal option, not a test setting), Options row "Taille des pays" / "Country size" (x1 x2
+  x3 x5) under Qualité; launch flag `-countryScale <f>` (any value, clamped to [1, 8]) overrides it.
+- Scope: only `GameSession.CreateRound` with a country applies it (`CountryScale.Apply(config)` before
+  `EuropeCatalog.Country.Configure`). The classic square arena, the attract match, the probe (hash 246577239DE179C4),
+  DevShot, `GameSession.RoundConfig` and every Core default (Tuning, SimConfig) keep x 1.
+- Size: `ArenaScale.HalfSizeFor(f)` = 32 x sqrt(f) snapped to whole cells (x2 45.25 u / 724 cells, x3 55.375 / 886, x5 71.5
+  / 1144, x8 max). Same CellSize 0.125 u, pawn speed, head, trail, start disc radius (u) and camera width (18 u): the level
+  is bigger relative to the pawn and the screen. Configure scales the polygon to ArenaHalfSize - 1.2 as before and spreads
+  the starts with its unchanged rule (candidate clearance now computed once).
+- Per-round arena everywhere: every Core reader already used SimConfig (Arena, OwnerGrid, CaptureSolver, Conquest,
+  RingSpawner, bots' plan arena and reach = 3 ArenaHalfSize). NearestOwned radii follow `GridQueries.CoverRadius(grid)` =
+  max(100 u, grid diagonal): AiController and BotController (`SearchRadius`, set at Bind), the SparkCaught DistanceHome,
+  HomeArrow. It is exactly 100 u on the 512 grid (diagonal 90.5 u), so every pinned value is unchanged. Runtime:
+  CameraRig clamps with the session's arena (`ArenaHalfOf`; the 3-argument `ClampCenter` keeps Tuning's arena for tests),
+  LiquidSurface grows to arena + 8 u (`FitArena`, 40 u on the default arena), `_PIO_ArenaShape` follows the bound arena,
+  the country border distance texture keeps 6 texels per u (384 on 64 u, 858 at x5, max 2048, texels saturated beyond
+  +-2 u filled by 8 x 8 blocks with the 1-Lipschitz bound, same bytes), TerritoryField already follows the grid size and
+  `_PIO_ArenaRect`.
+- TerritoryField memory cap: the field and height textures upsample x 2 only while their side stays within
+  `TerritoryField.MaxFieldSide` = 2048 (x1, x2, x3); at x5 they stay at the mask resolution (`FieldScaleInUse` = 1):
+  84 MB of territory render textures instead of 147 MB (29 MB at x1). Visual cost: contours interpolated over 0.125 u
+  texels instead of 0.0625 u (an extra B-spline smoothing of about 0.6 texel) and a crease twice as wide.
+- Round-start cost (measured, dotnet Release, desktop, x5 / x1): `OwnerGrid` of a polygon is now built by scanline
+  (`ArenaPolygon.ContainsRow`, bit-identical to `Arena.Contains` per cell center: 440-550 ms per-cell before, 4-6 ms now at
+  x5); `Conquest.ConquerableMask` uses a quadtree inset classification and typed floods (same cells as the per-cell
+  definition): 17-29 ms at x5 (Debug build, close to the editor's Mono: 180-280 ms at x5, 60-115 ms at x1 against 90-160 ms
+  before). Both proven equal to the reference on four country outlines at x1 and x5 (CountryScaleTests).
+- Capture cost: a loop of a given size costs the same cells at every scale; what grows is what scans the territory or its
+  bounding box (CaptureSolver box and own-row scan, TerritorySplit.KeepOnePiece, TerritoryField.Reconcile, up to 5 times
+  the cells late in a round). 120 s bot round on Italy: mean step 0.065 ms, max 13.6 ms at x5 (Release).
+- Bots: excursion lengths are in u (unchanged feel); the end-of-round and threat logic read the home distance from
+  NearestOwned, which now always covers the arena. Section 9 targets were tuned on the square arena and are not re-pinned
+  at x5.
+- Tests: Tests/EditMode/Core/CountryScaleTests.cs (Scale_*), EuropeLevelsTests.EveryCountryWorksAtEveryCountrySize.
+
+## 35. Powers model, field bonuses, per-exit lasso, bot difficulty (v2.4, designer decision, overrides older sections where they disagree)
+Designer request (translated): "the biome stops holding any power, a biome is only a visual and audio theme; every power can be
+switched on and off and has values, in one saved settings object that applies whatever the biome". API and table:
+docs/powers_api.md. Report: docs/powers_core.json.
+- Powers model: `PowerSettings` (Runtime/Game) holds every power (enabled flag, values with min, max, step, default, display keys).
+  `PowerSettings.Resolve()` gives the `RuleTraits` and the `SimConfig` tweaks of a round, whatever the biome
+  (`BiomeTraitTable.Resolve(biome)` is a shim that ignores the biome). Defaults: every biome power on, both bonuses on, lasso on,
+  border ride on, conquest goal 100 %, bot difficulty 15 %. Presets Classic, Liquid, Fire, Electric are data. Biome powers kept: Inertia, Coalescence,
+  Propagation, ScorchedEarth, Conduction, ArcReach, KillInheritance. Removed as powers: KillSpeedBoost, KillShield, RingInterval
+  (the Core traits stay, command line only); SparkSpeed became the base value `SparkSpeedFactor` (default 1.8, 1.4 to 3.0).
+  Statistics rule: a round always counts for the stats and the country wins whatever the powers (`SaveData.TuningModified` is
+  always false); only a command-line test override marks a round as modified.
+- Field bonuses (Core, `SimConfig.BoostBonus` / `ShieldBonus` = `BonusSpec { Enabled, SpawnInterval, Duration }`, Enabled false by
+  default, so every pre-v2.0 simulation and hash is unchanged). A bonus spawns at the end of a tick (`BonusSpawner`, after the ring
+  spawner) when the type is enabled, none of that type is on the field and Time >= the next spawn time (first spawn at SpawnInterval,
+  then SpawnInterval after a pickup or an expiry). Position chosen like the ring: arena inset, neutral disc (`BonusClearance` 1 u),
+  at least `BonusMinHeadDistance` 4 u from every live head, 2 u from the other bonus, up to 200 tries of an own Rng (seed ^ salt),
+  the first 100 within 6 to 22 u of a live human. At most one of each type. A bonus left alone vanishes after `BonusLifetime`
+  (25 s, BonusExpired) and the timer restarts. Pickup is an event of the event engine (`Kind.BonusPickup`, after ShieldEnd in the
+  kind order), resolved with the ring's contact-interval rule (exactly one alive player in contact, eps tolerance, cross-rate
+  identical); step e, after the ring pickup. The effect starts at the pickup instant:
+  Boost sets `PlayerState.BoostEnd = t + Duration`; the tick speed of step 1 is multiplied by `BoostSpeedFactor` (1.3) for every tick
+  that starts before BoostEnd (so the boost applies from the next tick, like SpeedMultiplier), the BonusSpawner clears it at the end
+  of the tick that reaches it (BoostEnded); the HeadGrace check covers the factor. Shield sets `ShieldEnd = max(ShieldEnd, t +
+  Duration)` with the existing semantics (no Cut candidate on a shielded trail, the ShieldEnd candidate ends it exactly, ShieldStarted
+  with Other = -1, then ShieldEnded); it does not extinguish a spark already on the trail (only the kill shield does). A second
+  pickup while boosted or shielded restarts the duration (the end never moves earlier, no stacking). A spark spawned on a boosted
+  victim follows its total multiplier (`Simulation.SpeedMultiplierAt`, SparkFollowsVictimSpeed). Elimination clears both effects
+  silently. New events (appended at the END of SimEventType): BonusSpawned, BonusPicked, BonusExpired, BoostStarted, BoostEnded.
+  StateHash: the bonus state (on field, position, expiry or next spawn time, per player BoostEnd and ShieldEnd) is hashed only when a
+  bonus is enabled. SimView: `BoostBonus`, `ShieldBonus`, `BonusOnField(type)`, `IsBoosted`, `BoostEndTime`, `TotalSpeedMultiplier`;
+  `EffectiveSpeed` includes the boost and the border ride; `SparkCatchEta` uses the total multiplier.
+- Lasso per exit (Core, `SimConfig.LassoMode`, default `Rings` = the pre-v2.0 ring): with `LassoEnabled` and `PerExit`, every Exit
+  sets `PlayerState.Charged`, the first pocket consumes it (section 4 unchanged), an unused charge is dropped at the Return (chased or
+  not), no ring is ever spawned (`RingSpawner` skips). With the lasso off no pocket is ever made. The game always uses PerExit
+  (`ResolvedPowers.ApplyTo`); the pre-v2.0 ring code (Ring, RingSpawner, RingPicked, ring views) stays in Core and the runtime views
+  but is never fed, except the scripted probe bot round (`RoundConfig(seed, lasso, traits)`).
+- Bot difficulty (`AiTraits.ApplyDifficulty`, `BotFactory`): the 0..1 scalar maps to the old scale E = -0.5 + 1.4 d, so d = 1 is the
+  old 0.9 and d = 0 is far weaker than the old easiest 0.25: below E = 0.25 a new knob `AiTraits.Sloppiness` (0 for every preset)
+  grows to 1 and adds up to 0.35 s reaction delay (so about 0.75 to 0.8 s at d = 0), 0.10 rad aim noise, takes 0.25 s off the safety
+  margin and 0.20 s off the start safety (bots return later and start loops near enemies, so they are cut more often), multiplies
+  the mistake odds by 1 + 0.8 Sloppiness, lowers Aggression by up to 0.10 more. Line-up: no hunter below d = 0.4, two hunters from
+  0.8. `BotFactory.DefaultDifficulty` 0.3 (was 0.5). Setting: a saved value of 0 to 100 % (default 15 %, no Auto mode,
+  `PowerSettings.BotDifficulty`); `-aidiff` still wins.
+- Bots: the V2 brain generalizes its Ring intent to the field bonuses (BOT_AI_V2.md 15.6); the legacy BotController ignores them
+  (it still plays the pocket when it is charged).
+- HUD and views: `BonusView` draws the bonuses (the ring overlay path: yellow double chevron for Boost, blue bubble for Shield,
+  edge icon when off screen); the speed chip shows the boost seconds left, the shield chip and the shield and speed visuals follow the
+  sim state in every biome; toasts `toast.boost` and `toast.shield`; the lasso tutorial starts at the first exit after the exit lesson
+  when the lasso is on (the ring pickup it waited for is gone). Sounds reuse RingChime, SpeedUp and ShieldShimmer.
+- Powers page (menu, `UI/PowersPanel.cs`, `UI/PowerRowView`, docs/powers_ui.json): the page described in 15.2. The "Pouvoirs" / "Powers"
+  button of the menu opens it in place of the menu content (`UiRoot.OpenPowers` / `ClosePowers`, hidden while Options, quit or the country
+  screen are open); the list is a `ScrollRect` over the table `PowerSettings.All`, grouped by `PowerGroup`. `MenuScreen` lost the trait
+  chips (`TraitChipRow`) and the rules list (`BiomeRulesView`); `SettingsPanel` lost the test settings, the biome rules switch, the lasso
+  switch, the country size row and the trait matrix (`TraitMatrixPanel`, deleted). Two layouts were possible (list under the cards, or a
+  page behind a button); the menu has no room under the cards (the cards, swatches, JOUER and the buttons fill the 1920 design height), so
+  the page behind a button was chosen.

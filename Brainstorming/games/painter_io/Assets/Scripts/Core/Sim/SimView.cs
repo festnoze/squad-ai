@@ -24,6 +24,38 @@ namespace PainterIO.Core
         public PlayerState Player(int index) => sim.Players[index];
         public Ring Ring => sim.Ring;
 
+        // ------------------------------------------------------------------------------------------------------------
+        // Field bonuses (rule v2.0, contract 35).
+
+        /// <summary>The Boost bonus on the field (Type, Pos, SpawnTime, ExpireTime), null when there is none.</summary>
+        public Bonus BoostBonus => sim.BonusOnField(BonusType.Boost);
+
+        /// <summary>The Shield bonus on the field, null when there is none.</summary>
+        public Bonus ShieldBonus => sim.BonusOnField(BonusType.Shield);
+
+        /// <summary>The bonus of that type on the field, null when there is none.</summary>
+        public Bonus BonusOnField(BonusType type) => sim.BonusOnField(type);
+
+        /// <summary>True while the player is alive and boosted (Boost bonus: speed x SimConfig.BoostSpeedFactor).</summary>
+        public bool IsBoosted(int index)
+        {
+            PlayerState p = sim.Players[index];
+            return p.Alive && p.Boosted;
+        }
+
+        /// <summary>The time the player's boost ends, double.NegativeInfinity when it is not boosted.</summary>
+        public double BoostEndTime(int index)
+        {
+            PlayerState p = sim.Players[index];
+            return p.Alive && p.Boosted ? p.BoostEnd : double.NegativeInfinity;
+        }
+
+        /// <summary>
+        /// The speed multiplier the player has right now: SpeedMultiplier x BoostSpeedFactor while boosted (a boost whose end
+        /// time has passed but not yet been cleared by the end of tick does not count). Exactly SpeedMultiplier otherwise.
+        /// </summary>
+        public double TotalSpeedMultiplier(int index) => sim.SpeedMultiplierAt(sim.Players[index], sim.Time);
+
         /// <summary>The round's trait set (docs/BIOME_TRAITS.md section 4): Config.Traits, Classic when none.</summary>
         public RuleTraits Traits => sim.Config.Traits;
 
@@ -64,13 +96,14 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Speed the player moves at in its next tick if its current cell stays the same: PawnSpeed x SpeedMultiplier x
-        /// (the Conduction factor when home). 0 for an eliminated player.
+        /// (the Boost factor while boosted) x (the border ride factor while riding) x (the Conduction factor when home).
+        /// 0 for an eliminated player.
         /// </summary>
         public double EffectiveSpeed(int index)
         {
             PlayerState p = sim.Players[index];
             if (!p.Alive) return 0.0;
-            double speed = sim.Config.PawnSpeed * p.SpeedMultiplier;
+            double speed = sim.Config.PawnSpeed * sim.SpeedMultiplierAt(p, sim.Time);   // rule v2.0: includes a Boost
             if (p.BorderRiding) speed *= sim.Config.BorderRideFactor;   // rule v1.9 (contract 33)
             return p.Home ? speed * ConductionTrait.HomeSpeedFactorOf(sim.Config.Traits) : speed;
         }
@@ -122,7 +155,7 @@ namespace PainterIO.Core
             if (!p.Alive || p.Spark == null) return double.PositiveInfinity;
             SimConfig c = sim.Config;
             double sparkSpeed = p.Spark.Speed > 0.0 ? p.Spark.Speed : c.SparkSpeed;
-            double closing = sparkSpeed - c.PawnSpeed * p.SpeedMultiplier;
+            double closing = sparkSpeed - c.PawnSpeed * sim.SpeedMultiplierAt(p, sim.Time);
             if (!(closing > 0.0)) return double.PositiveInfinity;
             double gap = p.Trail.Length - p.Spark.S;
             return gap > 0.0 ? gap / closing : 0.0;

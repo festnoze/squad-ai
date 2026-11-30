@@ -61,6 +61,11 @@ namespace PainterIO.Runtime
                 }
             }
 
+            /// <summary>
+            /// The country arena of a round: the level polygon scaled to config.ArenaHalfSize - 1.2 (so a bigger arena,
+            /// contract 34, gives a bigger country in u), the start positions spread over it and the start disc radius
+            /// (config.StartDiscRadius in u, reduced only where the country is too narrow).
+            /// </summary>
             public void Configure(SimConfig config, SimSetup setup)
             {
                 double scale = config.ArenaHalfSize - 1.2;
@@ -68,14 +73,26 @@ namespace PainterIO.Runtime
                 var polygon = new ArenaPolygon(Array.ConvertAll(level, point => point.Scale(scale)), center);
                 config.ArenaBoundary = polygon;
 
+                // Candidates on a 1 u lattice with their clearance (computed once: about 20 000 lattice points at x 5).
                 var candidates = new List<Vec2d>();
+                var clearances = new List<double>();
                 double inset = config.ArenaMargin + 0.3;
-                if (polygon.Distance(center, out _) < -inset) candidates.Add(center);
+                double dc = polygon.Distance(center, out _);
+                if (dc < -inset)
+                {
+                    candidates.Add(center);
+                    clearances.Add(-dc);
+                }
                 for (double y = -scale; y <= scale; y += 1.0)
                 for (double x = -scale; x <= scale; x += 1.0)
                 {
                     var p = new Vec2d(x, y);
-                    if (polygon.Distance(p, out _) < -inset) candidates.Add(p);
+                    double d = polygon.Distance(p, out _);
+                    if (d < -inset)
+                    {
+                        candidates.Add(p);
+                        clearances.Add(-d);
+                    }
                 }
 
                 // Give each pawn room to turn, favouring separated starts and the deeper parts of narrow countries.
@@ -85,9 +102,10 @@ namespace PainterIO.Runtime
                 for (int player = 0; player < starts.Length; player++)
                 {
                     double best = double.NegativeInfinity;
-                    foreach (Vec2d candidate in candidates)
+                    for (int c = 0; c < candidates.Count; c++)
                     {
-                        double clearance = -polygon.Distance(candidate, out _);
+                        Vec2d candidate = candidates[c];
+                        double clearance = clearances[c];
                         double separation = double.PositiveInfinity;
                         for (int i = 0; i < player; i++)
                             separation = Math.Min(separation, Vec2d.Distance(starts[i], candidate));

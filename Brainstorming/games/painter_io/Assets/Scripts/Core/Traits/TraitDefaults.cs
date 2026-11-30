@@ -57,6 +57,23 @@ namespace PainterIO.Core
         /// <summary>KillShield P1: seconds of invincibility after a kill (section 7).</summary>
         public const double KillShieldDuration = 3.0;
 
+        // Field bonuses (rule v2.0, contract 35). Not traits: they live in SimConfig (BoostBonus, ShieldBonus).
+
+        /// <summary>Default seconds between two spawns of a field bonus.</summary>
+        public const double BonusSpawnInterval = 20.0;
+
+        /// <summary>Default seconds a Boost lasts.</summary>
+        public const double BoostDuration = 5.0;
+
+        /// <summary>Default seconds a Shield bonus lasts.</summary>
+        public const double ShieldBonusDuration = 4.0;
+
+        /// <summary>Speed factor of a boosted player (a constant, not a setting).</summary>
+        public const double BoostSpeedFactor = 1.3;
+
+        /// <summary>Seconds a bonus stays on the field before it vanishes.</summary>
+        public const double BonusLifetime = 25.0;
+
         /// <summary>Catalogue row of one trait.</summary>
         private sealed class Row
         {

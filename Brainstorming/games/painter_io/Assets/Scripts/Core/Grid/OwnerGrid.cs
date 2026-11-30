@@ -32,18 +32,40 @@ namespace PainterIO.Core
 
             // R1: a cell is Void when its center is outside the full shape (Arena.Contains is SignedDistance <= 0).
             int arenaCells = 0;
-            for (int j = 0; j < Size; j++)
+            ArenaPolygon polygon = arena.Polygon;
+            if (polygon != null)
             {
-                int row = j * Size;
-                for (int i = 0; i < Size; i++)
+                // A country: one scanline per row (ArenaPolygon.ContainsRow, bit-identical to Arena.Contains per cell
+                // center, O(edges log edges + Size) per row instead of O(edges x Size); contract 34).
+                var xs = new double[Size];
+                var inside = new bool[Size];
+                for (int i = 0; i < Size; i++) xs[i] = Origin + (i + 0.5) * CellSize;
+                for (int j = 0; j < Size; j++)
                 {
-                    if (arena.Contains(CellCenter(i, j)))
+                    int row = j * Size;
+                    polygon.ContainsRow(Origin + (j + 0.5) * CellSize, xs, Size, inside);
+                    for (int i = 0; i < Size; i++)
                     {
-                        arenaCells++;
+                        if (inside[i]) arenaCells++;
+                        else cells[row + i] = Void;
                     }
-                    else
+                }
+            }
+            else
+            {
+                for (int j = 0; j < Size; j++)
+                {
+                    int row = j * Size;
+                    for (int i = 0; i < Size; i++)
                     {
-                        cells[row + i] = Void;
+                        if (arena.Contains(CellCenter(i, j)))
+                        {
+                            arenaCells++;
+                        }
+                        else
+                        {
+                            cells[row + i] = Void;
+                        }
                     }
                 }
             }

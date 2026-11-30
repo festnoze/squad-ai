@@ -1,8 +1,9 @@
 // Owned by BI since wave B-2 (written by B0a). Contract 11.2 (GameSession, round and attract factories) and 23.3 (bot seeds, lineups, Exit/Return
 // debounce helpers). Also holds LaunchArgs, the command-line reader shared by GameDirector, DevShot and the probe.
-// Wave D-2 (traits-infra, docs/BIOME_TRAITS.md section 5): CreateRound / CreateAttract set SimConfig.Traits to
-// BiomeTraitTable.Resolve(the biome being played); the attract match restarts itself when its traits change
-// (RefreshAttractTraits); LaunchArgs reads -classic, -traits "<key>" and -trait <Id>=0|1.
+// Wave D-2 (traits-infra, docs/BIOME_TRAITS.md section 5): LaunchArgs reads -classic, -traits "<key>" and -trait <Id>=0|1.
+// Rule v2.0 (contract 35, docs/powers_api.md): the biome holds no power. CreateRound / CreateAttract take every power from
+// PowerSettings.Resolve() (the saved settings plus the command line), whatever the biome; the attract match restarts itself
+// when its powers change (RefreshAttractTraits); the bot difficulty comes from PowerSettings.BotDifficulty.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -105,15 +106,14 @@ namespace PainterIO.Runtime
         public RuleTraits Traits => Sim.Config.Traits ?? RuleTraits.Classic;
 
         /// <summary>
-        /// Wave D-2 (BIOME_TRAITS 5: matrix and option changes apply to the attract match immediately): an attract session
-        /// whose traits differ from BiomeTraitTable.Resolve(the current biome) replaces its simulation now (like the
-        /// restart after a round end: Restarted is raised). Returns true when it restarted. No-op for other sessions.
+        /// Wave D-2, rule v2.0: a change of the powers applies to the attract match immediately: an attract session whose
+        /// config differs from PowerSettings.Resolve() (traits, lasso, bonuses, border ride, ...) replaces its simulation now
+        /// (like the restart after a round end: Restarted is raised). Returns true when it restarted. No-op for other sessions.
         /// </summary>
         public bool RefreshAttractTraits()
         {
             if (!IsAttract || closed) return false;
-            RuleTraits wanted = BiomeTraitTable.Resolve(ActiveBiome());
-            if (wanted.Equals(Traits)) return false;
+            if (PowerSettings.Resolve().Matches(Sim.Config)) return false;
             RestartAttract();
             return true;
         }
@@ -219,21 +219,19 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// A real round: human index 0 (ExternalController, Desired = null) + bots 1..3 (Balanced, Greedy, Aggressive).
-        /// Config from Tuning, then the SaveData test settings, then the command-line overrides, then the traits of the
-        /// biome being played (BiomeTraitTable.Resolve(ActiveBiome())); AwaitingStart = true.
+        /// Config from Tuning, then the saved powers and settings (PowerSettings.Resolve: whatever the biome), then the
+        /// command-line overrides; lassoEnabled is the lasso (the caller passes -lasso or the saved power); AwaitingStart = true.
         /// </summary>
         public static GameSession CreateRound(ulong seed, bool lassoEnabled, EuropeCatalog.Country country = null)
         {
             SimConfig config = RoundConfig(seed, lassoEnabled);
             var controllers = new IController[Tuning.PlayerCount];
             controllers[0] = new ExternalController();
-            BotStyle[] lineup = { BotStyle.Balanced, BotStyle.Greedy, BotStyle.Aggressive };
             bool gentle = !SaveData.TutExitDone;
+            double difficulty = RoundDifficulty(country);
             for (int i = 1; i < controllers.Length; i++)
             {
-                BotPersonality personality = BotPersonality.Preset(lineup[(i - 1) % lineup.Length]);
-                if (gentle) personality.HumanAttackScale = 0.3;
-                controllers[i] = new BotController(personality, BotSeed(seed, i));
+                controllers[i] = BotFactory.Create(Brain(), i, BotSeed(seed, i), gentle, false, difficulty);
             }
             var setup = new SimSetup
             {
@@ -241,19 +239,35 @@ namespace PainterIO.Runtime
                 Names = DefaultNames(controllers.Length, 0),
                 HumanIndex = 0,
             };
-            country?.Configure(config, setup);
+            if (country != null)
+            {
+                // Contract 34: a country round uses the selected country area factor; the
+                // classic square arena (no country) keeps Tuning's size.
+                CountryScale.Apply(config);
+                country.Configure(config, setup);
+            }
             var session = new GameSession(config, setup, controllers, false) { CountsForStats = true };
             session.AwaitStart();
             return session;
         }
 
         /// <summary>
-        /// 4 bots (Balanced, Balanced, Greedy, Aggressive), endless: restarts itself on round end. Wave D-2: with the
-        /// traits of the selected biome (BiomeTraitTable.Resolve(ActiveBiome())), re-resolved at every restart.
+        /// 4 bots (Balanced, Balanced, Greedy, Aggressive), endless: restarts itself on round end. Rule v2.0: with the saved
+        /// powers (PowerSettings.Resolve), re-resolved at every restart.
         /// </summary>
         public static GameSession CreateAttract(ulong seed)
         {
             return new GameSession(AttractConfig(seed), AttractSetup(), AttractControllers(seed), true);
+        }
+
+        /// <summary>
+        /// Bot difficulty of a round (docs/BOT_AI_V2.md M3-6 remapped by rule v2.0, 0..1): the command line "-aidiff 0.8" wins,
+        /// else the saved value of the PowerSettings row BotDifficulty (0 percent by default). There is no automatic mode and
+        /// the value does not depend on the campaign or on the country.
+        /// </summary>
+        public static double RoundDifficulty(EuropeCatalog.Country country)
+        {
+            return PowerSettings.BotDifficulty();
         }
 
         /// <summary>23.3 bot seed rule: roundSeed * 7919 + i * 104729 + 17 (unchecked).</summary>
@@ -277,15 +291,28 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// The config of a real round (also used by tests): see CreateRound. Traits = BiomeTraitTable.Resolve(ActiveBiome()).
-        /// Always built from scratch (never from a previous Simulation.Config, which carries applied config traits).
+        /// The config of a real round (also used by tests): see CreateRound. Rule v2.0: every power comes from
+        /// PowerSettings.Resolve() (traits, per-exit lasso, field bonuses, spark speed, border ride, severed territory, bridge band,
+        /// conquest goal), whatever the biome; the round time from SaveData.RoundSeconds or -roundDuration. lassoEnabled overrides
+        /// the lasso of the resolved powers. Always built from scratch (never from a previous Simulation.Config, which carries
+        /// applied config traits).
         /// </summary>
         public static SimConfig RoundConfig(ulong seed, bool lassoEnabled)
         {
-            return RoundConfig(seed, lassoEnabled, BiomeTraitTable.Resolve(ActiveBiome()));
+            var config = new SimConfig { Seed = seed };
+            PowerSettings.Resolve().ApplyTo(config);
+            config.RoundDuration = FromSetting(SaveData.RoundSeconds);
+            if (LaunchArgs.RoundDuration.HasValue) config.RoundDuration = LaunchArgs.RoundDuration.Value;
+            config.LassoEnabled = lassoEnabled;
+            config.LassoMode = LassoMode.PerExit;
+            return config;
         }
 
-        /// <summary>The config of a real round with an explicit trait set (null = classic): the probe's bot round, tests.</summary>
+        /// <summary>
+        /// The config of a scripted or test round with an explicit trait set (null = classic): the probe's bot round, tests.
+        /// Pre-v2.0 semantics: the lasso is the ring on the field (LassoMode.Rings), no field bonus, the spark speed factor and
+        /// the ring delay from SaveData, border ride on.
+        /// </summary>
         public static SimConfig RoundConfig(ulong seed, bool lassoEnabled, RuleTraits traits)
         {
             var config = new SimConfig { Seed = seed, Traits = traits ?? RuleTraits.Classic };
@@ -327,7 +354,10 @@ namespace PainterIO.Runtime
 
         private static SimConfig AttractConfig(ulong seed)
         {
-            return new SimConfig { Seed = seed, LassoEnabled = SaveData.LassoOn, Traits = BiomeTraitTable.Resolve(ActiveBiome()) };
+            var config = new SimConfig { Seed = seed };
+            PowerSettings.Resolve().ApplyTo(config);   // the menu preview plays the saved powers (round time and country size stay default)
+            config.LassoEnabled = LaunchArgs.Lasso ?? SaveData.LassoOn;
+            return config;
         }
 
         private static SimSetup AttractSetup()
@@ -337,13 +367,21 @@ namespace PainterIO.Runtime
 
         private static IController[] AttractControllers(ulong seed)
         {
-            BotStyle[] lineup = { BotStyle.Balanced, BotStyle.Balanced, BotStyle.Greedy, BotStyle.Aggressive };
             var controllers = new IController[Tuning.PlayerCount];
             for (int i = 0; i < controllers.Length; i++)
             {
-                controllers[i] = new BotController(BotPersonality.Preset(lineup[i % lineup.Length]), BotSeed(seed, i));
+                controllers[i] = BotFactory.Create(Brain(), i, BotSeed(seed, i), false, true);
             }
             return controllers;
+        }
+
+        /// <summary>The bot brain of real rounds and the attract match: V2 unless "-bots legacy" is on the command line.</summary>
+        private static BotBrain Brain()
+        {
+            string value = LaunchArgs.Value("-bots");
+            if (string.Equals(value, "legacy", StringComparison.OrdinalIgnoreCase)) return BotBrain.Legacy;
+            if (string.Equals(value, "v2", StringComparison.OrdinalIgnoreCase)) return BotBrain.V2;
+            return BotFactory.DefaultBrain;
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -453,7 +491,8 @@ namespace PainterIO.Runtime
     /// Command-line options of the player (Windows; harmless elsewhere): -fps n, -lasso 0|1, -sparkFactor x,
     /// -roundDuration s, -ringInterval s, -biome liquid|fire|electric, -devshot dir, -probe, -mute. Wave D-2
     /// (BIOME_TRAITS 5): -classic, -traits "&lt;RuleTraits key&gt;" (or "default": the biome's line of the table) and
-    /// -trait &lt;Id&gt;=0|1 (repeatable). Parsed once; tests may call Reload.
+    /// -trait &lt;Id&gt;=0|1 (repeatable). Contract 34: -countryScale f (area factor of country rounds). Parsed once; tests
+    /// may call Reload.
     /// </summary>
     public static class LaunchArgs
     {
@@ -461,7 +500,7 @@ namespace PainterIO.Runtime
         private static bool parsed;
         private static int fps;
         private static bool? lasso;
-        private static double? sparkFactor, roundDuration, ringInterval;
+        private static double? sparkFactor, roundDuration, ringInterval, countryScale;
         private static BiomeId? biome;
         private static bool classic;
         private static string traitsKey;
@@ -482,6 +521,12 @@ namespace PainterIO.Runtime
 
         /// <summary>-ringInterval s, clamped to [1, 300].</summary>
         public static double? RingInterval { get { Parse(); return ringInterval; } }
+
+        /// <summary>
+        /// Contract 34: -countryScale f, the area factor of country rounds (overrides SaveData.CountryScale, any value),
+        /// clamped to [CountryScale.FlagMin, CountryScale.FlagMax]; null when absent.
+        /// </summary>
+        public static double? CountryScale { get { Parse(); return countryScale; } }
 
         /// <summary>-biome liquid|fire|electric (or 0|1|2), null when absent or not a biome (contract 25.1).</summary>
         public static BiomeId? Biome { get { Parse(); return biome; } }
@@ -552,7 +597,7 @@ namespace PainterIO.Runtime
             }
             fps = 0;
             lasso = null;
-            sparkFactor = roundDuration = ringInterval = null;
+            sparkFactor = roundDuration = ringInterval = countryScale = null;
             biome = BiomeTheme.Parse(ValueRaw("-biome"));
             if (TryDouble("-fps", out double f) && f >= 1.0) fps = (int)Math.Min(1000.0, Math.Round(f));
             string l = ValueRaw("-lasso");
@@ -560,6 +605,8 @@ namespace PainterIO.Runtime
             if (TryDouble("-sparkFactor", out double s)) sparkFactor = Clamp(s, 1.05, 5.0);
             if (TryDouble("-roundDuration", out double r)) roundDuration = Clamp(r, 5.0, 900.0);
             if (TryDouble("-ringInterval", out double i)) ringInterval = Clamp(i, 1.0, 300.0);
+            if (TryDouble("-countryScale", out double cs))
+                countryScale = Clamp(cs, global::PainterIO.Runtime.CountryScale.FlagMin, global::PainterIO.Runtime.CountryScale.FlagMax);
             ParseTraits();
         }
 

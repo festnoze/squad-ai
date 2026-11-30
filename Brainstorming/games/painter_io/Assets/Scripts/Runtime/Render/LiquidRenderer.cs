@@ -38,6 +38,11 @@ namespace PainterIO.Runtime
         private static readonly int IdArenaShape = Shader.PropertyToID("_PIO_ArenaShape");
         private static readonly int IdCountryDistance = Shader.PropertyToID("_PIO_CountryDistance");
         private Texture2D countryDistance;
+
+        /// <summary>Contract 34: texels per world unit of the country border distance texture (384 over the default 64 u).</summary>
+        public const double CountryDistanceTexelsPerUnit = 6.0;
+        /// <summary>Smallest and largest side of the country border distance texture.</summary>
+        public const int CountryDistanceMinSize = 384, CountryDistanceMaxSize = 2048;
         private static readonly int IdTime = Shader.PropertyToID("_PIO_Time");
         private static readonly int IdSecondary = Shader.PropertyToID("_PIO_SecondaryColors");
         private static readonly int IdBiomeParams = Shader.PropertyToID("_PIO_BiomeParams");
@@ -156,6 +161,8 @@ namespace PainterIO.Runtime
             // the shader clock restarting here is never seen, and it never reaches the wrap in practice.
             timeEpoch = Time.unscaledTimeAsDouble;
             Guard("Country border", () => UpdateCountryBorder(s?.Sim.Arena));
+            // Contract 34: the composite quad covers the round's arena (a bigger country grows it, the square keeps 40 u).
+            Guard("LiquidSurface.FitArena", () => surface?.FitArena(s != null ? s.Sim.Arena.HalfSize : Tuning.ArenaHalfSize));
             Guard("TerritoryField.Bind", () => territory?.Bind(s));
             if (debugBlobs != null) debugBlobs.Bind(s);
         }
@@ -268,7 +275,11 @@ namespace PainterIO.Runtime
             Shader.SetGlobalVector(IdGround, ToVector(theme.Ground.linear));
             Shader.SetGlobalVector(IdOutside, ToVector(theme.OutsideArena.linear));
             Shader.SetGlobalVector(IdBiomeParams, theme.ShaderParams);
-            Shader.SetGlobalVector(IdArenaShape, new Vector4((float)Tuning.ArenaHalfSize, (float)Tuning.ArenaCornerRadius, 0f, 0f));
+            // The bound round's arena (contract 34: a country can be bigger than Tuning's), Tuning's before any session.
+            Arena a = boundSession != null && boundSession.Sim != null ? boundSession.Sim.Arena : null;
+            Shader.SetGlobalVector(IdArenaShape, a != null
+                ? new Vector4((float)a.HalfSize, (float)a.CornerRadius, countryDistance != null ? 1f : 0f, 0f)
+                : new Vector4((float)Tuning.ArenaHalfSize, (float)Tuning.ArenaCornerRadius, 0f, 0f));
         }
 
         private void PublishFrameGlobals()
@@ -298,16 +309,40 @@ namespace PainterIO.Runtime
             countryDistance = null;
             if (arena?.Polygon == null) return;
 
-            const int size = 384;
+            // Contract 34: the same texel density on every arena (384 texels over the default 64 u, 1/6 u per texel), so a
+            // bigger country keeps its border as sharp (858 texels at x 5), capped at CountryDistanceMaxSize.
+            int size = Mathf.Clamp(Mathf.CeilToInt((float)(2.0 * arena.HalfSize * CountryDistanceTexelsPerUnit)),
+                                   CountryDistanceMinSize, CountryDistanceMaxSize);
             var pixels = new Color32[size * size];
             double cell = 2 * arena.HalfSize / size;
-            for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
+            // The stored value saturates beyond +-2 u (distance * 0.25 + 0.5 clamped): the signed distance is
+            // 1-Lipschitz, so a block of texels whose center lies farther than 2 u + its half diagonal from the border is
+            // filled without a per-texel distance (the same bytes, a fraction of the polygon distance calls).
+            const int block = 8;
+            var outside = new Color32(255, 255, 255, 255);
+            var inside = new Color32(0, 0, 0, 255);
+            for (int by = 0; by < size; by += block)
+            for (int bx = 0; bx < size; bx += block)
             {
-                var p = new Vec2d((x + 0.5) * cell - arena.HalfSize, (y + 0.5) * cell - arena.HalfSize);
-                float distance = (float)arena.SignedDistance(p);
-                byte value = (byte)Mathf.RoundToInt(Mathf.Clamp01(distance * 0.25f + 0.5f) * 255);
-                pixels[y * size + x] = new Color32(value, value, value, 255);
+                int x1 = Mathf.Min(size, bx + block), y1 = Mathf.Min(size, by + block);
+                double cx = (0.5 * (bx + x1)) * cell - arena.HalfSize, cy = (0.5 * (by + y1)) * cell - arena.HalfSize;
+                double hx = 0.5 * (x1 - bx - 1) * cell, hy = 0.5 * (y1 - by - 1) * cell;
+                double reach = Math.Sqrt(hx * hx + hy * hy);
+                double dc = arena.SignedDistance(new Vec2d(cx, cy));
+                bool saturated = dc - reach >= 2.0 + 1e-6 || dc + reach <= -2.0 - 1e-6;
+                for (int y = by; y < y1; y++)
+                for (int x = bx; x < x1; x++)
+                {
+                    if (saturated)
+                    {
+                        pixels[y * size + x] = dc > 0.0 ? outside : inside;
+                        continue;
+                    }
+                    var p = new Vec2d((x + 0.5) * cell - arena.HalfSize, (y + 0.5) * cell - arena.HalfSize);
+                    float distance = (float)arena.SignedDistance(p);
+                    byte value = (byte)Mathf.RoundToInt(Mathf.Clamp01(distance * 0.25f + 0.5f) * 255);
+                    pixels[y * size + x] = new Color32(value, value, value, 255);
+                }
             }
             countryDistance = new Texture2D(size, size, TextureFormat.RGBA32, false, true)
             {
