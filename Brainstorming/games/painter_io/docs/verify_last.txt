@@ -1,3 +1,5 @@
-Painter IO verify - 2026-12-01 12:13:19 - agent verify - steps: setup
-PASS setup: exit=0, no compile error, [ShaderCheck] PASS Assets/Resources/Shaders: 16 shader(s), 0 failure(s) (38 s)
+Painter IO verify - 2026-12-01 19:01:22 - agent skilltree - steps: setup, editmode, playmode
+PASS setup: exit=0, no compile error, [ShaderCheck] PASS Assets/Resources/Shaders: 16 shader(s), 0 failure(s) (40 s)
+PASS editmode: tests=887 failures=0 skipped=7 exit=0 (180 s)
+PASS playmode: tests=20 failures=0 skipped=1 exit=0 (52 s)
 OVERALL PASS

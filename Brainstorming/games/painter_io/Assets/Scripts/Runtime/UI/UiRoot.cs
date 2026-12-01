@@ -27,6 +27,8 @@ namespace PainterIO.Runtime
         public const int TutorialOrder = 15;
         public const int MenuOrder = 20;
         public const int ResultsOrder = 30;
+        /// <summary>Rule v2.1: the skill tree screen, over the menu, the country screen and the results it can open from.</summary>
+        public const int SkillTreeOrder = 35;
         public const int OptionsOrder = 40;
         public const int PauseOrder = 50;
         public const int QuitOrder = 60;
@@ -47,6 +49,11 @@ namespace PainterIO.Runtime
         private bool relabelPending = true;
         private bool optionsOpen, quitOpen, europeOpen, powersOpen;
         private EuropeScreen europe;
+        // Rule v2.1: the skill tree screen (built on first use), the state it was opened in and what to do when it closes.
+        private SkillTreeScreen skillTree;
+        private bool skillTreeOpen, skillTreeFailed;
+        private GameState skillTreeState = GameState.Menu;
+        private Action skillTreeClosed;
         private int backFrame = -1;
         private GameState stateLastFrame = GameState.Boot;
         private bool escapeErrorLogged;
@@ -65,7 +72,7 @@ namespace PainterIO.Runtime
         /// Dev aid for screenshots: "-uidemo options,powers,quit,pause,board,hint,selfcross" forces those screens visible (visual only: the pause
         /// overlay does not pause, Options and quit show in Menu, the leaderboard starts expanded, the step 0 steering hint shows during play,
         /// TutorialOverlay shows the self-crossing bubble during play) so a DevShot run can
-        /// capture them. Never used by the game itself.
+        /// capture them. "skilltree" opens the skill tree screen over the menu. Never used by the game itself.
         /// </summary>
         public static bool DemoShows(string screen)
         {
@@ -84,6 +91,10 @@ namespace PainterIO.Runtime
         public bool IsQuitPanelOpen => quitOpen;
         public bool IsOptionsOpen => optionsOpen;
         public bool IsPowersOpen => powersOpen;
+        public bool IsSkillTreeOpen => skillTreeOpen;
+
+        /// <summary>The skill tree screen (null until it was opened once).</summary>
+        public SkillTreeScreen Tree => skillTree;
 
         public static UiRoot Create(GameDirector d)
         {
@@ -138,7 +149,12 @@ namespace PainterIO.Runtime
             if (director == null || director.State != GameState.Menu) return false;
             if (backFrame == Time.frameCount) return true;
             backFrame = Time.frameCount;
-            if (powersOpen && Powers != null && Powers.HelpOpen) Powers.CloseHelp();
+            if (skillTreeOpen)
+            {
+                // The skill tree first closes its node card or its refund confirmation, then itself.
+                if (skillTree == null || !skillTree.HandleBack()) CloseSkillTree();
+            }
+            else if (powersOpen && Powers != null && Powers.HelpOpen) Powers.CloseHelp();
             else if (powersOpen) ClosePowers();
             else if (europeOpen) CloseEurope();
             else if (optionsOpen && Settings != null && Settings.ResetConfirmationOpen) Settings.CancelReset();
@@ -166,12 +182,64 @@ namespace PainterIO.Runtime
             ApplyVisibility(false);
         }
 
+        /// <summary>
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md section 7): opens the skill tree screen, from the menu (the home
+        /// screen button) or over the results (after a counted victory). onClosed runs once when the player closes the
+        /// screen (Back button, Escape / Android back); it is dropped when the game state changes under the screen
+        /// (the round was left another way). Returns false, and never calls onClosed, when the screen cannot open
+        /// (no director, another state, the screen failed to build): the caller then goes on by itself.
+        /// </summary>
+        public bool OpenSkillTree(Action onClosed = null)
+        {
+            if (director == null) return false;
+            GameState st = director.State;
+            if (st != GameState.Menu && st != GameState.Results) return false;
+            if (!EnsureSkillTree()) return false;
+            quitOpen = false;
+            optionsOpen = false;
+            skillTreeOpen = true;
+            skillTreeState = st;
+            skillTreeClosed = onClosed;
+            ApplyVisibility(false);
+            return true;
+        }
+
+        /// <summary>Closes the skill tree screen and runs the onClosed of OpenSkillTree.</summary>
+        public void CloseSkillTree()
+        {
+            if (!skillTreeOpen) return;
+            skillTreeOpen = false;
+            Action closed = skillTreeClosed;
+            skillTreeClosed = null;
+            ApplyVisibility(false);
+            if (closed != null) Guard("SkillTreeClosed", closed);
+        }
+
+        /// <summary>Builds the skill tree screen on first use; false when it failed (logged once, never retried).</summary>
+        private bool EnsureSkillTree()
+        {
+            if (skillTree != null) return true;
+            if (skillTreeFailed) return false;
+            try
+            {
+                skillTree = new SkillTreeScreen(this);
+            }
+            catch (Exception e)
+            {
+                skillTreeFailed = true;
+                skillTree = null;
+                Debug.LogError("[PainterIO] UI SkillTree failed: " + e);
+            }
+            return skillTree != null;
+        }
+
         /// <summary>Opens the "Quitter ?" panel (Menu only; closes Options). Deduplicated per frame with HandleBack.</summary>
         public void ShowQuitPanel()
         {
             if (director == null || director.State != GameState.Menu) return;
             if (backFrame == Time.frameCount) return;
             backFrame = Time.frameCount;
+            if (skillTreeOpen) CloseSkillTree();
             if (powersOpen) ClosePowers();
             if (optionsOpen) CloseOptions();
             quitOpen = true;
@@ -305,6 +373,14 @@ namespace PainterIO.Runtime
                 powersOpen = false;
             }
             if (state == GameState.Results && Results != null) Safe("Results", () => Results.ShowOutcome(director != null ? director.LastOutcome : null));
+            else if (Results != null)
+            {
+                // Rule v2.1: a counted victory left without the results' main button (Escape / Android back goes straight
+                // to the country screen) still shows the skill tree first; the country screen waits under it.
+                bool treeDue = false;
+                Safe("Results", () => treeDue = Results.TakeTreePending());
+                if (treeDue && state == GameState.Menu) OpenSkillTree();
+            }
             ApplyVisibility(false);
             // Gate B: never keep a selected Selectable into play, or arrows / WASD would also navigate the UI.
             if (state == GameState.Playing) UiKit.Deselect();
@@ -425,8 +501,21 @@ namespace PainterIO.Runtime
             else if (DemoShows("options")) optionsOpen = true;
             else if (DemoShows("powers")) powersOpen = true;
             else if (DemoShows("quit")) quitOpen = true;
-            Show(Menu, (st == GameState.Menu || st == GameState.Boot) && !europeOpen && !powersOpen, instant);
-            Show(europe, st == GameState.Menu && europeOpen, instant);
+            else if (DemoShows("skilltree") && !skillTreeOpen && EnsureSkillTree())
+            {
+                skillTreeOpen = true;
+                skillTreeState = GameState.Menu;
+            }
+            // The skill tree only lives in the state it was opened in: a state change under it closes it without its callback.
+            if (skillTreeOpen && (st != skillTreeState || skillTree == null))
+            {
+                skillTreeOpen = false;
+                skillTreeClosed = null;
+            }
+            Show(Menu, (st == GameState.Menu || st == GameState.Boot) && !europeOpen && !powersOpen && !skillTreeOpen, instant);
+            // The country screen waits for the skill tree to close (its flag reveal plays when it shows).
+            Show(europe, st == GameState.Menu && europeOpen && !skillTreeOpen, instant);
+            Show(skillTree, skillTreeOpen, instant);
             Show(Hud, st == GameState.Playing, instant);
             Show(Tutorial, st == GameState.Playing, instant);
             Show(Results, st == GameState.Results, instant);
@@ -434,7 +523,7 @@ namespace PainterIO.Runtime
             Show(Powers, st == GameState.Menu && powersOpen, instant);
             Show(Pause, st == GameState.Playing && (paused || DemoShows("pause")), instant);
             Show(Quit, st == GameState.Menu && quitOpen, instant);
-            if (Menu != null) Menu.SetInteractable(!optionsOpen && !quitOpen && !europeOpen && !powersOpen);
+            if (Menu != null) Menu.SetInteractable(!optionsOpen && !quitOpen && !europeOpen && !powersOpen && !skillTreeOpen);
         }
 
         private static void Show(UiScreen s, bool visible, bool instant)

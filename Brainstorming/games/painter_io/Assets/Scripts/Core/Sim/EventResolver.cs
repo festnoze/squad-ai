@@ -92,7 +92,10 @@ namespace PainterIO.Core
         private readonly bool singleDomain;
         private readonly bool linkBands;
         private readonly bool inheritanceJoin;
-        private readonly bool perExitLasso;   // rule v2.0 (contract 35): LassoMode PerExit with the lasso enabled
+        // Rule v2.0 (contract 35), per player since rule v2.1: LassoMode PerExit and the player has the lasso (with global
+        // rules every player, when the lasso is enabled).
+        private readonly bool[] exitCharge;
+        private readonly bool perPlayerSkills;   // rule v2.1: Simulation.PerPlayerSkills (pickups are then per player)
         private readonly List<int> linkExtra = new List<int>();
         private readonly List<int> domainSevered = new List<int>();
         private readonly List<int> domainSeveredWithBand = new List<int>();
@@ -113,7 +116,9 @@ namespace PainterIO.Core
             singleDomain = sim.SingleDomain;
             linkBands = singleDomain && cfg.SingleDomain == SingleDomainRule.On;
             inheritanceJoin = singleDomain && sim.Inheritance != null && sim.Inheritance.Share > 0.0;
-            perExitLasso = cfg.LassoEnabled && cfg.LassoMode == LassoMode.PerExit;
+            perPlayerSkills = sim.PerPlayerSkills;
+            exitCharge = new bool[n];
+            for (int i = 0; i < n; i++) exitCharge[i] = cfg.LassoMode == LassoMode.PerExit && cfg.Skills[i].HasLasso;
             p0 = new Vec2d[n];
             p1 = new Vec2d[n];
             growth = new double[n];
@@ -190,11 +195,14 @@ namespace PainterIO.Core
                 double factor = p.SpeedMultiplier;
                 if (p.BoostEnd > t0) factor *= cfg.BoostSpeedFactor;   // rule v2.0: boosted at tick start (never in classic rounds)
                 if (speedTraits) factor *= sim.SpeedFactorOf(p);
+                // Bot difficulty: the per-player pawn speed factor (never read without SimConfig.PawnSpeedFactors).
+                if (cfg.PawnSpeedFactors != null) factor *= cfg.PawnSpeedFactorOf(i);
                 if (factor != 1.0) step = stepLength * factor;
                 // Rule v1.9 (contract 33): with the border ride on, BorderRide.Move replaces the R4 step (x BorderRideFactor
                 // and boundary following while riding). Off keeps the exact R4 call.
-                Vec2d b = rideOn
-                    ? BorderRide.Move(sim, p, a, step, hold, t0, dt)
+                // Rule v2.3: the factor is the player's own, and with per-player skills a player without the skill never rides.
+                Vec2d b = rideOn && sim.CanBorderRide(i)
+                    ? BorderRide.Move(sim, p, a, step, hold, t0, dt, cfg.Skills[i].BorderRideFactor)
                     : sim.Arena.Step(a, Vec2d.FromAngle(p.Heading) * step, hold);
                 p0[i] = a;
                 p1[i] = b;
@@ -360,12 +368,13 @@ namespace PainterIO.Core
             }
         }
 
-        // R10 / R11: first contact of attacker a's head with the exposed part of v's trail.
+        // R10 / R11: first contact of attacker a's head with the exposed part of v's trail. Rule v2.1: the contact distance
+        // is the ATTACKER's (its ArcReach); it never changes how the attacker itself is cut.
         private void AddCut(int a, int v, double uCur)
         {
             Trail trail = players[v].Trail;
             if (trail.Count < 2) return;   // a single point has no segment: nothing exposed yet
-            if (trail.FirstContact(p0[a], p1[a], cfg.ContactRadius, uCur, uTrailEnd[v], growth[v], cfg.HeadGrace,
+            if (trail.FirstContact(p0[a], p1[a], cfg.ContactRadiusOf(a), uCur, uTrailEnd[v], growth[v], cfg.HeadGrace,
                                    out double u, out double sCut)
                 && u <= uEnd && u >= uCur)
             {
@@ -422,11 +431,14 @@ namespace PainterIO.Core
         }
 
         // R16 / section 8: the first VALID proper crossing of the head path with an older segment of its own trail.
+        // Rule v2.1: whether the crossing is safe is the PLAYER's own skill (SelfCross); without it every crossing counts
+        // and step d eliminates the player.
         private void AddLasso(int i, double uCur)
         {
             Trail trail = players[i].Trail;
             if (trail.Count < 2) return;
-            double minArc = cfg.SelfCrossAllowed ? cfg.LassoMinArc : 0.0;
+            bool selfCross = cfg.Skills[i].SelfCross;
+            double minArc = selfCross ? cfg.LassoMinArc : 0.0;
             int count = trail.SelfCrossings(p0[i], p1[i], uCur, TrailLength(i, uEnd) - minArc, crossings);
             if (count == 0) return;
             IReadOnlyList<double> arc = trail.Arc;
@@ -438,7 +450,7 @@ namespace PainterIO.Core
                 if (x.U <= uCur) continue;      // SelfCrossings already uses u > uMin; kept as a guard
                 if (!(arc[x.Segment + 1] <= TrailLength(i, x.U) - minArc)) continue;
                 List<Vec2d> loop = null;
-                if (cfg.SelfCrossAllowed && !LoopValid(i, version, x, out loop)) continue;
+                if (selfCross && !LoopValid(i, version, x, out loop)) continue;
                 candidates.Add(new Candidate
                 {
                     Kind = Kind.Lasso, U = x.U, Player = i, Attacker = -1, Point = x.Point, Segment = x.Segment,
@@ -469,6 +481,8 @@ namespace PainterIO.Core
         // is the smallest u in {uCur} and the interval bounds >= uCur where exactly one eligible player is in contact.
         // Rule v2.0 (contract 35): the same rule serves the field bonuses (kind BonusPickup, aux = the BonusType, every alive
         // player is eligible, uLimit = the tick end or the bonus expiry). The ring call passes uLimit = uEnd, unchanged.
+        // Rule v2.1: with per-player skills only a player that has the skill is eligible (Simulation.CanPickRing /
+        // CanPickBonus); the head of any other player passes over the ring or the bonus and does not contest it.
         private void AddPickup(Vec2d ring, double r, bool skipCharged, Kind kind, int aux, double uLimit, double uCur)
         {
             pickupTimes.Clear();
@@ -480,6 +494,7 @@ namespace PainterIO.Core
                 pickupOut[i] = double.NegativeInfinity;
                 PlayerState p = players[i];
                 if (!p.Alive || (skipCharged && p.Charged)) continue;
+                if (perPlayerSkills && !(kind == Kind.Pickup ? sim.CanPickRing(i) : sim.CanPickBonus(i, (BonusType)aux))) continue;
                 if (!ContactInterval(p0[i], p1[i], ring, r, out double uin, out double uout)) continue;
                 pickupIn[i] = uin;
                 pickupOut[i] = uout;
@@ -753,7 +768,7 @@ namespace PainterIO.Core
                 p.Spark = null;
                 p.ExitWasCut = false;
                 p.Pocket.Clear();   // validated into applied[r] when unchased; erased unvalidated when chased (contract 24)
-                if (perExitLasso) p.Charged = false;   // rule v2.0: an unused per-exit charge is discarded at the return
+                if (exitCharge[who[r]]) p.Charged = false;   // rule v2.0: an unused per-exit charge is discarded at the return
                 p.Home = true;
                 // Contract 23.2 D2: Captures counts only the returns that applied cells (after the R18 conflict rule);
                 // the Return event is still emitted for every return (a chased one with an empty Cells array).
@@ -1471,7 +1486,7 @@ namespace PainterIO.Core
                 int i = cand.Player;
                 PlayerState p = players[i];
                 if (!p.Alive || p.Home || p.Trail.Version != cand.TrailVersion) continue;
-                if (!cfg.SelfCrossAllowed)
+                if (!cfg.Skills[i].SelfCross)   // rule v2.1: per player (the classic rule of the genre without the skill)
                 {
                     Eliminate(i, EliminationCause.SelfCross, -1, t, cand.U);
                     continue;
@@ -1529,7 +1544,8 @@ namespace PainterIO.Core
         // the bonus is still there. The effect starts now: Boost sets BoostEnd (the tick speed uses it from the next tick,
         // BoostStarted), Shield sets ShieldEnd (enemy heads cannot cut the trail, ShieldStarted; the ShieldEnd candidate ends
         // it). A pickup while already boosted or shielded restarts the duration (no stacking: the end never moves earlier).
-        // The type's spawn timer restarts at the pickup.
+        // The type's spawn timer restarts at the pickup. Rule v2.1: the effect lasts the PICKER's own duration
+        // (Simulation.BonusDurationOf); the spawn interval stays the round's (the smallest one asked).
         private void StepBonusPickups(double t)
         {
             for (int c = 0; c < group.Count; c++)
@@ -1544,7 +1560,7 @@ namespace PainterIO.Core
                 sim.SetBonus(type, null);
                 sim.SetNextBonusTime(type, t + spec.SpawnInterval);
                 sim.Emit(new SimEvent { Type = SimEventType.BonusPicked, Time = t, Player = cand.Player, Point = bonus.Pos, Other = cand.Segment });
-                double end = t + spec.Duration;
+                double end = t + sim.BonusDurationOf(cand.Player, type);
                 if (type == BonusType.Boost)
                 {
                     if (end > p.BoostEnd) p.BoostEnd = end;
@@ -1570,8 +1586,9 @@ namespace PainterIO.Core
                 if (!p.Alive || !p.Home) continue;
                 p.Home = false;
                 p.ExitWasCut = false;
-                // Rule v2.0 (contract 35): with LassoMode PerExit every exit earns one lasso charge.
-                if (perExitLasso) p.Charged = true;
+                // Rule v2.0 (contract 35): with LassoMode PerExit every exit earns one lasso charge (rule v2.1: for a
+                // player that has the lasso).
+                if (exitCharge[i]) p.Charged = true;
                 p.Trail.Start(cand.Point);
                 uTrailEnd[i] = cand.U;
                 sim.Emit(new SimEvent { Type = SimEventType.Exit, Time = t, Player = i, Point = cand.Point });

@@ -1,6 +1,9 @@
 namespace PainterIO.Runtime
 {
-    /// <summary>Player-facing explanations of each configurable power or rule, in the current language.</summary>
+    /// <summary>
+    /// Player-facing explanations of each configurable skill or rule, in the current language. Rule v2.1: also the two
+    /// skills of the tree that have no row in the page (SkillIds.KillSpeedBoost, SkillIds.KillShield).
+    /// </summary>
     public static class PowerHelpContent
     {
         public static string Description(string id)
@@ -8,6 +11,12 @@ namespace PainterIO.Runtime
             bool fr = Strings.Language == Strings.French;
             switch (id)
             {
+                case PainterIO.Core.SkillIds.KillSpeedBoost:
+                    return fr ? "Chaque fois que ton étincelle élimine un adversaire, tu deviens plus rapide, jusqu'à un maximum."
+                              : "Each time your spark eliminates an opponent, you get faster, up to a maximum.";
+                case PainterIO.Core.SkillIds.KillShield:
+                    return fr ? "Après une élimination, ton fil ne peut plus être coupé pendant quelques secondes. Une étincelle déjà lancée à ta poursuite s'éteint."
+                              : "After an elimination, your trail cannot be cut for a few seconds. A spark already chasing you goes out.";
                 case PowerIds.Inertia:
                     return fr ? "Limite la vitesse à laquelle la bille tourne : ses virages sont plus amples. Le réglage contrôle sa rotation maximale."
                               : "Limits how quickly the player turns, making wider curves. The setting controls the maximum turning rate.";
@@ -30,11 +39,11 @@ namespace PainterIO.Runtime
                     return fr ? "Si ton étincelle élimine un adversaire et que tu es encore en vie, tu récupères une part réglable de son territoire libéré."
                               : "If your spark eliminates an opponent and you are still alive, you inherit an adjustable share of their freed territory.";
                 case PowerIds.BoostBonus:
-                    return fr ? "Un bonus apparaît sur le terrain. Touche-le pour accélérer temporairement ; son délai d'apparition et sa durée sont réglables."
-                              : "A pickup appears on the field. Touch it for a temporary speed boost; its spawn interval and duration are adjustable.";
+                    return fr ? "Un bonus apparaît sur le terrain, pour tout le monde : le premier qui le touche, toi ou un adversaire, accélère temporairement. Son délai d'apparition et sa durée sont réglables."
+                              : "A pickup appears on the field, for everyone: the first to touch it, you or an opponent, gets a temporary speed boost. Its spawn interval and duration are adjustable.";
                 case PowerIds.ShieldBonus:
-                    return fr ? "Touche le bonus pour protéger temporairement ton fil des coupures. Il éteint une étincelle en cours, mais la boucle déjà coupée reste perdue."
-                              : "Touch the pickup to temporarily protect your trail from cuts. It extinguishes an active spark, but an already cut loop remains lost.";
+                    return fr ? "Un bonus apparaît sur le terrain, pour tout le monde : le premier qui le touche, toi ou un adversaire, protège temporairement son fil des coupures. Il éteint une étincelle en cours, mais la boucle déjà coupée reste perdue."
+                              : "A pickup appears on the field, for everyone: the first to touch it, you or an opponent, temporarily protects their trail from cuts. It extinguishes an active spark, but an already cut loop remains lost.";
                 case PowerIds.SelfCross:
                     return fr ? "Activé, tu peux recroiser ton propre fil sans mourir. Désactivé, ce croisement t'élimine immédiatement et le lasso devient indisponible."
                               : "When on, you can cross your own trail safely. When off, crossing it eliminates you immediately and the lasso is unavailable.";

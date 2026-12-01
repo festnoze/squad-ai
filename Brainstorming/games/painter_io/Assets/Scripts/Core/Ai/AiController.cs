@@ -68,13 +68,19 @@ namespace PainterIO.Core
         private double lastTime = double.NegativeInfinity;
         private long lastDecision = long.MinValue;
         private Arena planArena;
-        private Func<byte, bool> notMine, isMine;
+        private Func<byte, bool> notMine, isMine, mineOrVoid;
         private Vec2d anchor;                // the start position: guardians keep their land compact around it
 
-        // Biome (read from the round's trait set at Bind).
-        private double inheritShare;         // KillInheritance Share (0 without the trait)
-        private bool hasBoost, hasShield;    // KillSpeedBoost, KillShield
-        private bool lassoOn, bonusesOn;
+        // Skills (rule v2.1, docs/skills/SKILLS_CONTRACT.md section 5), read at Bind: every participant has its own
+        // (view.Config.Skills[index], never null inside a Simulation). 'my' drives the bot's own choices; an estimate about
+        // an enemy reads that enemy's entry (its reach: Config.ContactRadiusOf(enemy); its speed: SimView.EffectiveSpeed;
+        // its kill rewards: Config.Skills[enemy]). When the round plays the global rules every entry holds the same
+        // values, so each expression keeps the value it had before v2.1.
+        private PlayerSkills my = PlayerSkills.None;
+        private double myContact;            // the bot's own cut reach on an enemy trail (its ArcReach)
+        private double inheritShare;         // the bot's own KillInheritance share (0 without the skill)
+        private bool killSpeedBoost;         // the bot's own KillSpeedBoost
+        private bool lassoOn, bonusesOn;     // the bot can pick up the lasso ring / at least one type of field bonus
 
         // Percept, refilled at every decision.
         private bool trailing;
@@ -119,6 +125,10 @@ namespace PainterIO.Core
         private bool cutObserved;
         private double cutReactionUntil;
         private double cutHeading;
+        // Way home blocked by a concave boundary (country arenas, border ride): the nearest distance home reached in this
+        // return, when it was reached, and until when the bot keeps following the boundary one way to get out.
+        private double returnBest = double.PositiveInfinity, returnBestAt;
+        private double wallFollowUntil = double.NegativeInfinity;
 
         // Safety.
         private double threatSince = double.NaN;
@@ -133,6 +143,10 @@ namespace PainterIO.Core
         private Vec2d blockPoint;
         private double[] exitBias = new double[0];
         private bool[] enemyWasTrailing = new bool[0];
+        // Difficulty (section 16): the opening the bot is still looking at (AttackDelay), and the aim error of its strike.
+        private int strikeSeenVictim = -1;
+        private double strikeSeenSince;
+        private double strikeAim, strikeAimUntil;
 
         // Patrol.
         private int patrolSign = 1;
@@ -159,7 +173,7 @@ namespace PainterIO.Core
         {
             this.traits = traits ?? throw new ArgumentNullException(nameof(traits));
             this.seed = seed;
-            selfCrossGuard = new SelfCrossGuard(seed, traits.Difficulty);
+            selfCrossGuard = new SelfCrossGuard();
             eff = new AiTraits();
             eff.CopyKnobsFrom(traits);
             rng = new Rng(seed);
@@ -271,7 +285,6 @@ namespace PainterIO.Core
             self = playerIndex;
             myId = me.Id;
             rng = new Rng(seed);
-            selfCrossGuard.Reset();
             lastDecision = long.MinValue;
             Decisions = 0;
             SimConfig c = v.Config;
@@ -281,6 +294,7 @@ namespace PainterIO.Core
             byte id = myId;
             notMine = o => o != id;
             isMine = o => o == id;
+            mineOrVoid = o => o == id || o == OwnerGrid.Void;
             anchor = me.Pos;
             int n = v.PlayerCount;
             visible = new int[n];
@@ -307,12 +321,16 @@ namespace PainterIO.Core
             CounterAttacks = BlockStrikes = RevengeStrikes = LeaderStrikes = ThreatReturns = Mistakes = NearMisses = 0;
             LoopsLost = LandThefts = RingsTaken = CurlsMade = 0;
 
-            TraitSpec inherit = c.Traits?.Get(TraitId.KillInheritance);
-            inheritShare = inherit != null ? inherit.P1 : 0.0;
-            hasBoost = c.Traits != null && c.Traits.Has(TraitId.KillSpeedBoost);
-            hasShield = c.Traits != null && c.Traits.Has(TraitId.KillShield);
-            lassoOn = c.LassoEnabled && c.LassoMode == LassoMode.Rings;   // per-exit charges need no pickup
-            bonusesOn = c.BonusesEnabled;
+            my = c.Skills[self];
+            myContact = c.ContactRadiusOf(self);
+            inheritShare = my.InheritanceShare;
+            killSpeedBoost = my.HasKillSpeedBoost;
+            // Pickups: the engine's own tests (SimView.CanPickRing / CanPickBonus). With per-player skills only the owner
+            // of the skill picks a ring or a bonus up, so the bot never walks to one it cannot take; with the global
+            // rules every player can, and both flags keep their pre-v2.1 value.
+            // Difficulty (section 16): the weakest bots ignore the pickups (traits.UseLasso, traits.UseBonuses).
+            lassoOn = traits.UseLasso && c.LassoEnabled && c.LassoMode == LassoMode.Rings && v.CanPickRing(self);   // per-exit charges need no pickup
+            bonusesOn = traits.UseBonuses && c.BonusesEnabled && (v.CanPickBonus(self, BonusType.Boost) || v.CanPickBonus(self, BonusType.Shield));
 
             Intent = AiIntent.Patrol;
             Phase = AiPhase.Opening;
@@ -321,11 +339,18 @@ namespace PainterIO.Core
             planRetryAt = 0.0;
             hasTarget = false;
             returnHasTarget = false;
+            returnBest = double.PositiveInfinity;
+            returnBestAt = 0.0;
+            wallFollowUntil = double.NegativeInfinity;
             cutObserved = false;
             threatSince = double.NaN;
             threatDelay = raceBias = 0.0;
             victim = -1;
             attackCounter = false;
+            strikeSeenVictim = -1;
+            strikeSeenSince = 0.0;
+            strikeAim = 0.0;
+            strikeAimUntil = 0.0;
             patrolSign = (seed & 1UL) == 0UL ? 1 : -1;
             lassoDrawn = lassoWanted = curlDone = false;
             gestureInit = false;
@@ -402,7 +427,8 @@ namespace PainterIO.Core
             // 5: the ring.
             if (Intent == AiIntent.Ring && !RingStillValid(me)) EndRing(t);
             if ((lassoOn || bonusesOn) && (Intent == AiIntent.Patrol || Intent == AiIntent.Roam || Intent == AiIntent.Expand)) TryRing(me);
-            if (Intent == AiIntent.Expand && me.Charged) TryCurl(me);
+            // The curl crosses the own trail on purpose: never for a bot that dies of it (the sim only charges lasso owners).
+            if (Intent == AiIntent.Expand && me.Charged && my.SelfCross && traits.UseLasso) TryCurl(me);
 
             switch (Intent)
             {
@@ -432,6 +458,15 @@ namespace PainterIO.Core
             }
 
             gestureK = rng.NextDouble();
+
+            // Difficulty (section 16): a strike is not steered exactly. The heading error is redrawn every 0.4 to 0.8 s
+            // while the bot attacks (never drawn, and no Rng use, when the lever is 0).
+            if (Intent != AiIntent.Attack) strikeAim = 0.0;
+            else if (traits.StrikeAimError > 0.0 && (strikeAim == 0.0 || t >= strikeAimUntil))
+            {
+                strikeAim = rng.Range(-traits.StrikeAimError, traits.StrikeAimError);
+                strikeAimUntil = t + rng.Range(0.4, 0.8);
+            }
         }
 
         private bool PlanRemaining => planCount > 0 && planIndex < planCount;
@@ -441,6 +476,9 @@ namespace PainterIO.Core
             Intent = AiIntent.Return;
             planCount = planIndex = 0;
             returnHasTarget = false;
+            returnBest = double.PositiveInfinity;
+            returnBestAt = lastTime;
+            wallFollowUntil = double.NegativeInfinity;
         }
 
         /// <summary>Draws a fresh attack bias each time an enemy starts a new exit (so a decision does not flicker).</summary>
@@ -480,8 +518,19 @@ namespace PainterIO.Core
                     target = homePoint;
                     hasTarget = true;
                     return Heading(me, target);
-                case AiIntent.Return:
                 case AiIntent.Attack:
+                {
+                    gestureInit = false;
+                    double? strike = hasTarget ? Heading(me, target) : (double?)null;
+                    // Difficulty (section 16): the aim error of a strike (0 for a personality without the lever).
+                    return strike.HasValue && strikeAim != 0.0 ? Geo.WrapAngle(strike.Value + strikeAim) : strike;
+                }
+                case AiIntent.Return:
+                    gestureInit = false;
+                    // Stuck on the way home (see UpdateReturnTarget): keep riding the boundary the same way, which a held
+                    // tangent heading does, until the hold is over. Steering at home again would only reverse the ride.
+                    if (me.BorderRiding && lastTime < wallFollowUntil) return me.Heading;
+                    return hasTarget ? Heading(me, target) : (double?)null;
                 case AiIntent.Ring:
                     gestureInit = false;   // a focused move: exact heading, and the next gesture starts from scratch
                     return hasTarget ? Heading(me, target) : (double?)null;

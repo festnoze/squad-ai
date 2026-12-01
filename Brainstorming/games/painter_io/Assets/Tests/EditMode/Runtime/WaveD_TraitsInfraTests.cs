@@ -27,6 +27,7 @@ namespace PainterIO.Tests
         {
             SaveData.MemoryOnly = true;
             PowerSettings.ResetToDefaults();
+            SkillProgress.TreeOn = false;   // rule v2.1: these tests exercise the page's own switches (the skill tree overrides them)
             PowerSettings.ApplyPreset("Classic");   // the defaults switch every power on: these tests start from the classic set
             SaveData.Biome = (int)BiomeId.Liquid;
             LaunchArgs.Reload(new[] { "PainterIO.exe" });

@@ -312,7 +312,8 @@ namespace PainterIO.Tests
                 own.TryGetValue(id, out string[] mine);
                 foreach (FieldInfo f in fields)
                 {
-                    if (f.Name == "Traits") continue;
+                    // Rule v2.1: Skills is derived from Traits and the skill fields (one PlayerSkills per player), like Traits itself.
+                    if (f.Name == "Traits" || f.Name == "Skills") continue;
                     bool isMine = mine != null && Array.IndexOf(mine, f.Name) >= 0;
                     object expectedValue = isMine ? (object)OddValue(id) : f.GetValue(classic);
                     Assert.AreEqual(expectedValue, f.GetValue(cfg), id + " alone: SimConfig." + f.Name);

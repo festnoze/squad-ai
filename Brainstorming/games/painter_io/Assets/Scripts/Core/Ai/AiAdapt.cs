@@ -15,7 +15,7 @@ namespace PainterIO.Core
     {
         // Attention.
         private const double UnfocusedDesire = 0.8;      // attack desire on an enemy outside the focus
-        private const double UnfocusedReaction = 0.12;   // extra reaction time (s) to a threat outside the focus
+        // The extra reaction time to a threat outside the focus is AiTraits.AttentionLag (0.12 s unless the difficulty moved it).
         private const double FocusStickiness = 1.2;      // the current focus keeps a little bonus at a refresh
 
         // Reaction time.
@@ -138,6 +138,13 @@ namespace PainterIO.Core
             humanWasOut = isOut;
             humanStalk = humanLoops == 0 ? 0.0 : AiTraits.Clamp((humanLoopMean - 10.0) / 14.0, 0.0, 1.0);
             humanAggro = AiTraits.Clamp(ph.CutsMade * 60.0 / Math.Max(45.0, t) / 2.0, 0.0, 1.0);   // 2 cuts a minute: 1
+            // Difficulty (section 16): how much of what it observes the bot uses (Learning 1 = all of it, the neutral value).
+            double learning = traits.Learning;
+            if (learning < 1.0)
+            {
+                humanStalk *= learning;
+                humanAggro *= learning;
+            }
 
             OwnerGrid g = view.Grid;
             int bots = 0;
@@ -152,6 +159,8 @@ namespace PainterIO.Core
             }
             double ratio = bots > 0 && botCells > 0.0 ? g.CountOf(ph.Id) / (botCells / bots) : 1.0;
             humanBand = AiTraits.Clamp(1.0 + HumanBandSlope * (ratio - 1.0), HumanBandMin, HumanBandMax);
+            // A bot that learns little does not gang up on a leading human; the relief for a human far behind always applies.
+            if (learning < 1.0 && humanBand > 1.0) humanBand = 1.0 + (humanBand - 1.0) * learning;
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -202,7 +211,7 @@ namespace PainterIO.Core
                 }
             }
             focusA = bestA;
-            focusB = bestB;
+            focusB = traits.FocusCount >= 2 ? bestB : -1;   // difficulty (section 16): the weaker bots follow one enemy only
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -215,7 +224,7 @@ namespace PainterIO.Core
         private double ReactionFor(PlayerState me)
         {
             double d = eff.ReactionDelay;
-            if (threatIndex < 0) return d;
+            if (threatIndex < 0) return d < traits.MinReaction ? traits.MinReaction : d;
             Vec2d p = isVisible[threatIndex] ? view.Player(threatIndex).Pos : seenPos[threatIndex];
             Vec2d rel = p - me.Pos;
             double dist = rel.Length;
@@ -223,8 +232,9 @@ namespace PainterIO.Core
             if (cos > 0.5 && dist < FrontReactionRange) d *= FrontReactionScale;
             else if (cos < -0.5) d *= BehindReactionScale;
             if (visibleCount > 1) d += BusyReaction * (visibleCount - 1);
-            if (!IsFocused(threatIndex)) d += UnfocusedReaction;
-            return d;
+            if (!IsFocused(threatIndex)) d += traits.AttentionLag;
+            // Difficulty (section 16): no bot is superhuman, whatever its skill and wherever the threat comes from.
+            return d < traits.MinReaction ? traits.MinReaction : d;
         }
 
         /// <summary>Extra safety margin (s): while hunting (not a counter attack), and against an aggressive human.</summary>
@@ -257,7 +267,7 @@ namespace PainterIO.Core
         /// </summary>
         private bool TryStalk(PlayerState me, double t)
         {
-            if (eff.Aggression < StalkMinAggression || Phase == AiPhase.Opening || trailing)
+            if (!traits.UseStalk || eff.Aggression < StalkMinAggression || Phase == AiPhase.Opening || trailing)
             {
                 stalkVictim = -1;
                 return false;
@@ -348,7 +358,7 @@ namespace PainterIO.Core
                 Vec2d p = pv.Pos + dir * ds;
                 if (g.OwnerAt(p) != myId) break;   // the intruder leaves the land here
                 double dist = Vec2d.Distance(p, me.Pos);
-                double tm = Math.Max(0.0, dist - c.ContactRadius) / speed
+                double tm = Math.Max(0.0, dist - myContact) / speed
                             + AiSenses.TurnTime(me.Heading, me.Pos, p, c.TurnRateRad) + ReactionLatency;
                 double exposedAt = (ds + c.HeadGrace + 0.2) / vv;
                 if (tm > exposedAt + InterceptLate) continue;
@@ -377,8 +387,11 @@ namespace PainterIO.Core
             int near = NearestVisibleEnemy(me.Pos);
             if (near < 0 || Vec2d.Distance(view.Player(near).Pos, me.Pos) > HesitateRadiusFactor * traits.SenseRadius) return false;
             hesitated = true;
-            if (rng.NextDouble() >= 0.3 + 0.5 * eff.Caution) return false;
-            planRetryAt = t + rng.Range(0.25, 0.8);
+            // Difficulty (section 16): a timid bot hesitates more often (HesitationBonus) and for longer (up to x 2.5).
+            double bonus = traits.HesitationBonus;
+            if (rng.NextDouble() >= 0.3 + 0.5 * eff.Caution + bonus) return false;
+            double pause = rng.Range(0.25, 0.8);
+            planRetryAt = t + (bonus > 0.0 ? pause * (1.0 + 3.0 * bonus) : pause);
             Hesitations++;
             return true;
         }

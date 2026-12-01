@@ -3,6 +3,8 @@
 // that forms the necks with its thread and puddle. Squash and stretch along the velocity (1.15 / 0.9 at most), springy
 // wobble on turns, a 0.15 s pop when the detach becomes visible, a 0.2 s merge squash (1.15 / 0.85) exactly on the
 // Return event (only for a Return with cells or after a visible detach), and the 1.0 to 1.08 pulse at 4 Hz while chased.
+// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md, biome mix): the character drawn over the bead is the one of
+// GameSession.CharacterBiome(player), which may differ from the round's biome for a bot.
 using System;
 using PainterIO.Core;
 using UnityEngine;
@@ -138,27 +140,102 @@ namespace PainterIO.Runtime
             return faces[index];
         }
 
+        // The round bubble of each body image (centre x, centre y, safe radius) in sprite local units, by BiomeId: the
+        // largest disc inscribed in Body.png, shrunk so the features stay off the liquid highlight ring and the electric
+        // glass rim (x .93 / x .90), then a 4 % margin for the hull below being sparse.
+        private static readonly Vector3[] faceBubble =
+        {
+            new Vector3(.002f, .010f, .2196f * .93f * .96f),
+            new Vector3(-.014f, -.088f, .247f * .96f),
+            new Vector3(.002f, -.023f, .2313f * .90f * .96f),
+        };
+
+        // Convex hull of the opaque features (eyes, brows, mouth) of each Face.png, in texture uv, by BiomeId.
+        private static readonly Vector2[][] faceHull =
+        {
+            new[] { new Vector2(.205f, .438f), new Vector2(.217f, .385f), new Vector2(.240f, .344f), new Vector2(.479f, .215f),
+                new Vector2(.518f, .215f), new Vector2(.756f, .338f), new Vector2(.779f, .379f), new Vector2(.791f, .421f),
+                new Vector2(.791f, .485f), new Vector2(.748f, .762f), new Vector2(.268f, .774f), new Vector2(.205f, .474f) },
+            new[] { new Vector2(.256f, .462f), new Vector2(.268f, .415f), new Vector2(.295f, .374f), new Vector2(.498f, .209f),
+                new Vector2(.502f, .209f), new Vector2(.701f, .368f), new Vector2(.732f, .415f), new Vector2(.740f, .444f),
+                new Vector2(.744f, .491f), new Vector2(.736f, .538f), new Vector2(.678f, .715f), new Vector2(.322f, .715f),
+                new Vector2(.268f, .556f), new Vector2(.256f, .503f) },
+            new[] { new Vector2(.209f, .438f), new Vector2(.217f, .391f), new Vector2(.229f, .362f), new Vector2(.268f, .321f),
+                new Vector2(.486f, .191f), new Vector2(.510f, .191f), new Vector2(.729f, .321f), new Vector2(.768f, .362f),
+                new Vector2(.783f, .403f), new Vector2(.787f, .432f), new Vector2(.775f, .750f), new Vector2(.764f, .768f),
+                new Vector2(.236f, .774f), new Vector2(.217f, .744f) },
+        };
+
+        /// <summary>How far the face may slide back toward the centre to stay in the bubble before it shrinks instead.</summary>
+        private const float FaceMaxContainShift = .08f;
+
+        private readonly Vector2[] hullPoints = new Vector2[16];
+
+        /// <summary>
+        /// One face point (u, v centred, v scaled by the texture aspect) seen on a ball turned toward the direction of travel:
+        /// the leading side is compressed and narrowed on both axes, rows bow when looking up or down.
+        /// </summary>
+        private static Vector2 WarpFace(float u, float v, Vector2 direction, float size, float travelX, float travelY, float centerY)
+        {
+            float sideways = Mathf.Abs(direction.x), vertical = Mathf.Abs(direction.y);
+            float projectedX = u - .8f * direction.x * u * u;
+            float projectedY = v - .9f * direction.y * v * v;
+            float columnHeight = 1f - 1.1f * direction.x * u;
+            float rowWidth = 1f - .45f * direction.y * v;
+            return new Vector2(travelX * direction.x + size * projectedX * rowWidth * (1f - .12f * sideways),
+                centerY + travelY * direction.y - .035f * sideways + .10f * direction.x * u - .10f * direction.y * u * u
+                + size * projectedY * columnHeight * (1f - .22f * sideways) * (1f - .10f * vertical));
+        }
+
         private void UpdateFace(Texture2D texture, BiomeId biome, Vector2 direction, Color tint)
         {
             // Narrow the leading side in both axes; blend continuously with the front view.
             float aspect = (float)texture.height / texture.width;
+            int b = Mathf.Clamp((int)biome, 0, faceBubble.Length - 1);
             // The fire character's flames and hands occupy more of its image than its round body.
             bool fire = biome == BiomeId.Fire;
             float size = fire ? .52f : .60f;
             float travelX = fire ? .08f : .12f;
             float travelY = fire ? .07f : .10f;
-            float sideways = Mathf.Abs(direction.x);
+            float centerY = faceCenterY[b];
+
+            // Keep the features inside the bubble: slide the face back toward the bubble centre (up to FaceMaxContainShift),
+            // then shrink it around that centre for what is still out (checked on the features' hull).
+            Vector2[] hull = faceHull[b];
+            int count = Mathf.Min(hull.Length, hullPoints.Length);
+            for (int h = 0; h < count; h++)
+                hullPoints[h] = WarpFace(hull[h].x - .5f, (hull[h].y - .5f) * aspect, direction, size, travelX, travelY, centerY);
+            var centre = new Vector2(faceBubble[b].x, faceBubble[b].y);
+            float radius = faceBubble[b].z;
+            Vector2 shift = Vector2.zero;
+            float budget = FaceMaxContainShift;
+            for (int pass = 0; pass < 6 && budget > 1e-5f; pass++)
+            {
+                Vector2 farthest = Vector2.zero;
+                float distance = 0f;
+                for (int h = 0; h < count; h++)
+                {
+                    Vector2 e = hullPoints[h] + shift - centre;
+                    if (e.magnitude > distance) { distance = e.magnitude; farthest = e; }
+                }
+                float over = distance - radius;
+                if (over <= 1e-5f) break;
+                float step = Mathf.Min(over, budget);
+                budget -= step;
+                shift -= farthest / distance * step;
+            }
+            float reach = 0f;
+            for (int h = 0; h < count; h++) reach = Mathf.Max(reach, (hullPoints[h] + shift - centre).magnitude);
+            float shrink = reach > radius ? radius / reach : 1f;
+
             for (int y = 0; y <= FaceSegments; y++)
                 for (int x = 0; x <= FaceSegments; x++)
                 {
                     int i = y * (FaceSegments + 1) + x;
                     float u = (float)x / FaceSegments - .5f;
                     float v = ((float)y / FaceSegments - .5f) * aspect;
-                    float perspective = 1f - 1.1f * direction.x * u;
-                    float projectedX = u - .8f * direction.x * u * u;
-                    faceVertices[i] = new Vector3(travelX * direction.x + size * projectedX * (1f - .12f * sideways),
-                        faceCenterY[(int)biome] + travelY * direction.y - .035f * sideways
-                        + .10f * direction.x * u + size * v * perspective * (1f - .22f * sideways), 0f);
+                    Vector2 p = centre + (WarpFace(u, v, direction, size, travelX, travelY, centerY) + shift - centre) * shrink;
+                    faceVertices[i] = new Vector3(p.x, p.y, 0f);
                     faceColors[i] = tint;
                 }
             faceMesh.vertices = faceVertices;
@@ -280,7 +357,9 @@ namespace PainterIO.Runtime
             float radius = (float)sim.Config.HeadRadius * scale;
             var dir = new Vector2(Mathf.Cos(heading), Mathf.Sin(heading));
             Color color = ctx.LinearColor(player);
-            BiomeId biome = BiomeTheme.Current.Id;
+            // Rule v2.1 (biome mix): the character (portrait, face texture, face geometry, recolor rules) is the one of this
+            // player's character biome; everything else of the round keeps the round's biome.
+            BiomeId biome = ctx.Session != null ? ctx.Session.CharacterBiome(player) : BiomeTheme.Current.Id;
             Texture2D faceTexture = SaveData.CharactersOn ? Face(biome) : null;
             Sprite sprite = faceTexture != null ? Portrait(biome) : null;
             portraitRenderer.sprite = sprite;

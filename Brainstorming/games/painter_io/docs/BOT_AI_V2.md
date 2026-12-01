@@ -782,7 +782,8 @@ The frozen API of section 5 was NOT built as written; the behaviour of sections 
 | `AiMood.cs` | mood and grudge from observed events (M3-1, M3-2), leader focus (M3-7), phases (M2-6), biome modifiers (M2-7) |
 | `AiAdapt.cs` | iteration 3 (15.5): attention, reaction time, stalking, intruder interception, model of the human, hesitation, patrol variety |
 | `AiSenses.cs` | internal geometric helpers copied from the legacy `BotSenses` (the legacy folder is no longer called) |
-| `BotFactory.cs` | `BotBrain { Legacy, V2 }`, `Create(brain, slot, seed, gentle, attract, difficulty)`, line-ups |
+| `BotFactory.cs` | `BotBrain { Legacy, V2 }`, `Create(brain, slot, seed, gentle, attract, difficulty)`, line-ups, `SpeedFactors` |
+| `AiDifficulty.cs` | the difficulty model of section 16: the lever table, the thresholds, the line-up, the skill budget share |
 
 There are still no public `AiPercept`, `AiPlan` or static module classes; the percept and the plan are private members of the
 partial class. `Tuning.BotSenseRadius` does not exist (`AiTraits.DefaultSenseRadius`, 16 u). Not built: debug overlay (M1-F),
@@ -811,7 +812,7 @@ every test still build `BotController` directly. The legacy folder and the rules
 | M3-3 steering | Roam, Expand and Patrol hold a heading and correct only past a dead band of `AimNoise` (2 to 8 degrees), with an overshoot (up to 0.8 x band) that fades in 0.3 s; the random part is drawn once per decision. Return, Attack and Ring steer exactly. Rim avoidance is unchanged. |
 | M3-4 mistakes | At each new threat, with `slip = 1 - Skill`: probability 0.25 x slip of reacting 0.4 to 0.9 s late, 0.2 x slip of thinking the enemy is 0.4 to 0.8 s slower for that threat. |
 | M3-5 personalities | `AiTraits.Generate(archetype, seed)`: Ambition, Caution, Aggression within +-0.10, Skill within +-0.08, HumanFocus x 0.9 to 1.1, a name from the archetype's pool. `BotFactory` uses it; `Preset` is still the exact table, and every test of the table uses `Preset`. |
-| M3-6 difficulty | `ApplyDifficulty(d)`: Skill +-0.25, Aggression +-0.10, HumanFocus x 0.75 to 1.25 around 0.5 (neutral). Line-up of a real round: d below 1/3: Conqueror, Guardian, Opportunist; 1/3 to 2/3: Conqueror, Guardian, Hunter (as before); 2/3 and above: Hunter, Conqueror, Hunter. The attract line-up is unchanged and ignores the difficulty. |
+| M3-6 difficulty | SUPERSEDED by section 16. As first built: `ApplyDifficulty(d)`: Skill +-0.25, Aggression +-0.10, HumanFocus x 0.75 to 1.25 around 0.5 (neutral). Line-up of a real round: d below 1/3: Conqueror, Guardian, Opportunist; 1/3 to 2/3: Conqueror, Guardian, Hunter (as before); 2/3 and above: Hunter, Conqueror, Hunter. The attract line-up is unchanged and ignores the difficulty. |
 | M3-7 leader focus | Attack desire x (1.25 + 0.2 x Aggression) against the player with the most cells (the human included). |
 
 ### 15.3 Constants changed or added
@@ -901,9 +902,218 @@ Changes in `Assets/Scripts/Core/Ai/`:
   `PlayerState.SpeedMultiplier`; `SimView.EffectiveSpeed` already included the boost.
 - Per-exit lasso: the existing curl logic (`TryCurl`, once per exit while charged, `LassoChance` draw, reset when home) is exactly the
   per-exit use; `lassoOn` (rings) is now `LassoEnabled && LassoMode == Rings`; `RingsTaken` counts ring pickups only.
-- Difficulty: see `AiTraits.ApplyDifficulty` (remap E = -0.5 + 1.4 d, `Sloppiness`), `BotFactory.DefaultDifficulty` 0.3, `NoHunterBelow`
-  0.4, `TwoHuntersFrom` 0.8; the setting is a manual 0 to 100 percent, default 15 percent (`PowerSettings`, no Auto mode). Test `Ai_DifficultyMovesSkillHumanFocusAndTheLineup` updated;
+- Difficulty: REPLACED by section 16 (2026-12-01). The remap of this rule (E = -0.5 + 1.4 d, `AiTraits.OldScale`, the
+  `Danger*` overrides, `NoHunterBelow` 0.4, `TwoHuntersFrom` 0.8) no longer exists; `AiTraits.ApplyDifficulty(d)` and
+  `BotFactory.Create(..., difficulty)` keep their signatures and now apply the model of section 16.
   `BonusTests.Bots_BothBrainsPlayWithBonusesAndPerExitLasso` plays both brains with both bonuses and the per-exit lasso for 120 s.
 
-Not verified: the feel of the new difficulty at 0 (nobody played it), the bonus intent frequency and its effect on the 15.4 figures,
-the legacy brain (it ignores the bonuses, so it only meets them by chance).
+Not verified: the bonus intent frequency and its effect on the 15.4 figures, the legacy brain (it ignores the bonuses, so
+it only meets them by chance).
+
+## 16. Difficulty model (2026-12-01): one input, every lever
+
+Designer request: "even at 0 % the bots are a bit too hard; rework from scratch how difficulty is handled so it is far more
+progressive: at 0 % they must be really not very good, and at 100 % very good but still beatable". The percentage is driven
+by the campaign (0 % on the first country, 100 % on the last of 46), so the whole range has to mean something.
+
+This section REPLACES what M3-6 (15.2) and 15.6 say about difficulty. The model is one file, `Core/Ai/AiDifficulty.cs`:
+one input d in 0..1, a table of levers with a value at 0, 25, 50, 75 and 100 percent (linear between two columns), a list of
+thresholds that switch a behaviour on, the line-up, and the share of the skill budget. Its contract is MONOTONICITY: for
+d1 <= d2 no lever is easier at d2 than at d1, a behaviour that is on stays on, the line-up never gets weaker
+(`AiDifficultyTests.Difficulty_EveryLeverIsMonotonicOverTheWholeRange` checks it every half percent).
+
+### 16.1 Where the one value goes
+
+`GameSession.RoundDifficulty(country)` = `PowerSettings.BotDifficulty()`: `-aidiff x`, else the automatic value of the
+campaign while the skill tree is on, else the percentage of the page. `GameSession.CreateRound` and `GameSession.TreeSkills`
+apply it to the three places a bot is made of:
+
+| Part of the bot | Call | Notes |
+|---|---|---|
+| Brain and line-up | `BotFactory.Create(brain, slot, seed, gentle, false, d)`: `AiDifficulty.Lineup(d)` picks the archetype, `AiTraits.Generate` draws the personality, `AiTraits.ApplyDifficulty(d)` copies `AiDifficulty.At(d)` into it | the personal character survives: Skill = the table's skill + the bot's own offset from 0.6 (a hunter + 0.1, a generated bot +- 0.08), Aggression + the table's offset, HumanFocus x the table's factor |
+| Body | `config.PawnSpeedFactors = BotFactory.SpeedFactors(playerCount, humanIndex, d)` | per-player pawn speed factor of the simulation (16.4); null from 75 % on |
+| Skills (skill tree mode) | `BotSkillDraw.Skills(seed, index, botCredits, humanSkills, d)` | the share of the budget the bot may spend (16.2, last row; `docs/skills/SKILLS_CONTRACT.md`) |
+
+The attract match gets none of it (`BotFactory.Create(..., attract: true)` never calls `ApplyDifficulty`, no speed factor,
+the plain 60 to 100 percent skill draw): its look is unchanged. A personality that never went through `ApplyDifficulty`
+(every `Preset`, every test of the table) has every lever at its neutral value and plays bit for bit as before (checked on
+16 state hashes of bot rounds, before and after). `ApplyDifficulty` must be called once, on a fresh personality.
+
+### 16.2 The table
+
+| Lever (`AiDifficultyProfile` field) | 0 % | 25 % | 50 % | 75 % | 100 % | What it changes |
+|---|---|---|---|---|---|---|
+| **Body** | | | | | | |
+| Pawn speed factor (`SpeedFactor`) | 0.80 | 0.88 | 0.95 | 1.00 | 1.00 | the bot's pawn is slower than the human's below 75 %; never faster |
+| **Perception and reaction** | | | | | | |
+| Skill knob (`Skill`) | 0.15 | 0.35 | 0.55 | 0.72 | 0.85 | reaction and steering precision of the personality (6.2) |
+| Reaction time added (`ReactionExtra`, s) | 0.75 | 0.40 | 0.11 | 0.04 | 0 | on top of the delay of the Skill knob |
+| = typical reaction to a threat (s) | 1.16 | 0.75 | 0.40 | 0.27 | 0.22 | never under `MinReactionFloor` 0.22 s (the 10 Hz decision clock adds up to 0.1 s) |
+| Steering dead band added (`AimExtra`, rad) | 0.10 | 0.06 | 0.03 | 0.01 | 0 | wobbly loops; total 0.23 / 0.17 / 0.12 / 0.08 / 0.06 rad |
+| Strike aim error (`StrikeAimError`, rad) | 0.30 | 0.20 | 0.12 | 0.07 | 0.04 | heading error while attacking, redrawn every 0.4 to 0.8 s; never 0 |
+| Sloppiness (`Sloppiness`) | 1.0 | 0.6 | 0.22 | 0.1 | 0 | share of the new threats it mishandles (late by 0.4 to 0.9 s, or misjudged): 69 / 43 / 24 / 14 / 7 % |
+| Danger radius (`DangerSenseRadius`, u) | 7 | 10 | 14 | 16 | 16 | it notices a threat to its trail, and checks before leaving home, only this far (the view is 16 u) |
+| Wary range (`WaryRange`, u) | 3 | 3 | 3.5 | 5 | 8 | an enemy that is not heading for the trail is ignored only beyond this distance from it |
+| Memory (`MemorySeconds`, s) | 0.3 | 0.7 | 1.1 | 1.5 | 1.5 | how long an enemy that left the view is remembered |
+| Attention lag (`UnfocusedReaction`, s) | 0.45 | 0.32 | 0.20 | 0.12 | 0.10 | extra reaction time to an enemy it was not watching |
+| **Safety** | | | | | | |
+| Safety margin offset (`SafetyMarginOffset`, s) | -0.55 | -0.35 | +0.05 | +0.30 | +0.60 | added to the margin of the personality (0.3 to 1.5 s): how early it runs home when threatened |
+| Departure safety (`DepartureSafety`) | 0.5 | 0.7 | 1.0 | 1.1 | 1.5 | how much clearance from the enemies it wants before it starts a loop |
+| Cut reaction (`CutReactionDelay`, s) | 1.0 | 0.6 | 0.22 | 0.1 | 0 | it keeps going straight this long after its trail was cut |
+| Home leash (`HomeLeash`, u) | 60 | 40 | 19 | 16 | 11 | the farthest from its land it goes (loops, strikes and pickups are kept inside it, and it turns back 2 u past it); the weak bots wander out of sight of their way home |
+| **Conquest** | | | | | | |
+| Loop depth and trail budget (`DepthFactor`) | 0.75 | 0.82 | 0.90 | 1.00 | 1.00 | size of the loops of the personality |
+| Rest between loops added (`DwellExtra`, s) | 2.5 | 1.5 | 0.7 | 0.2 | 0 | time spent at home doing nothing |
+| Hesitation (`HesitationBonus`) | +0.5 | +0.3 | +0.1 | 0 | 0 | added to the chance of hesitating at the border (and the pause lasts up to 2.5 times longer) |
+| Shyness (`Shyness`) | 1.0 | 0.6 | 0.25 | 0 | 0 | loops planned away from the enemies (risk weight x 3 at 1); from 0.5 a guardian does not walk at the enemy it watches |
+| Personal space (`PersonalSpace`, u) | 12 | 8 | 5 | 4 | 4 | at home, it backs away from an enemy head this close instead of walking its border |
+| **Encounters** | | | | | | |
+| Aggression offset (`AggressionOffset`) | -0.30 | -0.18 | -0.04 | +0.06 | +0.12 | how often it attacks |
+| Human focus factor (`HumanFocusFactor`) | 0.2 | 0.6 | 1.0 | 1.3 | 1.5 | attack desire when the victim is the human (x the archetype's 1.2 to 1.6) |
+| Attack delay (`AttackDelay`, s) | 1.5 | 0.8 | 0.25 | 0.1 | 0 | an opening must stay open this long before it commits |
+| Attack range (`AttackRangeFactor`) | 0.5 | 0.7 | 0.9 | 1.0 | 1.0 | how far it goes for a trail |
+| Leader focus (`LeaderFocus`) | 0 | 0.3 | 0.7 | 1 | 1 | share of the bias against the player with the most land (usually the human at low difficulty) |
+| Learning (`Learning`) | 0 | 0.25 | 0.5 | 0.8 | 1 | how much it adapts to the human it observes (longer stalks, wider margins, more focus on a leading human) |
+| **Skill tree** | | | | | | |
+| Budget share (`SkillShareMin` to `SkillShareMax`) | 25 to 45 % | 40 to 60 % | 55 to 80 % | 70 to 95 % | 80 to 100 % | share of the budget base a bot may spend; each bot keeps its own place in the band |
+
+Why some rows look "backwards": a careless bot is easy, not a deep one. At 0 % the loops are a little smaller (0.75) but
+the leash is off, the margins are thin and the reactions slow, so the bot is caught far from home; at 100 % the loops have
+their full size inside a tight leash (11 u, inside the 16 u view) with wide margins. Shyness and personal space make the
+weak bots harmless at home: before them, the main killer of the reference player at 0 % was a guardian that walked over
+its trail while "patrolling" (no attack was involved). The 4 u of personal space left at the top is not timidity: land
+taken under a bot's head leaves it outside next to the taker, and a cut 1 u behind the head is lethal.
+
+### 16.3 Thresholds
+
+| From | What switches on | Constant |
+|---|---|---|
+| 10 % | walks to the field bonuses (Boost, Shield) | `BonusesFrom` |
+| 15 % | line-up: Conqueror, Guardian, Opportunist (below: Guardian, Conqueror, Guardian) | `OpportunistFrom` |
+| 20 % | uses the lasso (ring pickup, pocket curl) | `LassoFrom` |
+| 25 % | chases a long trail it cannot cut yet (below: only cuts that are possible now) | `ChaseFrom` |
+| 35 % | intercepts an intruder ahead of its head | `InterceptFrom` |
+| 40 % | line-up: Conqueror, Guardian, Hunter | `HunterFrom` |
+| 50 % | blocking strike (the lethal cut ahead of a victim running home); follows two enemies at a time instead of one | `BlockFrom`, `TwoFocusFrom` |
+| 60 % | stalks: gets in position before a strike is possible | `StalkFrom` |
+| 65 % | line-up: Conqueror, Opportunist, Hunter | `NoGuardianFrom` |
+| 70 % | counter attacks an exposed enemy instead of running home | `CounterFrom` |
+| 80 % | watches its way home: an enemy that can get onto it before the bot is home is a threat | `WatchWayHomeFrom` |
+| 85 % | line-up: Hunter, Conqueror, Hunter | `TwoHuntersFrom` |
+
+`BotFactory.NoHunterBelow` and `BotFactory.TwoHuntersFrom` still exist and now equal `HunterFrom` and `TwoHuntersFrom`.
+
+### 16.4 The speed handicap and the spark
+
+`SimConfig.PawnSpeedFactors` (double[], by player index, null by default): a factor of the tick speed product of that
+player, like `SpeedMultiplier` and Conduction (`EventResolver`, step 1). Null is never read, so the simulation is bit
+identical to the one before it existed; an array of ones gives the same state hash as null (tested); a shorter array
+leaves the other players at 1; an entry that is not finite and above 0 makes the `Simulation` constructor throw; an
+entry above 1 (the game gives none) counts in the HeadGrace check like any other speed bonus. The border ride and the
+Boost bonus multiply the slowed step as they multiply any other.
+
+DECISION: the spark ignores the handicap. A spark keeps `SparkSpeedOf(the victim's SpeedMultiplier and Boost)`, 10.8 u/s
+in a classic round, whatever the pawn speed factor of its victim. On a pawn slowed to 0.80 the gap closes at 10.8 - 4.8
+= 6.0 u/s instead of 4.8 u/s, and the pawn also needs 25 percent longer to get home: a cut on a slowed bot kills it
+far more often. This is on purpose: at low difficulty the bots must be easy to eliminate, and the alternative (a spark
+slowed with its victim) would have left the escape odds of a slowed bot exactly as they are at 100 %.
+
+What reads what:
+
+- `SimView.EffectiveSpeed(i)`, `HomeSpeedOf(i)` and the new `MoveSpeedMultiplier(i)` INCLUDE the factor: this is how fast
+  the pawn really moves. The bot plans with them (its loops, its time home, the end of round budget, the steering guard
+  of a bot without SelfCross), and reads the real speed of every enemy the same way.
+- `SimView.TotalSpeedMultiplier(i)` does NOT include it (it is what the player earned: kill boosts and the Boost bonus;
+  the HUD and the speed effects of the runtime read it, so a slowed bot shows no effect), and neither does the new
+  `SimView.SparkSpeedFor(i)` (the speed of the spark a cut would spawn). A bot that weighs a strike on a slowed victim
+  therefore uses the right closing speed, `SparkSpeedFor - EffectiveSpeed`.
+- `SimView.SparkCatchEta(i)` uses the slowed pawn speed. `SimView.PawnSpeedFactorOf(i)` returns the factor.
+- The legacy brain (`-bots legacy`) is slowed too (the handicap is the pawn's) but does not know it: it only has to
+  stay sane.
+
+### 16.5 What keeps 100 % beatable
+
+No reaction under 0.22 s whatever the skill or the direction of the threat (`MinReactionFloor`, applied last in
+`ReactionFor`; the personality table alone would allow 0.11 s). A mistake on about 7 percent of the threats. A strike aim
+error of 0.04 rad and a steering dead band of 0.06 rad. The human's top speed, never more. At most 100 percent of the
+budget base in skills, and never the shared Boost and Shield nodes, so never more skills than the human could own. The
+gentle first round (`HumanAttackScale` 0.3) is unchanged and independent of the difficulty.
+
+### 16.6 Measured
+
+Probe (dotnet Release, compiled from the Core sources, outside the project): player 0 is a fixed REFERENCE that stands
+for the human, a V2 brain that the difficulty never touches (an Opportunist drawn around its archetype, Skill pinned to
+0.5, flagged as the human so that the human focus of the bots applies to it), against the three bots the game builds for
+a real round at one difficulty (`BotFactory.Create`, `BotFactory.SpeedFactors`, `BotSkillDraw.Skills` with the
+difficulty). 900 s rounds, border ride on, conquest goal 100 %. "Campaign" is the skill tree mode as the campaign plays
+it: the difficulty d stands for 45 d conquered countries, so the reference has 3 credits per country and spends them all
+on random purchases, and the bots draw their skills with the share of d. "Flat" is the mode without the skill tree (no
+skill, crossing the own trail is safe). Countries: France, Germany, Italy, Sweden and Luxembourg at the default size. A
+win is rank 1 at the end of the round (most land, sole survivor or conquest).
+
+Campaign mode, the reference's win rate / survival rate / share of the conquerable land at the end:
+
+| Difficulty | Default arena (120 rounds per point) | Countries (100 rounds per point) | Old model, default arena / countries (40 rounds, win rate) |
+|---|---|---|---|
+| 0 % | 85 % / 86 % / 57 % | 81 % / 81 % / 55 % | 75 % / 62 % |
+| 25 % | 76 % / 78 % / 58 % | 74 % / 74 % / 51 % | 65 % / 60 % |
+| 50 % | 48 % / 51 % / 39 % | 62 % / 63 % / 50 % | 62 % / 62 % |
+| 75 % | 32 % / 39 % / 29 % | 40 % / 43 % / 41 % | 42 % / 42 % |
+| 100 % | 20 % / 23 % / 17 % | 23 % / 27 % / 23 % | 12 % / 20 % |
+
+Flat mode (60 rounds per point; the countries row of 50, 75 and 100 % with 150 rounds):
+
+| Difficulty | Default arena | Countries |
+|---|---|---|
+| 0 % | 90 % / 95 % / 57 % | 87 % / 87 % / 59 % |
+| 25 % | 78 % / 85 % / 41 % | 92 % / 92 % / 50 % |
+| 50 % | 50 % / 82 % / 21 % | 49 % / 68 % / 25 % |
+| 75 % | 38 % / 73 % / 12 % | 27 % / 57 % / 16 % |
+| 100 % | 15 % / 63 % / 8 % | 23 % / 67 % / 14 % |
+
+Other figures of the campaign runs on the default arena, from 0 to 100 %: cuts suffered by the reference per round 0.17,
+0.62, 2.36, 2.62, 3.59 (none of them deliberate at 0 %: no bot starts an attack on the human there); attacks started on the
+reference per round 0, 0.8, 6.1, 10.6, 15.6; bots killed by the reference per round 1.57, 1.78, 1.17, 0.72, 0.58; mean
+land of a bot at the end 5, 5, 11, 19, 27 %; bots alive at the end (of 3) 1.2, 0.8, 1.0, 1.0, 1.2.
+
+Reading. The target shape holds in the four series: the reference wins four rounds in five or more at 0 %, about every
+other round around 50 % (48 and 62 % in campaign mode, 50 and 49 % flat), and a clear minority that is not zero at
+100 % (15 to 23 %). The win rate never goes up with the difficulty beyond the noise of the sample (one standard error is
+4 to 6 points; the 87 then 92 % of the flat countries series at 0 and 25 % are the same value). The old model was flat
+from 0 to 50 % (75, 65, 62 %, and 62, 60, 62 % on the countries) and then fell off a cliff; its rounds at 0 % were a
+bloodbath that ended in 36 s on a country, with the reference dead in one round out of three.
+
+Limits of this evidence. The reference is a bot, not a person: the scale is relative, and the absolute numbers will move
+with real players (a beginner is weaker than the reference, so the low end is probably harder for him than 85 % says).
+At 0 % the reference loses mostly by its own doing (in campaign mode it has no credit yet, so crossing its own trail is
+lethal: 8 of its 17 deaths in 120 rounds). In flat mode the survival rate of the reference is not monotonic at the top
+(57 % at 75 %, 67 % at 100 % on the countries) although its win rate still falls: the sharpest bots take fewer risks, so
+they kill a little less and win on land instead. On the countries the 50 % point is easier than on the default arena.
+Nobody played it: the feel of each step (speed handicap, shy bots) has to be judged in the game.
+
+### 16.7 A defect found while measuring: the endless border ride
+
+Not a difficulty lever, but found by the country probe and fixed in the same pass because it made rounds unusable. With
+the border ride on, a V2 bot (whatever its difficulty: it happened to the reference) that returned home through a pocket
+of a concave country boundary could shuttle there for ever: every heading at home pushed into the rim, each new input
+reversed the ride, the head moved 18 u/s back and forth over 0.3 u and its trail grew without end (1300 u after 4
+minutes in France, seed 2), which also made every tick of the simulation slower and slower. Now a returning bot that
+rides the boundary and has not come 0.25 u closer to home for 1.5 s holds the tangent heading for 1 s (it follows the
+boundary one way, `AiController.Steer`, `AiPlanner.UpdateReturnTarget`), then aims at home again, and so on until it gets
+out. It never triggers while the way home gets shorter: the 16 reference state hashes are unchanged. No isolated test
+(it needs a country polygon); the country probe ran it.
+
+### 16.8 Tests
+
+`AiDifficultyTests` (new, 10 tests): the monotonic contract over the whole range, the two ends of the scale and every
+threshold, a personality that gets harder step by step and one that never met the difficulty stays neutral, the speed
+factor (null and ones are the untouched simulation, the pawn is slowed and not its spark, bad values are rejected), the
+budget share (grows with the difficulty, a higher difficulty owns a superset, never a shared node), and a small end to
+end check (the reference owns more land against 0 % than against 100 %). Updated in `AiAdvancedTests` because they pinned
+the numbers of the old mapping: `Ai_DifficultyMovesSkillHumanFocusAndTheLineup`, `Ai_CutReactionFollowsDifficulty`,
+`Ai_DifficultyControlsDangerAndExcursions`, `Ai_ThreatReturnWaitsForConfiguredReaction`. No test of the simulation and no
+pinned hash was touched. Full Core suite: 687 passed (677 before, plus the 10 new ones), 10 minutes on an idle machine.
+
+Not verified: the Unity compile of `GameSession.cs` (`CreateRound`, `TreeSkills`), anything in a running game (nobody
+played a round at any difficulty), the legacy brain with the speed handicap, and the two new files have no `.meta` yet
+(Unity writes them at the next import).

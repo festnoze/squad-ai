@@ -54,6 +54,13 @@ namespace PainterIO.Runtime
         public const float SideButtonX = 185f;
         public const float SideButtonWidth = 340f;
         public const float SideButtonHeight = 104f;
+        /// <summary>
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md section 7): the round skill tree button sits right of JOUER, this far
+        /// from the center and this much above JOUER's center (its label hangs under it).
+        /// </summary>
+        public const float TreeButtonX = 420f;
+        public const float TreeButtonRise = 10f;
+        public const float TreeButtonSize = 150f;
         public const float CardWidth = 290f;
         public const float CardHeight = 250f;
         public const float CardSpacing = 320f;
@@ -153,6 +160,14 @@ namespace PainterIO.Runtime
         private readonly Image[] swatchRings = new Image[4];
         private float playPulse;
         private bool interactable = true;
+
+        // Skill tree button (rule v2.1): shown in skill tree mode, with a badge counting the nodes the player can buy now.
+        private readonly RectTransform treeButton;
+        private readonly Image treeGlow;
+        private readonly RectTransform treeBadge;
+        private readonly Text treeLabel, treeBadgeText;
+        private bool treeDirty = true;
+        private int treeAffordable;
 
         public MenuScreen(UiRoot root) : base(root, "Menu", UiRoot.MenuOrder)
         {
@@ -290,6 +305,48 @@ namespace PainterIO.Runtime
             SideButton("Powers", SideButtonX, OnPowers, out powersLabel);
             bestLine = UiKit.Label(Safe, "Best", 40, UiKit.WithAlpha(UiKit.Light, 0.9f), TextAnchor.MiddleCenter);
             UiKit.Place(bestLine.rectTransform, UiKit.BottomCenter, new Vector2(0f, BestY), new Vector2(1000f, 60f));
+
+            // Rule v2.1: the skill tree button, a round emblem right of JOUER (glow, shadow, light rim, navy face, the core
+            // emblem), its label under it and a saffron badge with the number of nodes the player can buy now.
+            treeButton = UiKit.Rect("SkillTree", Safe);
+            UiKit.Place(treeButton, UiKit.BottomCenter, new Vector2(TreeButtonX, PlayY + TreeButtonRise), new Vector2(TreeButtonSize, TreeButtonSize));
+            treeGlow = UiKit.Img(treeButton, "Glow", SkillTreeArt.GlowSprite, UiKit.WithAlpha(UiKit.Saffron, 0f));
+            UiKit.Place(treeGlow.rectTransform, UiKit.Center, Vector2.zero, new Vector2(TreeButtonSize * 1.9f, TreeButtonSize * 1.9f));
+            Image treeShadow = UiKit.Img(treeButton, "Shadow", UiKit.CircleSprite, UiKit.WithAlpha(UiKit.Navy, 0.6f));
+            UiKit.Place(treeShadow.rectTransform, UiKit.Center, new Vector2(0f, -9f), new Vector2(TreeButtonSize + 8f, TreeButtonSize + 8f));
+            Image treeRim = UiKit.Img(treeButton, "Rim", UiKit.CircleSprite, UiKit.WithAlpha(UiKit.Light, 0.92f));
+            UiKit.Place(treeRim.rectTransform, UiKit.Center, Vector2.zero, new Vector2(TreeButtonSize + 10f, TreeButtonSize + 10f));
+            Button treeFace = UiKit.Btn(treeButton, "Face", new Vector2(TreeButtonSize, TreeButtonSize), UiKit.PanelNavy, TreeButtonSize * 0.5f, 0,
+                                        UiKit.Light, OnSkillTree, out _);
+            Image treeFaceImage = (Image)treeFace.targetGraphic;
+            treeFaceImage.sprite = UiKit.CircleSprite;
+            treeFaceImage.type = Image.Type.Simple;
+            UiKit.Stretch((RectTransform)treeFace.transform);
+            Texture2D emblem = SkillTreeArt.Core;
+            if (emblem != null)
+            {
+                RectTransform emblemRect = UiKit.Rect("Emblem", treeFace.transform);
+                UiKit.Place(emblemRect, UiKit.Center, Vector2.zero, new Vector2(TreeButtonSize * 0.9f, TreeButtonSize * 0.9f));
+                var emblemImage = emblemRect.gameObject.AddComponent<RawImage>();
+                emblemImage.texture = emblem;
+                emblemImage.raycastTarget = false;
+            }
+            else
+            {
+                // No emblem image: the drawn icon of a spreading territory.
+                Image drawn = UiKit.Img(treeFace.transform, "Emblem", TraitIcons.ForPower(PowerIds.Propagation), UiKit.Light);
+                UiKit.Place(drawn.rectTransform, UiKit.Center, Vector2.zero, new Vector2(TreeButtonSize * 0.62f, TreeButtonSize * 0.62f));
+            }
+            treeLabel = UiKit.Label(treeButton, "Label", 32, UiKit.WithAlpha(UiKit.Light, 0.92f), TextAnchor.MiddleCenter);
+            UiKit.Place(treeLabel.rectTransform, UiKit.Center, new Vector2(0f, -(TreeButtonSize * 0.5f + 28f)), new Vector2(240f, 44f));
+            Image badge = UiKit.Img(treeButton, "Badge", UiKit.CircleSprite, UiKit.Saffron);
+            treeBadge = badge.rectTransform;
+            UiKit.Place(treeBadge, UiKit.Center, new Vector2(TreeButtonSize * 0.37f, TreeButtonSize * 0.37f), new Vector2(54f, 54f));
+            UiKit.AddShadow(badge.gameObject);
+            treeBadgeText = UiKit.Label(treeBadge, "Count", 32, UiKit.Navy, TextAnchor.MiddleCenter, false);
+            UiKit.Stretch(treeBadgeText.rectTransform);
+            treeButton.gameObject.SetActive(false);   // RefreshTreeButton shows it in skill tree mode
+            SkillProgress.Changed += OnSkillsChanged;
         }
 
         /// <summary>A small navy pill under JOUER (drop shadow and label), x center from the screen center.</summary>
@@ -325,6 +382,8 @@ namespace PainterIO.Runtime
             playLabel.text = Strings.Get("menu.play");
             optionsLabel.text = Strings.Get("menu.options");
             powersLabel.text = Strings.Get("menu.powers");
+            if (treeLabel != null) treeLabel.text = Strings.Get("skilltree.menu");
+            treeDirty = true;   // the skill tree option may have changed (SaveData.Changed relabels every screen)
             int wins = SaveData.Wins;
             bestLine.text = Strings.Format("menu.best", Strings.Area(SaveData.BestArea), Strings.Count("menu.wins", wins));
         }
@@ -351,10 +410,74 @@ namespace PainterIO.Runtime
             playPulse += dt;
             float p = 1f + 0.025f * Mathf.Sin(playPulse * 2.6f);
             playRect.localScale = new Vector3(p, p, 1f);
+            TickTreeButton();
         }
+
+        /// <summary>
+        /// Rule v2.1: the skill tree button is shown only in skill tree mode; when at least one node is affordable its
+        /// badge shows how many and the button glows and pulses.
+        /// </summary>
+        private void TickTreeButton()
+        {
+            if (treeButton == null) return;
+            if (treeDirty) RefreshTreeButton();
+            if (!Visible || treeAffordable <= 0) return;
+            float wave = 0.5f + 0.5f * Mathf.Sin(playPulse * 3.4f);
+            treeGlow.color = UiKit.WithAlpha(UiKit.Saffron, 0.25f + 0.35f * wave);
+            float s = 1f + 0.12f * wave;
+            treeBadge.localScale = new Vector3(s, s, 1f);
+        }
+
+        private void RefreshTreeButton()
+        {
+            treeDirty = false;
+            bool on = false;
+            int count = 0;
+            try
+            {
+                on = SkillProgress.TreeOn;
+                if (on)
+                {
+                    IReadOnlyList<SkillNode> nodes = SkillTree.Nodes;
+                    for (int k = 0; k < nodes.Count; k++)
+                    {
+                        if (SkillProgress.CanBuy(nodes[k])) count++;
+                    }
+                }
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Skill tree button refresh failed: " + e.Message);
+            }
+            treeAffordable = count;
+            treeButton.gameObject.SetActive(on);
+            treeBadge.gameObject.SetActive(count > 0);
+            treeBadgeText.text = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            treeGlow.enabled = count > 0;
+            treeGlow.color = UiKit.WithAlpha(UiKit.Saffron, count > 0 ? 0.3f : 0f);
+            treeBadge.localScale = Vector3.one;
+        }
+
+        private void OnSkillsChanged()
+        {
+            // The screen may outlive its objects (an EditMode test destroys the UiRoot): unsubscribe then.
+            if (treeButton == null)
+            {
+                SkillProgress.Changed -= OnSkillsChanged;
+                return;
+            }
+            treeDirty = true;
+        }
+
+        /// <summary>Number of nodes the badge of the skill tree button counts (tests, probe).</summary>
+        internal int TreeAffordableCount => treeAffordable;
+
+        /// <summary>True when the skill tree button is shown (tests, probe).</summary>
+        internal bool TreeButtonShown => treeButton != null && treeButton.gameObject.activeSelf;
 
         protected override void OnShow()
         {
+            treeDirty = true;
             // Shown from another state: the cover starts clear and tracks the current attract simulation.
             coverAlpha = 0f;
             sinceRestart = float.PositiveInfinity;
@@ -678,6 +801,12 @@ namespace PainterIO.Runtime
         private void OnPowers()
         {
             if (Root != null) Root.OpenPowers();
+        }
+
+        /// <summary>Rule v2.1: opens the skill tree screen.</summary>
+        private void OnSkillTree()
+        {
+            if (Root != null) Root.OpenSkillTree();
         }
     }
 }

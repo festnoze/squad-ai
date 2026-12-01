@@ -47,6 +47,8 @@ namespace PainterIO.Runtime
         private HumanOutcome outcome;
         private float shownAt = -10f;
         private float appear;
+        // Rule v2.1: set when the results show a counted victory on a country in skill tree mode; taken by whoever opens the tree.
+        private bool treePending;
 
         public ResultsScreen(UiRoot root) : base(root, "Results", UiRoot.ResultsOrder)
         {
@@ -105,7 +107,43 @@ namespace PainterIO.Runtime
             outcome = o;
             shownAt = Time.unscaledTime;
             appear = 0f;
+            treePending = TreeDueAfter(o);
             Fill();
+        }
+
+        /// <summary>
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md section 7): true when the skill tree must open before the country
+        /// screen: the skill tree option is on and the round is a counted victory on a country (the rule of
+        /// EuropeProgress.OnRoundResults: a real round on a country, stats-valid settings, the human first). Never
+        /// after a defeat, nor with the option off.
+        /// </summary>
+        private bool TreeDueAfter(HumanOutcome o)
+        {
+            try
+            {
+                GameDirector d = Director;
+                GameSession s = Session;
+                if (o == null || d == null || s == null || s.IsAttract || d.SelectedCountry == null) return false;
+                if (!SkillProgress.TreeOn) return false;
+                bool tuned = SaveData.TuningModified || LaunchArgs.HasTuningOverride;
+                return EuropeProgress.IsCountedWin(s.CountsForStats, tuned, o);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Skill tree check after the round failed: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// True once per counted victory, while the skill tree was not opened for it yet (UiRoot calls it when the
+        /// results are left: the Escape / Android back path skips the main button).
+        /// </summary>
+        internal bool TakeTreePending()
+        {
+            bool pending = treePending;
+            treePending = false;
+            return pending;
         }
 
         protected override void OnShow()
@@ -338,12 +376,17 @@ namespace PainterIO.Runtime
             else OnReplay();
         }
 
-        /// <summary>Rule v1.7: "PAYS SUIVANT" goes on to the country screen, whatever the outcome.</summary>
+        /// <summary>
+        /// Rule v1.7: "PAYS SUIVANT" goes on to the country screen, whatever the outcome. Rule v2.1: after a counted
+        /// victory in skill tree mode the skill tree opens first, and the country screen follows when it closes.
+        /// </summary>
         private void OnNextCountry()
         {
             if (!AcceptsInput) return;
             GameDirector d = Director;
-            if (d != null) d.ToCountryScreen();
+            if (d == null) return;
+            if (TakeTreePending() && Root != null && Root.OpenSkillTree(() => d.ToCountryScreen())) return;
+            d.ToCountryScreen();
         }
     }
 }

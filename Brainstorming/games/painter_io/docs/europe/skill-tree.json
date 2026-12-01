@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "proposition",
+  "status": "superseded by Assets/Scripts/Core/Skills/SkillTree.cs (rule v2.1, docs/skills/SKILLS_CONTRACT.md); kept for history only",
   "locale": "fr-FR",
   "design": {
     "scope": "Les huit pouvoirs de la campagne Europe. Les réglages de manche et les règles de base sont hors de l’arbre.",

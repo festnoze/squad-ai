@@ -150,6 +150,9 @@ namespace PainterIO.Runtime
                 case PowerIds.KillInheritance: return KillInheritance;
                 case PowerIds.BoostBonus: return KillSpeedBoost;
                 case PowerIds.ShieldBonus: return KillShield;
+                // Rule v2.1: the two skills of the tree that have no row in the page share the drawings of their trait.
+                case SkillIds.KillSpeedBoost: return KillSpeedBoost;
+                case SkillIds.KillShield: return KillShield;
                 case PowerIds.SparkSpeed: return SparkSpeed;
                 case PowerIds.RoundDuration: return RingInterval;
                 case PowerIds.Lasso: return LassoIcon;

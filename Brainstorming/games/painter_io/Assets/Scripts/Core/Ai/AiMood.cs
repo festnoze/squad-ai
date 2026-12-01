@@ -73,7 +73,7 @@ namespace PainterIO.Core
             {
                 confidence += 0.5;
                 fear -= 0.3;
-                if (hasBoost) boostUntil = t + BoostChainSeconds;
+                if (killSpeedBoost) boostUntil = t + BoostChainSeconds;
             }
             if (me.CutsMade > prevCuts) confidence += 0.25;
 
@@ -194,13 +194,14 @@ namespace PainterIO.Core
 
             // Biome play (M2-7).
             marginExtra = 0.0;
-            if (inheritShare > 0.0)
+            if (threatIndex >= 0 && view.Config.Skills[threatIndex].HasInheritance)
             {
-                // Fire: a big bot has more to lose (and its death feeds the killer), so it keeps a wider margin.
+                // KillInheritance of the enemy that threatens the trail (rule v2.1: its own skill): a big bot has more to
+                // lose (and its death feeds the killer), so it keeps a wider margin. The margin is read only under a threat.
                 double share = ownCells / (double)Math.Max(1, view.Grid.ArenaCellCount);
                 marginExtra = 0.7 * AiTraits.Clamp((share - 0.12) / 0.25, 0.0, 1.0);
             }
-            boostChain = (hasBoost && (me.SpeedMultiplier > 1.0 + 1e-9 || t < boostUntil)) || me.Boosted;   // a Boost bonus plays like the chain
+            boostChain = (killSpeedBoost && (me.SpeedMultiplier > 1.0 + 1e-9 || t < boostUntil)) || me.Boosted;   // a Boost bonus plays like the chain
             if (boostChain) depthScale *= 1.25;      // Electric: a deeper loop while the chain lasts
             if (me.Shielded && me.ShieldEnd - t > 1.0)
             {
@@ -219,7 +220,12 @@ namespace PainterIO.Core
         {
             double m = 1.0;
             if (t < grudgeUntil[i]) m *= AiTraits.GrudgeFactor;
-            if (i == leaderIndex && i != self) m *= 1.0 + 0.25 + 0.2 * eff.Aggression;
+            if (i == leaderIndex && i != self)
+            {
+                double lead = 1.0 + 0.25 + 0.2 * eff.Aggression;
+                // Difficulty (section 16): the weaker bots do not gang up on the leader (LeaderFocus 1 = the full bias).
+                m *= traits.LeaderFocus >= 1.0 ? lead : 1.0 + (lead - 1.0) * Math.Max(0.0, traits.LeaderFocus);
+            }
             return m;
         }
     }

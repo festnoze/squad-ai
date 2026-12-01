@@ -146,7 +146,65 @@ Core trait, give the row its `TraitId` and `traitParam` 1 / 2 on its values; `Re
 - Border ride, severed territory, bridge band, conquest goal, spark factor: the matching `SimConfig` fields.
 - Bot difficulty: `AiTraits.ApplyDifficulty` (see BOT_AI_V2.md section 15.6).
 
+## Skill tree mode (rule v2.1, 2026-12-01)
+
+Binding document: `docs/skills/SKILLS_CONTRACT.md`. The player reads "Compétences" / "Skills" everywhere (menu button, page
+title, group title, reset warning); the code keeps its names (`PowerSettings`, `PowerIds`, `PowersPanel`, the `power.*` keys).
+
+Two options sit at the top of the page (`OptionRowView`, not rows of `PowerSettings.All`):
+
+| Option | Property | Default | Strings keys |
+|---|---|---|---|
+| Arbre de compétences / Skill tree | `SkillProgress.TreeOn` | on | `power.option.tree.name` / `.desc` |
+| Mélange de biomes / Biome mix | `SkillProgress.BiomeMixOn` | off | `power.option.mix.name` / `.desc` |
+
+Both are saved through `SaveData.GetPowerBool` / `SetPowerBool` (so they raise `SaveData.Changed`) and go back to their
+defaults with `PowerSettings.ResetToDefaults()`.
+
+`PowerSettings.TreeActive(commandLine = true)`: the option is on and no command line flag forces the skills of the round
+(`-classic`, `-traits`, `-trait`, `-lasso`). With one of those flags every round keeps the global behaviour described above,
+so probes and scripted runs are unchanged.
+
+When the tree is active:
+
+- `PowerSettings.Resolve()` returns `TreeMode == true`, `Traits` classic (no skill trait, no Inertia), lasso and bonuses off;
+  the base rules (spark speed, border ride, severed territory, bridge band, conquest goal) are still the page's.
+- `GameSession.RoundConfig(seed, lasso)`, `CreateRound` and the attract match set `SimConfig.Skills` with
+  `GameSession.TreeSkills(seed, playerCount, humanIndex)`: the human gets `SkillProgress.HumanSkills()`, every other player
+  `BotSkillDraw.Skills(seed, index, SkillProgress.BotCredits, humanSkills)` (its own draw, plus the human's field bonus
+  values: the two bonuses are shared, on the field for everyone). In the attract match every player is a bot. The
+  `lassoEnabled` argument is ignored. `LassoMode.PerExit` stays.
+- `ResolvedPowers.CapSpeedFor(skills)` lowers the border ride factor when the fastest player of the round (Conduction x
+  kill speed cap x Boost x border ride) would outrun what the Simulation's HeadGrace check allows; `GameSession` calls it
+  before `ApplyTo` and before `Matches`.
+- `GameSession.SkillsKey` is the text of every participant's skills (null for a round of the page's rules).
+  `GameSession.RefreshAttractTraits` restarts the attract match when the mode, the skills its players would get or a base
+  rule changed; `GameDirector` calls it on `SaveData.Changed` and on `SkillProgress.Changed` (purchase, refund, credits).
+  `ResolvedPowers.Matches` compares only the base rules in tree mode.
+- The page greys and locks what the tree overrides: the preset buttons and the rows of `PowerSettings.OverriddenByTree`
+  (groups `BiomePower`, `FieldBonus`, `Lasso`: the biome powers, both bonuses, safe self-crossing and the lasso). Their
+  description reads `power.tree_overrides`. The base rules, the round rows and the bot difficulty stay active.
+
+Reading a skill for ONE player in the runtime: `GameSession.SkillsOf(player)` (or the static `SkillsOf(sim, player)`),
+`SimConfig.ContactRadiusOf(i)` / `HomeSpeedFactorOf(i)`, `SimView.CanPickBonus(i, type)`. In a tree round the global fields
+of `Simulation.Config` (`Traits`, `ContactScale`, `LassoEnabled`, `BoostBonus`, ...) are only a summary ("at least one player
+has it, strongest value"): never show them for a given player. Always build a config from scratch (`RoundConfig`), never
+from a running `Simulation.Config` (its `Skills` is always filled).
+
+Texts of the two skills of the tree that have no row: `power.KillSpeedBoost.name` / `.desc` ("Élan" / "Momentum") and
+`power.KillShield.name` / `.desc` ("Sang-froid" / "Cold blood"); `PowerHelpContent.Description` and `TraitIcons.ForPower`
+answer for both ids.
+
+Biome mix: `GameSession.CharacterBiome(playerIndex)` is the biome whose character a player shows (`PearlView`: portrait,
+face texture, face geometry, recolor rules). The round's biome for the human and whenever the option is off; with the option
+on, the bots share a shuffle of the three biomes seeded by the round seed (`GameSession.CharacterDraw`). The territory
+material, the decor, the sounds and the palette keep the round's biome.
+
 ## Stale runtime tests (not run, not rewritten)
+
+Since rule v2.1 the skill tree is on by default, so every runtime test that expects `CreateRound`, `RoundConfig(seed, lasso)`
+or `CreateAttract` to carry the page's switches (or a row of the page to be active) must first set `SkillProgress.TreeOn = false`.
+
 
 These EditMode tests describe the pre-v2.0 biome rules and need to be rewritten or deleted together with the old UI:
 `WaveD_TraitsInfraTests` (per-biome `Resolve`, matrix, `BiomeRulesOn`, `CreateRound` / `CreateAttract` biome traits),

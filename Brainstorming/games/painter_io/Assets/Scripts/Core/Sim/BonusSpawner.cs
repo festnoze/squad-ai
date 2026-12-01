@@ -14,6 +14,10 @@ namespace PainterIO.Core
     /// live head is at least BonusMinHeadDistance away and the other bonus is at least 2 u away; with a live human the first
     /// 100 tries sample 6 to 22 u from its head. SimSetup.ForcedBonusPos wins when set. On failure the spawner retries at
     /// the next tick. The pickup itself is an event of the event engine (EventResolver, Kind.BonusPickup).
+    /// Rule v2.1 (per-player skills, docs/skills/SKILLS_CONTRACT.md): the config's BoostBonus and ShieldBonus are then the
+    /// summary of the players' skills (TraitRegistry.ApplySkills): a type is enabled when at least one player has it and its
+    /// SpawnInterval is the smallest positive interval those players ask. Only a player that has the bonus picks it up, and
+    /// the human's head is favoured only when the human is one of them.
     /// </summary>
     internal sealed class BonusSpawner
     {
@@ -83,7 +87,8 @@ namespace PainterIO.Core
             IReadOnlyList<PlayerState> players = sim.Players;
             PlayerState human = null;
             int hi = sim.HumanIndex;
-            if (hi >= 0 && hi < players.Count && players[hi].Alive) human = players[hi];
+            // Rule v2.1: with per-player skills the bonus is drawn near the human only when the human can pick it up.
+            if (hi >= 0 && hi < players.Count && players[hi].Alive && sim.CanPickBonus(hi, type)) human = players[hi];
 
             for (int k = 0; k < Tries; k++)
             {

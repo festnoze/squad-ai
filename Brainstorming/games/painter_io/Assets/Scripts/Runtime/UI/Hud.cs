@@ -412,7 +412,7 @@ namespace PainterIO.Runtime
                     if (e.Player != h) break;
                     double speedGain = e.Value - tally.SpeedMultiplier;
                     tally.SpeedMultiplier = Math.Max(tally.SpeedMultiplier, e.Value);
-                    RewardToast(e.Other, SpeedToast(speedGain, e.Value, SpeedCap(sim)), false);
+                    RewardToast(e.Other, SpeedToast(speedGain, e.Value, SpeedCap(sim, h)), false);
                     break;
                 case SimEventType.BoostStarted:
                     // Rule v2.0: the Boost field bonus (the chip shows the seconds left).
@@ -441,10 +441,12 @@ namespace PainterIO.Runtime
             return Strings.Format("toast.speed", TraitText.Percent(gain, Strings.Language));
         }
 
-        private static double SpeedCap(Simulation sim)
+        /// <summary>Rule v2.1: the cap of THAT player's KillSpeedBoost (its own skills), NaN when it has none.</summary>
+        private static double SpeedCap(Simulation sim, int player)
         {
-            TraitSpec spec = sim != null && sim.Config != null && sim.Config.Traits != null ? sim.Config.Traits.Get(TraitId.KillSpeedBoost) : null;
-            return spec != null ? spec.P2 : double.NaN;
+            if (sim == null || player < 0) return double.NaN;
+            PlayerSkills skills = GameSession.SkillsOf(sim, player);
+            return skills.HasKillSpeedBoost ? skills.KillSpeedBoostCap : double.NaN;
         }
 
         /// <summary>
@@ -619,18 +621,16 @@ namespace PainterIO.Runtime
         {
             double multiplier = 1.0, shieldLeft = 0.0, shieldDuration = TraitDefaults.KillShieldDuration, boostLeft = 0.0;
             double perKill = 0.0, cap = 0.0;
-            RuleTraits traits = sim.Config != null ? sim.Config.Traits : null;
-            TraitSpec boost = traits != null ? traits.Get(TraitId.KillSpeedBoost) : null;
-            if (boost != null)
+            // Rule v2.1: the chips show the human, so they read the HUMAN's skills (not a rule of the round).
+            PlayerSkills skills = hasHuman ? GameSession.SkillsOf(sim, h) : null;
+            if (skills != null && skills.HasKillSpeedBoost)
             {
-                perKill = boost.P1;
-                cap = boost.P2;
+                perKill = skills.KillSpeedBoostPerKill;
+                cap = skills.KillSpeedBoostCap;
             }
-            TraitSpec shield = traits != null ? traits.Get(TraitId.KillShield) : null;
-            if (shield != null) shieldDuration = shield.P1;
-            // Rule v2.0: the Shield field bonus has its own duration (the longer one when the kill reward exists too).
-            if (sim.Config != null && sim.Config.ShieldBonus.Enabled)
-                shieldDuration = shield != null ? Math.Max(shieldDuration, sim.Config.ShieldBonus.Duration) : sim.Config.ShieldBonus.Duration;
+            // The full length of a shield: the kill reward's and the Shield bonus's durations (the longer one with both).
+            if (skills != null && (skills.HasKillShield || skills.HasShield))
+                shieldDuration = Math.Max(skills.KillShieldDuration, skills.ShieldDuration);
             if (hasHuman && inPlay && sim.Players[h].Alive)
             {
                 multiplier = sim.View.TotalSpeedMultiplier(h);   // includes the Boost field bonus, whatever the biome

@@ -160,44 +160,32 @@ namespace PainterIO.Core
         }
     }
 
-    /// <summary>Checks imminent turns against the exposed trail when self-crossing is lethal.</summary>
+    /// <summary>
+    /// Last line of defence of a bot for which crossing its own exposed trail is lethal (rule v2.1: a player without the
+    /// SelfCross skill; before v2.1 the round's SelfCrossAllowed, which every player's skills repeat). Every tick it plays
+    /// the heading the brain wants HorizonSeconds ahead with the simulation's own movement; when that path crosses the
+    /// trail before it gets home, it steers at the nearest heading (15 degree steps, both sides) whose path does not. It
+    /// reads THAT player's skill, so in one round a bot with SelfCross steers freely and one without never crosses.
+    /// No randomness: the rare "easy mistake" that used to switch the guard off for a whole exit is gone (contract
+    /// section 5: a bot without SelfCross must never cross its own exposed trail).
+    /// </summary>
     internal sealed class SelfCrossGuard
     {
         private const double HorizonSeconds = 1.5;
-        private const double EasyMistakePerExit = 0.02;
-        private readonly ulong seed;
-        private readonly double difficulty;
         private readonly List<SelfCrossing> crossings = new List<SelfCrossing>();
         private readonly PlayerState projected = new PlayerState();
-        private Rng rng;
-        private int exitEpoch = -1;
-        private bool mistake;
 
-        public SelfCrossGuard(ulong seed, double difficulty)
+        /// <summary>True when crossing its own exposed trail eliminates that player.</summary>
+        internal static bool Lethal(SimView view, int playerIndex)
         {
-            this.seed = seed ^ 0xA342D65E17UL;
-            this.difficulty = AiTraits.Clamp(difficulty, 0.0, 1.0);
-            Reset();
-        }
-
-        public void Reset()
-        {
-            rng = new Rng(seed);
-            exitEpoch = -1;
-            mistake = false;
+            PlayerSkills skills = view.Config.SkillsOf(playerIndex);
+            return skills != null ? !skills.SelfCross : !view.Config.SelfCrossAllowed;
         }
 
         public double? Steer(SimView view, int playerIndex, double? desired)
         {
             PlayerState player = view.Player(playerIndex);
-            if (view.Config.SelfCrossAllowed || player.Home || player.Trail.Count < 2) return desired;
-            if (exitEpoch != player.Trail.Epoch)
-            {
-                exitEpoch = player.Trail.Epoch;
-                double probability = EasyMistakePerExit * Math.Max(0.0, 1.0 - 2.0 * difficulty);
-                mistake = probability > 0.0 && rng.NextDouble() < probability;
-            }
-            if (mistake) return desired;
+            if (player.Home || player.Trail.Count < 2 || !Lethal(view, playerIndex)) return desired;
 
             double target = desired ?? player.DesiredHeading;
             double bestTime = SafeTime(view, playerIndex, target);
@@ -225,7 +213,7 @@ namespace PainterIO.Core
             PlayerState player = view.Player(index);
             SimConfig config = view.Config;
             double dt = config.Dt;
-            double speed = config.PawnSpeed * view.TotalSpeedMultiplier(index);
+            double speed = config.PawnSpeed * view.MoveSpeedMultiplier(index);   // the bot's real speed (its difficulty handicap included)
             Vec2d position = player.Pos;
             projected.Heading = player.Heading;
             projected.DesiredHeading = desired;
@@ -239,8 +227,9 @@ namespace PainterIO.Core
             for (int i = 0; i < steps; i++)
             {
                 projected.Heading = Geo.MoveTowardsAngle(projected.Heading, desired, config.TurnRateRad * dt);
-                Vec2d next = config.BorderRide == BorderRideRule.On
-                    ? BorderRide.Move(config, view.Arena, projected, position, speed * dt, config.BorderHoldAngleRad, view.Time + i * dt, dt)
+                Vec2d next = view.CanBorderRide(index)
+                    ? BorderRide.Move(config, view.Arena, projected, position, speed * dt, config.BorderHoldAngleRad, view.Time + i * dt, dt,
+                                      view.BorderRideFactorOf(index))
                     : view.Arena.Step(position, Vec2d.FromAngle(projected.Heading) * (speed * dt), config.BorderHoldAngleRad);
                 if (player.Trail.SelfCrossings(position, next, 0.0, player.Trail.Length, crossings) > 0)
                 {

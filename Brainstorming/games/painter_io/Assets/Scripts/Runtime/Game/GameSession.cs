@@ -4,6 +4,10 @@
 // Rule v2.0 (contract 35, docs/powers_api.md): the biome holds no power. CreateRound / CreateAttract take every power from
 // PowerSettings.Resolve() (the saved settings plus the command line), whatever the biome; the attract match restarts itself
 // when its powers change (RefreshAttractTraits); the bot difficulty comes from PowerSettings.BotDifficulty.
+// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): with the skill tree on (PowerSettings.TreeActive) CreateRound, RoundConfig and
+// the attract match give each participant its own skills (SimConfig.Skills: the human's purchases, a seeded draw for each
+// bot, the human's field bonuses shared by everyone; TreeSkills). SkillsOf is what the runtime reads to show or decide something for ONE player; CharacterBiome is
+// the biome whose character a player shows (the "biome mix" option).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -36,12 +40,17 @@ namespace PainterIO.Runtime
         private bool closed;
         private float endedFor;
         private int attractRound;
+        private string skillsKey;
+        private ulong simSeed;
+        private int[] characterDraw;
 
         public GameSession(SimConfig config, SimSetup setup, IController[] controllers, bool isAttract)
         {
             if (config == null) throw new ArgumentNullException(nameof(config));
             if (controllers == null) throw new ArgumentNullException(nameof(controllers));
             this.config = config.Clone();
+            skillsKey = SkillsKeyOf(config.Skills);   // read before the Simulation fills its own config
+            simSeed = config.Seed;
             this.setup = setup;
             this.controllers = (IController[])controllers.Clone();
             IsAttract = isAttract;
@@ -113,9 +122,186 @@ namespace PainterIO.Runtime
         public bool RefreshAttractTraits()
         {
             if (!IsAttract || closed) return false;
-            if (PowerSettings.Resolve().Matches(Sim.Config)) return false;
+            ResolvedPowers powers = PowerSettings.Resolve();
+            // Rule v2.1: the tree mode and the skills it gives are compared too: the same seed is drawn again with the
+            // current state of the human's tree (the bots' budget base and the shared field bonuses) and the match
+            // restarts only when what its players would get differs.
+            PlayerSkills[] wanted = powers.TreeMode ? TreeSkills(simSeed, Sim.Players.Count, -1) : null;
+            if (wanted != null) powers.CapSpeedFor(wanted);   // as ApplyPowers does, so the border ride factor compares equal
+            if (SkillsKeyOf(wanted) == skillsKey && powers.Matches(Sim.Config)) return false;
             RestartAttract();
             return true;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Rule v2.1: per-participant skills and characters.
+
+        /// <summary>
+        /// Null when this session's simulation was built with the round's global rules (the page's switches, a scripted or
+        /// test config); else the text of every participant's skills ("P0: ... | P1: ..."), for logs and for
+        /// RefreshAttractTraits.
+        /// </summary>
+        public string SkillsKey => skillsKey;
+
+        /// <summary>The skills of that player in the running simulation (never null). See the static SkillsOf.</summary>
+        public PlayerSkills SkillsOf(int player) => SkillsOf(Sim, player);
+
+        /// <summary>
+        /// The biome whose CHARACTER that player shows (the portrait drawn by PearlView): the round's biome
+        /// (BiomeTheme.Current) for the human and whenever the "biome mix" option (SkillProgress.BiomeMixOn) is off; with
+        /// the option on, each bot gets a biome drawn from the round seed, stable for the whole simulation, the bots
+        /// sharing a shuffle of the three biomes so that up to three of them all differ. Only the character changes: the
+        /// territory material, the decor, the sounds and the palette stay the round's biome.
+        /// </summary>
+        public BiomeId CharacterBiome(int playerIndex)
+        {
+            BiomeId round = BiomeTheme.Current.Id;
+            if (playerIndex == HumanIndex || !SkillProgress.BiomeMixOn) return round;
+            int[] draw = characterDraw;
+            if (draw == null || playerIndex < 0 || playerIndex >= draw.Length) return round;
+            return BiomeTheme.Clamp(draw[playerIndex]);
+        }
+
+        /// <summary>
+        /// The character biome draw of a simulation: one BiomeId (as int) per player index. The players other than the
+        /// human take, in index order, the entries of a shuffle of the three biomes seeded by the round seed (the fourth
+        /// one starts the shuffle again). The human's entry is not used (CharacterBiome answers the round's biome).
+        /// </summary>
+        public static int[] CharacterDraw(ulong roundSeed, int playerCount, int humanIndex)
+        {
+            var draw = new int[Math.Max(0, playerCount)];
+            var order = new int[BiomeTheme.Count];
+            for (int k = 0; k < order.Length; k++) order[k] = k;
+            ulong seed;
+            unchecked
+            {
+                seed = roundSeed * 2862933555777941757UL + 0xB10E5UL;
+            }
+            var rng = new Rng(seed);
+            for (int k = order.Length - 1; k > 0; k--)
+            {
+                int j = rng.NextInt(k + 1);
+                int swap = order[k];
+                order[k] = order[j];
+                order[j] = swap;
+            }
+            int bot = 0;
+            for (int i = 0; i < draw.Length; i++)
+            {
+                if (i == humanIndex) continue;
+                draw[i] = order[bot % order.Length];
+                bot++;
+            }
+            return draw;
+        }
+
+        private static SimConfig fallbackConfig;
+        private static PlayerSkills fallbackSkills;
+
+        /// <summary>
+        /// The skills of that player in a running simulation: Simulation.Config.Skills[player] (the contract: always
+        /// filled, from the caller's array or with the round's global values). Never null: when the entry is missing
+        /// (index out of range) the round's global values answer (PlayerSkills.FromGlobal). Do not mutate the result.
+        /// </summary>
+        public static PlayerSkills SkillsOf(Simulation sim, int player)
+        {
+            if (sim == null) return NoSkills;
+            SimConfig c = sim.Config;
+            PlayerSkills s = c.SkillsOf(player);
+            if (s != null) return s;
+            if (!ReferenceEquals(fallbackConfig, c) || fallbackSkills == null)
+            {
+                fallbackConfig = c;
+                fallbackSkills = PlayerSkills.FromGlobal(c);
+            }
+            return fallbackSkills;
+        }
+
+        private static readonly PlayerSkills NoSkills = PlayerSkills.None;
+
+        /// <summary>
+        /// The skills of a round played with the skill tree, by player index: the human's purchases
+        /// (SkillProgress.HumanSkills) at humanIndex (-1: none, the attract match, where every player is a bot), and for
+        /// every other player the bot draw of that round seed and index (BotSkillDraw.Skills with the budget base
+        /// SkillProgress.BotCredits). The field bonuses are SHARED: a bot never draws them and every bot carries the
+        /// human's four bonus values, so a bonus the human owns is on the field for everyone, with the same spawn
+        /// interval and duration (also in the attract match, which takes the saved human's bonuses).
+        /// Bot difficulty (docs/BOT_AI_V2.md section 16): in a REAL round (humanIndex 0 or more) the share of the budget
+        /// base each bot may spend follows the round's difficulty (RoundDifficulty: 25 to 45 percent at 0, 80 to 100
+        /// percent at 1; BotSkillDraw.Skills with a difficulty). The attract match (humanIndex -1) keeps the plain 60 to
+        /// 100 percent draw: the campaign difficulty never applies to it.
+        /// </summary>
+        public static PlayerSkills[] TreeSkills(ulong roundSeed, int playerCount, int humanIndex)
+        {
+            var skills = new PlayerSkills[Math.Max(0, playerCount)];
+            PlayerSkills human = SkillProgress.HumanSkills();
+            int credits = SkillProgress.BotCredits;
+            bool realRound = humanIndex >= 0;
+            double difficulty = realRound ? RoundDifficulty(null) : 0.0;
+            for (int i = 0; i < skills.Length; i++)
+            {
+                if (i == humanIndex) skills[i] = human;
+                else if (realRound) skills[i] = BotSkillDraw.Skills(roundSeed, i, credits, human, difficulty);
+                else skills[i] = BotSkillDraw.Skills(roundSeed, i, credits, human);
+            }
+            return skills;
+        }
+
+        /// <summary>
+        /// Puts the saved powers into the config (PowerSettings.Resolve().ApplyTo) and, with the skill tree on, makes it a
+        /// tree round for playerCount players (humanIndex -1: every player is a bot): SimConfig.Skills = TreeSkills(
+        /// config.Seed, ...), no skill trait and no Inertia, LassoMode.PerExit, the border ride factor lowered when the
+        /// fastest of these players would outrun HeadGrace (ResolvedPowers.CapSpeedFor). The Simulation rewrites the
+        /// global skill fields of ITS config as the summary of the skills (TraitRegistry.ApplySkills); here they stay at
+        /// the tree mode values of Resolve (no lasso, no bonus). Returns the resolved powers.
+        /// </summary>
+        private static ResolvedPowers ApplyPowers(SimConfig config, int playerCount, int humanIndex)
+        {
+            ResolvedPowers powers = PowerSettings.Resolve();
+            PlayerSkills[] skills = powers.TreeMode ? TreeSkills(config.Seed, playerCount, humanIndex) : null;
+            if (skills != null) powers.CapSpeedFor(skills);
+            powers.ApplyTo(config);
+            config.Skills = skills;
+            return powers;
+        }
+
+        /// <summary>The text of a set of per-player skills ("P0: ... | P1: ..."), null for null (a round of the global rules).</summary>
+        public static string SkillsKeyOf(PlayerSkills[] skills)
+        {
+            if (skills == null) return null;
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < skills.Length; i++)
+            {
+                if (i > 0) sb.Append(" | ");
+                sb.Append('P').Append(i.ToString(CultureInfo.InvariantCulture)).Append(": ").Append(Describe(skills[i]));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>One participant's skills as a short invariant text ("conduction=1.3 arc=1.5 selfcross lasso"), "none" for a classic player.</summary>
+        public static string Describe(PlayerSkills s)
+        {
+            if (s == null) return "none";
+            var sb = new System.Text.StringBuilder();
+            void Add(string text)
+            {
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(text);
+            }
+            string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+            if (s.HasConduction) Add("conduction=" + N(s.HomeSpeedFactor));
+            if (s.ContactScale != 1.0) Add("arc=" + N(s.ContactScale));
+            if (s.HasCoalescence) Add("coalescence=" + N(s.CoalescenceMaxHoleArea));
+            if (s.HasPropagation) Add("propagation=" + N(s.PropagationInterval) + "/" + s.PropagationRings.ToString(CultureInfo.InvariantCulture));
+            if (s.HasInheritance) Add("inheritance=" + N(s.InheritanceShare));
+            if (s.HasKillSpeedBoost) Add("killspeed=" + N(s.KillSpeedBoostPerKill) + "/" + N(s.KillSpeedBoostCap));
+            if (s.HasKillShield) Add("killshield=" + N(s.KillShieldDuration));
+            if (s.SelfCross) Add("selfcross");
+            if (s.Lasso) Add("lasso");
+            if (s.HasBoost) Add("boost=" + N(s.BoostDuration) + "/" + N(s.BoostSpawnInterval));
+            if (s.HasShield) Add("shield=" + N(s.ShieldDuration) + "/" + N(s.ShieldSpawnInterval));
+            if (s.HasBorderRide) Add("borderride=" + N(s.BorderRideFactor));
+            return sb.Length > 0 ? sb.ToString() : "none";
         }
 
         /// <summary>True while the round waits for the human (Runner.Paused).</summary>
@@ -221,6 +407,12 @@ namespace PainterIO.Runtime
         /// A real round: human index 0 (ExternalController, Desired = null) + bots 1..3 (Balanced, Greedy, Aggressive).
         /// Config from Tuning, then the saved powers and settings (PowerSettings.Resolve: whatever the biome), then the
         /// command-line overrides; lassoEnabled is the lasso (the caller passes -lasso or the saved power); AwaitingStart = true.
+        /// Rule v2.1: with the skill tree on (PowerSettings.TreeActive) the human plays SkillProgress.HumanSkills() and each
+        /// bot the draw of its index plus the human's field bonuses (see TreeSkills, RoundConfig); lassoEnabled is then ignored.
+        /// Bot difficulty (docs/BOT_AI_V2.md section 16): the ONE value RoundDifficulty(country) sets everything about the
+        /// opponents: their brain and line-up (BotFactory.Create), their pawn speed (SimConfig.PawnSpeedFactors from
+        /// BotFactory.SpeedFactors: 0.80 at 0, 1 from 0.75 on; the human always 1) and, with the skill tree, the share of
+        /// the skill budget they spend (TreeSkills).
         /// </summary>
         public static GameSession CreateRound(ulong seed, bool lassoEnabled, EuropeCatalog.Country country = null)
         {
@@ -233,6 +425,8 @@ namespace PainterIO.Runtime
             {
                 controllers[i] = BotFactory.Create(Brain(), i, BotSeed(seed, i), gentle, false, difficulty);
             }
+            // The speed handicap of the opponents at low difficulty (null from 0.75 on: the simulation is then untouched).
+            config.PawnSpeedFactors = BotFactory.SpeedFactors(controllers.Length, 0, difficulty);
             var setup = new SimSetup
             {
                 PlayerCount = controllers.Length,
@@ -261,9 +455,10 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Bot difficulty of a round (docs/BOT_AI_V2.md M3-6 remapped by rule v2.0, 0..1): the command line "-aidiff 0.8" wins,
-        /// else the saved value of the PowerSettings row BotDifficulty (20 percent by default). There is no automatic mode and
-        /// the value does not depend on the campaign or on the country.
+        /// Bot difficulty of a round (docs/BOT_AI_V2.md section 16, 0..1): PowerSettings.BotDifficulty(), which answers the
+        /// command line "-aidiff 0.8" first, then the automatic value of the campaign while the skill tree is on, else the
+        /// saved percentage of the BotDifficulty row. The country is not read. CreateRound and TreeSkills apply this one
+        /// value to the brains, the line-up, the pawn speed and the skill budget of the opponents.
         /// </summary>
         public static double RoundDifficulty(EuropeCatalog.Country country)
         {
@@ -296,15 +491,19 @@ namespace PainterIO.Runtime
         /// conquest goal), whatever the biome; the round time from SaveData.RoundSeconds or -roundDuration. lassoEnabled overrides
         /// the lasso of the resolved powers. Always built from scratch (never from a previous Simulation.Config, which carries
         /// applied config traits).
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): with the skill tree on (PowerSettings.TreeActive: the option, and no
+        /// -classic / -traits / -trait / -lasso on the command line) the config is a tree round for Tuning.PlayerCount
+        /// players with the human at index 0: SimConfig.Skills is set (TreeSkills), Traits carries no skill trait and
+        /// no Inertia, lassoEnabled is ignored; only the base rules come from the page. Tree off: Skills stays null.
         /// </summary>
         public static SimConfig RoundConfig(ulong seed, bool lassoEnabled)
         {
             var config = new SimConfig { Seed = seed };
-            PowerSettings.Resolve().ApplyTo(config);
+            ResolvedPowers powers = ApplyPowers(config, Tuning.PlayerCount, 0);
             config.RoundDuration = FromSetting(SaveData.RoundSeconds);
             if (LaunchArgs.RoundDuration.HasValue) config.RoundDuration = LaunchArgs.RoundDuration.Value;
-            config.LassoEnabled = lassoEnabled && config.SelfCrossAllowed;
             config.LassoMode = LassoMode.PerExit;
+            if (!powers.TreeMode) config.LassoEnabled = lassoEnabled && config.SelfCrossAllowed;
             return config;
         }
 
@@ -355,8 +554,10 @@ namespace PainterIO.Runtime
         private static SimConfig AttractConfig(ulong seed)
         {
             var config = new SimConfig { Seed = seed };
-            PowerSettings.Resolve().ApplyTo(config);   // the menu preview plays the saved powers (round time and country size stay default)
-            config.LassoEnabled = (LaunchArgs.Lasso ?? SaveData.LassoOn) && config.SelfCrossAllowed;
+            // The menu preview plays the saved powers (round time and country size stay default). Rule v2.1: with the skill
+            // tree every player of the preview is a bot with the skills of its draw (and the human's shared bonuses).
+            ResolvedPowers powers = ApplyPowers(config, Tuning.PlayerCount, -1);
+            if (!powers.TreeMode) config.LassoEnabled = (LaunchArgs.Lasso ?? SaveData.LassoOn) && config.SelfCrossAllowed;
             return config;
         }
 
@@ -397,6 +598,8 @@ namespace PainterIO.Runtime
             }
             SimConfig next = AttractConfig(seed);
             SimRunner old = Runner;
+            skillsKey = SkillsKeyOf(next.Skills);
+            simSeed = seed;
             Sim = new Simulation(next, AttractControllers(seed), AttractSetup());
             var runner = new SimRunner(Sim) { Paused = old.Paused, TimeScale = old.TimeScale };
             old.Stepped -= OnStepped;
@@ -421,6 +624,7 @@ namespace PainterIO.Runtime
         {
             Runner = runner;
             int n = Sim.Players.Count;
+            characterDraw = CharacterDraw(simSeed, n, HumanIndex);
             exitStart = new double[n];
             lastExitDuration = new double[n];
             for (int i = 0; i < n; i++)

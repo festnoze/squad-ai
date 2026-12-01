@@ -244,7 +244,8 @@ namespace PainterIO.Runtime
                     if (selfCrossDone) selfCrossActive = false;
                     // Rule v2.0 (contract 35): with the Lasso power on, every exit earns a charge (no ring any more), so the
                     // lasso lesson starts at the first exit after the exit lesson was learnt (the ring pickup it used to wait for is gone).
-                    if (!lassoShown && !SaveData.TutLassoDone && SaveData.TutExitDone && s.Sim.Config.LassoEnabled
+                    // Rule v2.1: the lasso is a skill of each participant; the lesson is for a human that owns it.
+                    if (!lassoShown && !SaveData.TutLassoDone && SaveData.TutExitDone && s.SkillsOf(h).HasLasso
                         && s.Sim.Config.LassoMode == LassoMode.PerExit)
                     {
                         lassoShown = true;

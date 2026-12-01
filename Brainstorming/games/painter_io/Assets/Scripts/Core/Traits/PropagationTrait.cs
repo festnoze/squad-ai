@@ -19,6 +19,13 @@ namespace PainterIO.Core
     /// shorter than a tick grows once per tick). Only neutral cells change, so nobody is eliminated, no home player's cell
     /// changes and a trailing player's state is untouched. With Interval a multiple of 1/6 s the instants are common tick
     /// times of 30, 60 and 144 Hz, so scripted scenarios give the same cells at every rate.
+    /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the interval and the rings are each PLAYER's own (SimConfig.Skills
+    /// [player].PropagationInterval and .PropagationRings; a player without HasPropagation never grows). A player is due
+    /// at the tick ends where Time crosses a multiple of ITS interval. The players due at the same tick end grow together,
+    /// ring by ring: ring r grows every due player that has more than r rings, against the grid left by ring r - 1. The
+    /// "next to exactly one player" rule counts the cells of EVERY player, growing or not, so a cell between a growing
+    /// land and any other land stays neutral. Events in ascending player index. With global rules every player has the
+    /// trait's P1 and P2 and this is exactly the rule above.
     /// </summary>
     public sealed class PropagationTrait : ISimTrait
     {
@@ -30,13 +37,17 @@ namespace PainterIO.Core
         private readonly List<int> candidates = new List<int>();
         private readonly List<byte> claimants = new List<byte>();
         private List<int>[] grown;
+        private int[] due;                          // per player: the rings it grows at this tick end (0 = not due)
 
         public TraitId Id => TraitId.Propagation;
 
-        /// <summary>Seconds between growth instants (P1).</summary>
+        /// <summary>
+        /// Seconds between growth instants of the round's trait entry (P1): every player's with global rules, the shortest
+        /// interval of any player with per-player skills (TraitRegistry.ApplySkills).
+        /// </summary>
         public double Interval { get; private set; } = TraitDefaults.PropagationInterval;
 
-        /// <summary>Rings grown at each instant (P2, rounded to a whole number).</summary>
+        /// <summary>Rings of the round's trait entry (P2, rounded): every player's with global rules, the most rings of any player with per-player skills.</summary>
         public int Rings { get; private set; } = (int)TraitDefaults.PropagationRings;
 
         public void Attach(Simulation sim, TraitSpec spec)
@@ -57,14 +68,30 @@ namespace PainterIO.Core
 
         public void EndOfTick(Simulation sim, List<SimEvent> raised)
         {
-            if (Rings <= 0 || !(Interval > 0.0)) return;
+            PlayerSkills[] skills = sim.Config.Skills;
+            int n = sim.Players.Count;
+            if (due == null || due.Length != n) due = new int[n];
             double t0 = sim.TickStartTime, t1 = sim.Time;
-            if (Math.Floor(t1 / Interval + TimeTolerance) <= Math.Floor(t0 / Interval + TimeTolerance)) return;
-            Grow(sim, raised, t1);
+            int most = 0;
+            for (int i = 0; i < n; i++)
+            {
+                due[i] = 0;
+                int rings = skills[i].PropagationRings;
+                double interval = skills[i].PropagationInterval;
+                if (rings <= 0 || !(interval > 0.0)) continue;
+                if (Math.Floor(t1 / interval + TimeTolerance) <= Math.Floor(t0 / interval + TimeTolerance)) continue;
+                due[i] = rings;
+                if (rings > most) most = rings;
+            }
+            if (most == 0) return;
+            Grow(sim, raised, t1, most);
         }
 
-        /// <summary>Grows every alive player by Rings rings now (also used by tests); raises the TerritoryGrew events.</summary>
-        internal void Grow(Simulation sim, List<SimEvent> raised, double time)
+        /// <summary>
+        /// Grows every player i by due[i] rings now ('most' = the largest of them); raises the TerritoryGrew events. An
+        /// eliminated player owns no cell, so it never grows whatever its entry says.
+        /// </summary>
+        private void Grow(Simulation sim, List<SimEvent> raised, double time, int most)
         {
             OwnerGrid g = sim.Grid;
             IReadOnlyList<PlayerState> players = sim.Players;
@@ -83,9 +110,9 @@ namespace PainterIO.Core
             for (int i = 0; i < n; i++) grown[i].Clear();
 
             BlockHeads(sim);
-            for (int ring = 0; ring < Rings; ring++)
+            for (int ring = 0; ring < most; ring++)
             {
-                FindCandidates(sim);
+                FindCandidates(sim, ring);
                 if (candidates.Count == 0) break;
                 FilterOwnTrails(sim);
                 for (int k = 0; k < candidates.Count; k++)
@@ -132,8 +159,11 @@ namespace PainterIO.Core
             }
         }
 
-        /// <summary>Neutral, unblocked, unscorched cells next to exactly one player's cells, with that player (ascending cells).</summary>
-        private void FindCandidates(Simulation sim)
+        /// <summary>
+        /// Neutral, unblocked, unscorched cells next to exactly one player's cells, with that player (ascending cells), when
+        /// that player grows in this ring (due[player] &gt; ring).
+        /// </summary>
+        private void FindCandidates(Simulation sim, int ring)
         {
             candidates.Clear();
             claimants.Clear();
@@ -156,6 +186,7 @@ namespace PainterIO.Core
                     if (j + 1 < size) Claim(cells[c + size], maxId, ref claim, ref contested);
                     if (j > 0) Claim(cells[c - size], maxId, ref claim, ref contested);
                     if (claim == 0 || contested) continue;
+                    if (due[claim - 1] <= ring) continue;   // its owner does not grow in this ring (never with global rules)
                     if (blocked.Get(c) || sim.IsScorchedAt(c, now)) continue;
                     candidates.Add(c);
                     claimants.Add(claim);

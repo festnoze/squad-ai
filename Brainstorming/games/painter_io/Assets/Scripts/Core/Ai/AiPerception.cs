@@ -10,10 +10,13 @@ namespace PainterIO.Core
         {
             OwnerGrid g = view.Grid;
             SimConfig cfg = view.Config;
-            speed = Math.Max(view.EffectiveSpeed(self), 1e-6);
+            speed = Math.Max(view.EffectiveSpeed(self), 1e-6);   // rule v2.1: with the bot's own Conduction while it is home
             if (trailing)
             {
                 if (!GridQueries.NearestOwned(g, myId, me.Pos, SearchRadius, out homePoint, out distHome)) distHome = double.PositiveInfinity;
+                // No SelfCross: home is the nearest land the bot reaches without crossing its own trail (a longer way,
+                // so the safety checks below count the time it really needs).
+                else if (!my.SelfCross && HomeAroundTrail(me, ref homePoint, out double around)) distHome = around;
                 timeHome = distHome / speed + AiSenses.TurnTime(me.Heading, me.Pos, homePoint, cfg.TurnRateRad);
             }
             else
@@ -69,7 +72,7 @@ namespace PainterIO.Core
                 {
                     isVisible[i] = true;
                     visible[visibleCount++] = i;
-                    double vs = Math.Max(view.EffectiveSpeed(i), 1e-6);
+                    double vs = Math.Max(view.EffectiveSpeed(i), 1e-6);   // with that enemy's own Conduction while it is on its land
                     seenAt[i] = t;
                     seenPos[i] = pv.Pos;
                     seenSpeed[i] = vs;
@@ -86,7 +89,7 @@ namespace PainterIO.Core
             {
                 if (i == self || isVisible[i] || !view.Player(i).Alive) continue;
                 double age = t - seenAt[i];
-                if (!(age > 0.0) || age > AiTraits.MemorySeconds) continue;
+                if (!(age > 0.0) || age > traits.MemorySpan) continue;   // 1.5 s unless the difficulty shortened it (section 16)
                 srcIndex[srcCount] = i;
                 srcPos[srcCount] = seenPos[i];
                 srcSpeed[srcCount] = seenSpeed[i];
@@ -100,9 +103,11 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Time before the first source can touch the exposed part of the own trail, +inf when nobody can. A visible enemy that
-        /// moves away from the trail (closing speed not above 0, more than 3 u off) is no threat now, and one that approaches
-        /// first needs the time to turn its head toward the trail (M2-2). A remembered enemy counts from its last position with
-        /// its uncertainty radius taken off the distance (M2-5).
+        /// moves away from the trail (closing speed not above 0, more than AiTraits.WaryRange off: 3 u in the personality table)
+        /// is no threat now, and one that approaches first needs the time to turn its head toward the trail (M2-2). A
+        /// remembered enemy counts from its last position with its uncertainty radius taken off the distance (M2-5).
+        /// Difficulty (docs/BOT_AI_V2.md section 16): an enemy beyond AiTraits.DangerSenseRadius is not noticed, and with
+        /// AiTraits.WatchWayHome the straight way home counts as trail.
         /// </summary>
         private void ComputeThreat(PlayerState me, double t)
         {
@@ -112,10 +117,13 @@ namespace PainterIO.Core
             double exposed = me.Trail.Length - view.Config.HeadGrace;
             if (!trailing || !(exposed > 0.0)) return;
             if (me.Shielded && me.ShieldEnd - t > timeHome + 0.5) return;   // KillShield: enemy heads cannot cut a shielded trail
-            double contact = view.Config.ContactRadius;
             double turnRate = view.Config.TurnRateRad;
+            // Difficulty (section 16, from AiDifficulty.WatchWayHomeFrom): the sharpest bots also watch the straight way
+            // home. An enemy that can get onto it before the bot is home would cut the fresh trail right behind its head.
+            bool watchWay = traits.WatchWayHome && distHome > 0.5 && !double.IsInfinity(distHome);
             for (int k = 0; k < srcCount; k++)
             {
+                double contact = view.Config.ContactRadiusOf(srcIndex[k]);   // rule v2.1: the reach of THAT enemy (its ArcReach)
                 if (Vec2d.Distance(me.Pos, srcPos[k]) > traits.DangerSenseRadius)
                 {
                     int enemy = srcIndex[k];
@@ -130,9 +138,19 @@ namespace PainterIO.Core
                 if (srcSlack[k] <= 0.0)
                 {
                     if (d < nearMissDist) nearMissDist = d;
+                    if (watchWay)
+                    {
+                        Vec2d onWay = Vec2d.Lerp(me.Pos, homePoint, Geo.ClosestParamOnSegment(srcPos[k], me.Pos, homePoint));
+                        double dWay = Vec2d.Distance(srcPos[k], onWay);
+                        if (dWay < d)
+                        {
+                            d = dWay;
+                            q = onWay;
+                        }
+                    }
                     Vec2d rel = q - srcPos[k];
                     double len = rel.Length;
-                    if (len > 3.0)
+                    if (len > traits.WaryRange)
                     {
                         double closing = v * Vec2d.Dot(Vec2d.FromAngle(srcHeading[k]), rel / len);
                         if (!(closing > 0.0)) continue;

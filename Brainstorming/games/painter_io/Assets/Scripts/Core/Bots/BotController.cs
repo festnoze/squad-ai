@@ -107,9 +107,10 @@ namespace PainterIO.Core
 
         // Traits (docs/BIOME_TRAITS.md section 4), read from the round's SimConfig at Bind. Both are exactly 1 and 0 in
         // classic rounds, where every estimate below keeps its classic expression (bit-identical bots).
-        private double homeFactor = 1.0;    // Conduction: speed factor while the current cell is own (SimView.HomeSpeed / PawnSpeed)
-        private double reachBonus;          // ArcReach: ContactRadius - (HeadRadius + TrailHalfWidth), the extra cut reach (u)
-        private double inheritShare;        // KillInheritance Share (0 without the trait): the value of a lethal cut (7.2)
+        // Rule v2.1: the three values are the bot's OWN skills (PlayerSkills of its player index).
+        private double homeFactor = 1.0;    // Conduction: the bot's speed factor while its current cell is own
+        private double reachBonus;          // ArcReach: the bot's contact radius - (HeadRadius + TrailHalfWidth), its extra cut reach (u)
+        private double inheritShare;        // KillInheritance Share (0 without the skill): the value of a lethal cut (7.2)
         // Kill rewards (7.2) are read from the live state: PlayerState.SpeedMultiplier (every speed estimate multiplies by
         // it), PlayerState.Shielded / ShieldEnd (no attack on a shielded enemy, bolder while shielded). All neutral in
         // classic rounds (multiplier 1.0, never shielded), where every expression keeps its classic value bit for bit.
@@ -167,11 +168,15 @@ namespace PainterIO.Core
 
         private readonly SelfCrossGuard selfCrossGuard;
 
+        /// <summary>
+        /// difficulty is kept for the callers (BotFactory) and no longer read: it only fed the "easy mistake" of the
+        /// self-crossing guard, removed by rule v2.1 (a bot without SelfCross never crosses its own exposed trail).
+        /// </summary>
         public BotController(BotPersonality personality, ulong seed, double difficulty = 1.0)
         {
             this.personality = personality ?? throw new ArgumentNullException(nameof(personality));
             this.seed = seed;
-            selfCrossGuard = new SelfCrossGuard(seed, difficulty);
+            selfCrossGuard = new SelfCrossGuard();
             rng = new Rng(seed);
         }
 
@@ -238,7 +243,6 @@ namespace PainterIO.Core
 
         private void Bind(SimView v, int playerIndex, PlayerState me)
         {
-            selfCrossGuard.Reset();
             view = v;
             self = playerIndex;
             myId = me.Id;
@@ -249,10 +253,12 @@ namespace PainterIO.Core
             double margin = Math.Min(c.ArenaMargin + PlanBorderMargin, 0.5 * c.ArenaHalfSize);
             planArena = new Arena(c.ArenaHalfSize, c.ArenaCornerRadius, margin, c.ArenaBoundary);
             SearchRadius = GridQueries.CoverRadius(v.Grid);
-            homeFactor = ConductionTrait.HomeSpeedFactorOf(c.Traits);
-            reachBonus = c.ContactRadius - (c.HeadRadius + c.TrailHalfWidth);
-            TraitSpec inherit = c.Traits?.Get(TraitId.KillInheritance);
-            inheritShare = inherit != null ? inherit.P1 : 0.0;
+            // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the bot's OWN skills (Config.Skills is filled inside a Simulation;
+            // the global rules otherwise). Same values as before v2.1 when every player plays the round's rules.
+            PlayerSkills own = c.SkillsOf(playerIndex) ?? PlayerSkills.FromGlobal(c);
+            homeFactor = own.HomeSpeedFactor;
+            reachBonus = (c.HeadRadius + c.TrailHalfWidth) * own.ContactScale - (c.HeadRadius + c.TrailHalfWidth);
+            inheritShare = own.InheritanceShare;
             byte id = myId;
             notMine = o => o != id;
             isMine = o => o == id;
@@ -861,9 +867,10 @@ namespace PainterIO.Core
             SimConfig c = view.Config;
             PlayerState me = view.Player(playerIndex);
             byte id = me.Id;
-            double reach = c.ContactRadius - (c.HeadRadius + c.TrailHalfWidth);
+            // Rule v2.1: that player's own ArcReach and Conduction (the round's global values when Config.Skills is null).
+            double reach = c.ContactRadiusOf(playerIndex) - (c.HeadRadius + c.TrailHalfWidth);
             return InterceptTime(view.Grid, me, point, Vec2d.Distance(me.Pos, point), c.PawnSpeed * me.SpeedMultiplier,
-                                 ConductionTrait.HomeSpeedFactorOf(c.Traits), reach, o => o != id);
+                                 c.HomeSpeedFactorOf(playerIndex), reach, o => o != id);
         }
 
         private static double InterceptTime(OwnerGrid g, PlayerState me, Vec2d point, double dist, double v, double factor,

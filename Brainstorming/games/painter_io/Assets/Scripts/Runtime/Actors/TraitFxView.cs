@@ -13,6 +13,10 @@
 //   last ShieldWarnSeconds and bursts on ShieldEnded; a small timer ring beside the pearl (shape 20); a shimmering strip
 //   along the whole uncuttable trail (shape 21, a strip mesh drawn under the pearls).
 // Every shape stays below sRGB luma 235 (contract 25.5: the chase front stays the brightest moving thing).
+// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the skills are per participant. Each visual reads the skills of the player it
+// is drawn for (GameSession.SkillsOf, SimConfig.HomeSpeedFactorOf / ContactRadiusOf): the streak only for a player that owns
+// Conduction, the reach arc from the head of an attacker that owns ArcReach, with its own radius, the aura level and the
+// timer ring from that player's own values.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -141,17 +145,18 @@ namespace PainterIO.Runtime
             strip.Begin(ctx.OverlayShader);
             Simulation sim = ctx.Sim;
             SimView view = sim.View;
-            RuleTraits traits = sim.Config.Traits ?? RuleTraits.Classic;
             int n = Mathf.Min(sim.Players.Count, players.Length);
             float now = ctx.Time;
             double renderTime = sim.Time - (1.0 - ctx.Session.Alpha) * sim.Config.Dt;
-            bool conduction = view.HomeSpeed > sim.Config.PawnSpeed * (1.0 + 1e-9);
-            double perKill = PerKill(traits);
 
             for (int i = 0; i < n; i++)
             {
                 PlayerState p = sim.Players[i];
                 PlayerFx fx = players[i];
+                // Rule v2.1: every visual follows THIS player's skills (Simulation.Config.Skills), not a rule of the round.
+                PlayerSkills skills = GameSession.SkillsOf(sim, i);
+                bool conduction = sim.Config.HomeSpeedFactorOf(i) > 1.0 + 1e-9;
+                double perKill = PerKill(skills);
                 PearlView pearl = pearls != null && i < pearls.Length ? pearls[i] : null;
                 bool visible = p.Alive && pearl != null && pearl.WasVisible;
                 Vector2 pos = visible ? pearl.LastPosition : ctx.Session.RenderPos(i);
@@ -212,7 +217,7 @@ namespace PainterIO.Runtime
                 {
                     double end = view.ShieldEndTime(i);
                     float remaining = (float)Math.Max(0.0, end - renderTime);
-                    float duration = ShieldDuration(traits, sim.Config);
+                    float duration = ShieldDuration(skills);
                     float popAge = now - fx.ShieldStart;
                     float pop = popAge >= 0f && popAge < FilmPopSeconds ? 1f - popAge / FilmPopSeconds : 0f;
                     float scale = popAge >= 0f && popAge < FilmPopSeconds ? PopScale(popAge / FilmPopSeconds) : 1f;
@@ -234,30 +239,28 @@ namespace PainterIO.Runtime
                 }
             }
 
-            // ArcReach: spark lines between enemy heads and exposed trail points within the widened reach.
-            double contact = sim.Config.ContactRadius;
-            if (sim.Config.ContactScale > 1.0 + 1e-9)
+            // ArcReach: spark lines between enemy heads and exposed trail points within the widened reach. Rule v2.1: the
+            // reach is the ATTACKER's (its own ContactScale), so only the heads of players that own the skill draw arcs.
+            double grace = sim.Config.HeadGrace;
+            for (int a = 0; a < n; a++)
             {
+                PlayerState attacker = sim.Players[a];
+                if (!attacker.Alive || GameSession.SkillsOf(sim, a).ContactScale <= 1.0 + 1e-9) continue;
+                double contact = sim.Config.ContactRadiusOf(a);
                 double reach = contact * ReachScale;
-                double grace = sim.Config.HeadGrace;
                 for (int v = 0; v < n; v++)
                 {
+                    if (a == v) continue;
                     PlayerState victim = sim.Players[v];
                     if (!victim.Alive || victim.Home || victim.Trail.Length <= grace || view.IsShielded(v)) continue;
-                    for (int a = 0; a < n; a++)
-                    {
-                        if (a == v) continue;
-                        PlayerState attacker = sim.Players[a];
-                        if (!attacker.Alive) continue;
-                        if (!victim.Trail.ClosestPointWithin(attacker.Pos, reach, victim.Trail.Length - grace, out double s, out double dist)) continue;
-                        Vector2 head = pearls != null && a < pearls.Length && pearls[a] != null && pearls[a].WasVisible
-                            ? pearls[a].LastPosition : ctx.Session.RenderPos(a);
-                        int segment = -1;
-                        Vector2 point = TrailCurve.Evaluate(victim.Trail.Points, victim.Trail.Arc, s, ref segment);
-                        if (!ctx.IsOnScreen((head + point) * 0.5f, 1.5f)) continue;
-                        float closeness = 1f - Mathf.Clamp01((float)((dist - contact) / Math.Max(reach - contact, 1e-6)));
-                        DrawArc(ctx, head, point, (float)sim.Config.HeadRadius, ctx.LinearColor(a), closeness, a * 4 + v);
-                    }
+                    if (!victim.Trail.ClosestPointWithin(attacker.Pos, reach, victim.Trail.Length - grace, out double s, out double dist)) continue;
+                    Vector2 head = pearls != null && a < pearls.Length && pearls[a] != null && pearls[a].WasVisible
+                        ? pearls[a].LastPosition : ctx.Session.RenderPos(a);
+                    int segment = -1;
+                    Vector2 point = TrailCurve.Evaluate(victim.Trail.Points, victim.Trail.Arc, s, ref segment);
+                    if (!ctx.IsOnScreen((head + point) * 0.5f, 1.5f)) continue;
+                    float closeness = 1f - Mathf.Clamp01((float)((dist - contact) / Math.Max(reach - contact, 1e-6)));
+                    DrawArc(ctx, head, point, (float)sim.Config.HeadRadius, ctx.LinearColor(a), closeness, a * 4 + v);
                 }
             }
 
@@ -291,6 +294,23 @@ namespace PainterIO.Runtime
             k = Mathf.Clamp01(k);
             if (k < 0.6f) return Mathf.Lerp(0.6f, 1.08f, Mathf.SmoothStep(0f, 1f, k / 0.6f));
             return Mathf.Lerp(1.08f, 1f, Mathf.SmoothStep(0f, 1f, (k - 0.6f) / 0.4f));
+        }
+
+        /// <summary>Rule v2.1: the PerKill of that player's KillSpeedBoost (the default when the player has none: the aura then only scales the Boost bonus).</summary>
+        public static double PerKill(PlayerSkills skills)
+        {
+            double v = skills != null ? skills.KillSpeedBoostPerKill : double.NaN;
+            return v > 1e-6 && !double.IsInfinity(v) ? v : TraitDefaults.KillSpeedBoostPerKill;
+        }
+
+        /// <summary>
+        /// Rule v2.1: the full length of a shield of that player, for the timer ring: its KillShield duration and its
+        /// Shield bonus duration (the longer one when it has both), the KillShield default when it has neither.
+        /// </summary>
+        public static float ShieldDuration(PlayerSkills skills)
+        {
+            double longest = skills != null ? Math.Max(skills.KillShieldDuration, skills.ShieldDuration) : 0.0;
+            return (float)(longest > 1e-3 && !double.IsInfinity(longest) ? longest : TraitDefaults.KillShieldDuration);
         }
 
         /// <summary>KillSpeedBoost's PerKill of the round (its default when unset).</summary>

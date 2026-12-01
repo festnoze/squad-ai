@@ -44,8 +44,9 @@ namespace PainterIO.Runtime
             { "menu.play", "JOUER" },
             { "menu.options", "Options" },
             // Rule v2.0: the Powers page (button of the menu, title of the page). The rows come from PowerSettings.Texts.
-            { "menu.powers", "Pouvoirs" },
-            { "powers.title", "Pouvoirs et règles" },
+            // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the player reads "compétences" / "skills"; the keys keep their names.
+            { "menu.powers", "Compétences" },
+            { "powers.title", "Compétences et règles" },
             { "menu.color", "Ta couleur" },
             { "menu.best", "Meilleur : {0} · {1}" },
             { "menu.wins.one", "{0} victoire" },
@@ -69,7 +70,7 @@ namespace PainterIO.Runtime
             { "options.zoom", "Zoom" },
             { "options.reset_all", "RÉINITIALISER" },
             { "options.reset_title", "Tout réinitialiser ?" },
-            { "options.reset_warning", "Les options et les pouvoirs retrouveront leurs valeurs par défaut. Les pays conquis et les pays débloqués seront effacés." },
+            { "options.reset_warning", "Les options et les compétences retrouveront leurs valeurs par défaut. Les pays conquis et les pays débloqués seront effacés." },
             { "options.reset_confirm", "CONFIRMER" },
             { "options.reset_cancel", "ANNULER" },
             { "options.auto_zoom", "Zoom auto" },
@@ -162,7 +163,7 @@ namespace PainterIO.Runtime
             { "results.caught_nodist", "{0} t’a coupé : l’étincelle t’a rattrapé." },
             { "results.caught_unknown", "L’étincelle t’a rattrapé à {0} m de chez toi." },
             { "results.territory_lost", "Ton dernier morceau de terrain a été pris." },
-            { "results.self_cross", "Tu as recroisé ton propre fil." },
+            { "results.self_cross", "Tu as recroisé ton propre fil. La compétence Croisement libre t’en protège." },
             { "results.time_up", "Temps écoulé." },
             { "results.last_survivor", "Dernier survivant !" },
             // Rule v1.7 (contract 31): the conquest goal.
@@ -217,8 +218,8 @@ namespace PainterIO.Runtime
             { "menu.title", "Painter.io" },
             { "menu.play", "PLAY" },
             { "menu.options", "Options" },
-            { "menu.powers", "Powers" },
-            { "powers.title", "Powers and rules" },
+            { "menu.powers", "Skills" },
+            { "powers.title", "Skills and rules" },
             { "menu.color", "Your color" },
             { "menu.best", "Best: {0} · {1}" },
             { "menu.wins.one", "{0} win" },
@@ -240,7 +241,7 @@ namespace PainterIO.Runtime
             { "options.zoom", "Zoom" },
             { "options.reset_all", "RESET" },
             { "options.reset_title", "Reset everything?" },
-            { "options.reset_warning", "Options and powers will return to their defaults. Conquered and unlocked countries will be erased." },
+            { "options.reset_warning", "Options and skills will return to their defaults. Conquered and unlocked countries will be erased." },
             { "options.reset_confirm", "CONFIRM" },
             { "options.reset_cancel", "CANCEL" },
             { "options.auto_zoom", "Auto zoom" },
@@ -323,7 +324,7 @@ namespace PainterIO.Runtime
             { "results.caught_nodist", "{0} cut you: the spark caught you." },
             { "results.caught_unknown", "The spark caught you {0} m from home." },
             { "results.territory_lost", "Your last piece of land was taken." },
-            { "results.self_cross", "You crossed your own trail." },
+            { "results.self_cross", "You crossed your own trail. The Safe self-crossing skill protects you from it." },
             { "results.time_up", "Time's up." },
             { "results.last_survivor", "Last survivor!" },
             { "results.conquest", "100% of the land conquered!" },
@@ -367,6 +368,9 @@ namespace PainterIO.Runtime
         {
             foreach (KeyValuePair<string, string> kv in PowerSettings.Texts(French)) Fr[kv.Key] = kv.Value;
             foreach (KeyValuePair<string, string> kv in PowerSettings.Texts(English)) En[kv.Key] = kv.Value;
+            // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the texts of the skill tree screen (SkillTreeTexts).
+            foreach (KeyValuePair<string, string> kv in SkillTreeTexts.Texts(French)) Fr[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, string> kv in SkillTreeTexts.Texts(English)) En[kv.Key] = kv.Value;
         }
 
         private static int languageOverride = -2;   // -2 not read yet, -1 none, else the "-lang fr|en" command-line value

@@ -17,7 +17,13 @@ namespace PainterIO.Core
         private const double CurlMaxWidth = 6.0;
         private const double LassoChance = 0.75;
         private const double AvoidRecentArc = 1.0;       // the last 1 u of trail never counts as a crossing
+        private const int HomeFanRays = 24;             // no SelfCross: rays tried for a way home that does not cross the own trail
+        private const double HomeDetourFactor = 4.0;     // such a way may be this many times the direct distance long,
+        private const double HomeDetourMinReach = 12.0;  // and is always searched at least this far (u)
         private const double MinSegment = 0.6;           // two waypoints closer than this make a degenerate loop
+        private const double ReturnProgress = 0.25;      // coming this much closer to home (u) counts as progress
+        private const double ReturnStuckSeconds = 1.5;   // riding the boundary without progress for this long: stuck in a pocket
+        private const double WallFollowSeconds = 1.0;    // then the bot follows the boundary one way for this long
         private const double ArcRadiusFactor = 0.75;
         private static readonly double[] ArcAngles = { -70.0 * Math.PI / 180.0, -35.0 * Math.PI / 180.0, 0.0, 35.0 * Math.PI / 180.0, 70.0 * Math.PI / 180.0 };
 
@@ -129,6 +135,12 @@ namespace PainterIO.Core
             double reach = 3.0 * c.ArenaHalfSize;
             double depthMin = eff.DepthMin * scale * depthScale * eff.ExcursionDepthFactor;
             double depthMax = eff.DepthMax * scale * depthScale * eff.ExcursionDepthFactor;
+            // Difficulty (section 16): a sharp bot plans inside its leash (the deepest shape, the lobe, reaches 1.25 x the depth).
+            if (depthMax * 1.25 > traits.HomeLeash)
+            {
+                depthMax = traits.HomeLeash / 1.25;
+                if (depthMin > depthMax) depthMin = depthMax;
+            }
             double maxOut = Math.Max(depthMax * 1.25, 1.0);
             double rival = eff.RivalLandValue * rivalBoost;
             double radius = traits.SenseRadius;
@@ -162,7 +174,7 @@ namespace PainterIO.Core
             double depth = rng.Range(depthMin, depthMax);
             double widthFactor = rng.Range(0.7, 1.3);
             bool tieLeft = rng.NextDouble() < 0.5;
-            double mySpeed = c.PawnSpeed * view.TotalSpeedMultiplier(self);   // KillSpeedBoost and the Boost bonus
+            double mySpeed = c.PawnSpeed * view.MoveSpeedMultiplier(self);   // KillSpeedBoost, the Boost bonus and the difficulty handicap
 
             for (int attempt = 0; attempt < PlanAttempts; attempt++)
             {
@@ -241,13 +253,18 @@ namespace PainterIO.Core
         private bool SafeToStart(Vec2d e, int count, double outLength, double mySpeed)
         {
             if (srcCount == 0) return true;
-            double contact = view.Config.ContactRadius;
+            SimConfig c = view.Config;
             double needed = eff.StartSafety * traits.DepartureSafetyFactor * outLength / mySpeed;
+            // Difficulty (section 16): a short-sighted bot does not look past its danger radius before it leaves.
+            double sight = traits.DangerSenseRadius;
+            Vec2d head = view.Player(self).Pos;
             for (int k = 0; k < srcCount; k++)
             {
                 Vec2d pos = srcPos[k];
+                if (Vec2d.Distance(pos, head) > sight) continue;
                 double d = Geo.DistancePointSegment(pos, e, plan[0]);
                 for (int j = 1; j < count; j++) d = Math.Min(d, Geo.DistancePointSegment(pos, plan[j - 1], plan[j]));
+                double contact = c.ContactRadiusOf(srcIndex[k]);   // rule v2.1: the reach of THAT enemy (its ArcReach)
                 double tReach = Math.Max(0.0, d - srcSlack[k] - contact) / srcSpeed[k];
                 if (tReach < needed) return false;
             }
@@ -284,10 +301,71 @@ namespace PainterIO.Core
             if (refresh)
             {
                 returnHasTarget = GridQueries.NearestOwned(g, myId, me.Pos, SearchRadius, out returnTarget, out _);
+                if (returnHasTarget && !my.SelfCross) HomeAroundTrail(me, ref returnTarget, out _);
                 returnTime = t;
             }
             target = returnTarget;
             hasTarget = returnHasTarget;
+
+            // A bot that rides the boundary and has not come closer to home for ReturnStuckSeconds is caught in a pocket of a
+            // concave boundary: every heading at home pushes into the rim and reverses the ride, so it would shuttle there
+            // for ever with a trail that never stops growing. It then follows the boundary one way for a while (Steer holds
+            // the tangent) before it aims at home again. Never triggered while the way home gets shorter.
+            if (distHome < returnBest - ReturnProgress)
+            {
+                returnBest = distHome;
+                returnBestAt = t;
+            }
+            else if (me.BorderRiding && t >= wallFollowUntil && t - returnBestAt > ReturnStuckSeconds)
+            {
+                wallFollowUntil = t + WallFollowSeconds;
+                returnBest = double.PositiveInfinity;   // measure the progress afresh from where the hold ends
+                returnBestAt = wallFollowUntil;
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.1, only for a bot without the SelfCross skill (crossing its own exposed trail eliminates it): when the
+        /// straight way from the head to the own-land point 'home' crosses the own trail, replaces it by the nearest own-land
+        /// entry found along HomeFanRays rays around the head (GridRaster.FirstEntry; a ray that leaves the arena first is
+        /// dropped) whose straight way crosses nothing, and returns true with its distance. False (home unchanged) when the
+        /// straight way is free, or when no ray is: the steering guard (SelfCrossGuard) then walks the bot around its trail.
+        /// </summary>
+        private bool HomeAroundTrail(PlayerState me, ref Vec2d home, out double distance)
+        {
+            distance = 0.0;
+            Trail trail = me.Trail;
+            double maxArc = trail.Length - AvoidRecentArc;
+            Vec2d head = me.Pos;
+            if (!(maxArc > 0.0) || !AiSenses.CrossesTrail(trail, maxArc, head, home)) return false;
+            OwnerGrid g = view.Grid;
+            double direct = Vec2d.Distance(head, home);
+            double reach = Math.Min(SearchRadius, Math.Max(HomeDetourMinReach, HomeDetourFactor * direct));
+            double baseAngle = (home - head).Angle();
+            double best = double.PositiveInfinity;
+            Vec2d bestPoint = home;
+            for (int k = 1; k < HomeFanRays; k++)
+            {
+                Vec2d dir = Vec2d.FromAngle(baseAngle + k * (2.0 * Math.PI / HomeFanRays));
+                Vec2d far = head + dir * reach;
+                if (!GridRaster.FirstEntry(g, head, far, mineOrVoid, out double u)) continue;
+                double d = u * reach;
+                if (d >= best) continue;
+                Vec2d entry = Vec2d.Lerp(head, far, u);
+                Vec2d candidate = entry + dir * 0.5;
+                if (g.OwnerAt(candidate) != myId)
+                {
+                    candidate = entry + dir * (0.5 * g.CellSize);
+                    if (g.OwnerAt(candidate) != myId) continue;   // the ray reached the arena rim first
+                }
+                if (AiSenses.CrossesTrail(trail, maxArc, head, candidate)) continue;
+                best = d;
+                bestPoint = candidate;
+            }
+            if (double.IsPositiveInfinity(best)) return false;
+            home = bestPoint;
+            distance = best;
+            return true;
         }
 
         /// <summary>
@@ -299,7 +377,31 @@ namespace PainterIO.Core
         private void UpdatePatrolTarget(PlayerState me)
         {
             OwnerGrid g = view.Grid;
-            bool guard = traits.GuardWeight >= 0.3;
+            // Difficulty (section 16): the bot backs away from an enemy head inside its personal space, as far as its land
+            // goes, instead of walking its border, so it rarely steps on the trail of an intruder and is not standing on
+            // the land an intruder is about to take. Cornered (no land behind it), it patrols.
+            if (traits.PersonalSpace > 0.0 && visibleCount > 0)
+            {
+                int close = NearestVisibleEnemy(me.Pos);
+                if (close >= 0)
+                {
+                    Vec2d away = me.Pos - view.Player(close).Pos;
+                    double dist = away.Length;
+                    if (dist < traits.PersonalSpace && dist > 1e-6)
+                    {
+                        Vec2d dirA = away / dist;
+                        if (AiSenses.EdgePoint(g, notMine, isMine, me.Pos, dirA, traits.SenseRadius, out Vec2d far)
+                            && Vec2d.Distance(far, me.Pos) > 2.5)
+                        {
+                            patrolTarget = far - dirA * AiTraits.PatrolInset;
+                            target = patrolTarget;
+                            hasTarget = true;
+                            return;
+                        }
+                    }
+                }
+            }
+            bool guard = traits.GuardWeight >= 0.3 && traits.Shyness < 0.5;   // a shy guardian does not walk at the enemy it watches
             if (guard && visibleCount > 0)
             {
                 // A guardian watches the nearest enemy.
@@ -360,7 +462,9 @@ namespace PainterIO.Core
 
         /// <summary>
         /// The ring (lasso rings only) or a field bonus is taken when it is close enough for the personality, the trail budget
-        /// allows it and no visible enemy is near. The nearest acceptable one wins.
+        /// allows it and no visible enemy is near. The nearest acceptable one wins. Rule v2.1: only what the bot can pick up
+        /// (SimView.CanPickRing / CanPickBonus: with per-player skills, the ring with the Lasso, a Boost with BoostBonus, a
+        /// Shield with ShieldBonus): another player's pickup lying on the field is never a target.
         /// </summary>
         private void TryRing(PlayerState me)
         {
@@ -368,7 +472,7 @@ namespace PainterIO.Core
             Vec2d bestPos = default(Vec2d);
             double bestD = double.PositiveInfinity;
             Ring ring = view.Ring;
-            if (ring != null && !me.Charged && RingSafe(me, ring.Pos, RingRange))
+            if (ring != null && !me.Charged && view.CanPickRing(self) && RingSafe(me, ring.Pos, RingRange))
             {
                 bestKind = -1;
                 bestPos = ring.Pos;
@@ -380,7 +484,7 @@ namespace PainterIO.Core
                 {
                     var type = (BonusType)k;
                     Bonus b = view.BonusOnField(type);
-                    if (b == null || !BonusWanted(me, type)) continue;
+                    if (b == null || !view.CanPickBonus(self, type) || !BonusWanted(me, type)) continue;
                     double d = Vec2d.Distance(me.Pos, b.Pos);
                     if (d >= bestD || !RingSafe(me, b.Pos, BonusRange(type))) continue;
                     bestKind = k;
@@ -400,6 +504,10 @@ namespace PainterIO.Core
             if (d > range) return false;
             double length = trailing ? me.Trail.Length : 0.0;
             if (length + 2.0 * d > eff.MaxTrailLength) return false;
+            // Difficulty (section 16): a bot on a leash does not start for a pickup it would have to turn back from.
+            if (!double.IsPositiveInfinity(traits.HomeLeash)
+                && GridQueries.NearestOwned(view.Grid, myId, pos, SearchRadius, out _, out double fromHome) && fromHome > traits.HomeLeash)
+                return false;
             // An uncharged crossing of the own trail erases the capture: the way to the ring must not cross it.
             if (trailing && AiSenses.CrossesTrail(me.Trail, length - AvoidRecentArc, me.Pos, pos)) return false;
             for (int k = 0; k < visibleCount; k++)

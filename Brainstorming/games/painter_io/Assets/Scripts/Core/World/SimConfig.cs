@@ -226,6 +226,60 @@ namespace PainterIO.Core
         /// <summary>Rule v2.0: every arena cell within this radius of a bonus spawn point must be neutral (u).</summary>
         public double BonusClearance = Tuning.RingClearance;
 
+        /// <summary>
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the skills of each participant, by player index. Null (the default)
+        /// = the pre-v2.1 meaning, bit-identical: every player plays the round's global rules (Traits, ContactScale,
+        /// SelfCrossAllowed, LassoEnabled, BoostBonus, ShieldBonus). Not null = one entry per player (the Simulation
+        /// throws on another length), and these per-player values REPLACE the global ones for the skills: the Conduction,
+        /// Coalescence, Propagation, ArcReach, KillInheritance, KillSpeedBoost and KillShield entries of Traits, and the
+        /// fields ContactScale, SelfCrossAllowed, LassoEnabled, BoostBonus and ShieldBonus are then ignored. The
+        /// Simulation's own config (Simulation.Config) ALWAYS has Skills filled: from the caller's array (cloned) or, when
+        /// it was null, with PlayerSkills.FromGlobal for every player. When the caller supplied the array, the Simulation
+        /// also rewrites the global skill rules of ITS config as the summary of the array (TraitRegistry.ApplySkills): a
+        /// skill trait, the lasso or a bonus is there when at least one player has it, with the strongest value of any
+        /// player (ContactScale and so ContactRadius = the largest reach, BoostBonus.SpawnInterval = the smallest interval
+        /// asked). Simulation.PerPlayerSkills tells which case a round is in.
+        /// </summary>
+        public PlayerSkills[] Skills;
+
+        /// <summary>
+        /// Bot difficulty (docs/BOT_AI_V2.md section 16): a speed factor per player index, applied to that player's pawn
+        /// speed in every tick (a factor of the tick speed product, like SpeedMultiplier and Conduction). Null (the
+        /// default) = no factor at all, bit-identical to the simulation before it existed; an entry of exactly 1 moves that
+        /// player as before. The game gives the bots of a real round a factor below 1 at low difficulty
+        /// (AiDifficulty.SpeedFactor, BotFactory.SpeedFactors) and never one above 1. A shorter array leaves the other
+        /// players at 1; every entry must be finite and &gt; 0 (the Simulation throws otherwise). The factor is the
+        /// PAWN's only: the spark that chases a slowed player keeps its normal speed (SparkSpeedOf of the player's
+        /// SpeedMultiplier and Boost, not of this factor), so a slowed player is caught sooner.
+        /// </summary>
+        public double[] PawnSpeedFactors;
+
+        /// <summary>The pawn speed factor of that player: PawnSpeedFactors[playerIndex], 1 when the array is null or shorter.</summary>
+        public double PawnSpeedFactorOf(int playerIndex)
+        {
+            return PawnSpeedFactors != null && playerIndex >= 0 && playerIndex < PawnSpeedFactors.Length ? PawnSpeedFactors[playerIndex] : 1.0;
+        }
+
+        /// <summary>The skills of that player (Simulation.Config only: never null there). Null when Skills is null or the index is out of range.</summary>
+        public PlayerSkills SkillsOf(int playerIndex)
+        {
+            return Skills != null && playerIndex >= 0 && playerIndex < Skills.Length ? Skills[playerIndex] : null;
+        }
+
+        /// <summary>Rule v2.1: the cut contact distance of THAT player's head on an enemy trail (its own ContactScale; the global one when Skills is null).</summary>
+        public double ContactRadiusOf(int attackerIndex)
+        {
+            PlayerSkills s = SkillsOf(attackerIndex);
+            return (HeadRadius + TrailHalfWidth) * (s != null ? s.ContactScale : ContactScale);
+        }
+
+        /// <summary>Rule v2.1: the speed factor of that player on its own land (its Conduction; the global trait when Skills is null).</summary>
+        public double HomeSpeedFactorOf(int playerIndex)
+        {
+            PlayerSkills s = SkillsOf(playerIndex);
+            return s != null ? s.HomeSpeedFactor : ConductionTrait.HomeSpeedFactorOf(Traits);
+        }
+
         /// <summary>The bonus configuration of a type.</summary>
         public BonusSpec BonusOf(BonusType type) => type == BonusType.Boost ? BoostBonus : ShieldBonus;
 
@@ -273,6 +327,12 @@ namespace PainterIO.Core
         {
             var copy = (SimConfig)MemberwiseClone();
             copy.Traits = Traits == null ? RuleTraits.Classic : Traits.Clone();
+            if (PawnSpeedFactors != null) copy.PawnSpeedFactors = (double[])PawnSpeedFactors.Clone();
+            if (Skills != null)
+            {
+                copy.Skills = new PlayerSkills[Skills.Length];
+                for (int k = 0; k < Skills.Length; k++) copy.Skills[k] = Skills[k] != null ? Skills[k].Clone() : PlayerSkills.None;
+            }
             return copy;
         }
     }

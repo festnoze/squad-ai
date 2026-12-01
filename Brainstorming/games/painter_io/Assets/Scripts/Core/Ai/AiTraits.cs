@@ -1,5 +1,5 @@
 // Bot AI v2 (docs/BOT_AI_V2.md, section 15). Personality data: five knobs, everything else is derived. Also the generated
-// personalities (M3-5) and the difficulty mapping (M3-6).
+// personalities (M3-5) and the difficulty levers (section 16: AiDifficulty holds the model, ApplyDifficulty copies it here).
 using System;
 
 namespace PainterIO.Core
@@ -18,6 +18,8 @@ namespace PainterIO.Core
     /// <summary>
     /// Personality of an AiController. Ambition, Caution, Aggression and Skill are in 0..1; the other values are derived
     /// (docs/BOT_AI_V2.md section 6.2). Instances are plain data: callers may change a knob before building the controller.
+    /// The difficulty levers (section 16) all start NEUTRAL: a personality that never went through ApplyDifficulty (every
+    /// Preset, the attract match, the tests) plays exactly as it did before the levers existed.
     /// </summary>
     public sealed class AiTraits
     {
@@ -33,7 +35,7 @@ namespace PainterIO.Core
         public const double PatrolInset = 1.5;
         public const double EndOfRoundSlack = 2.0;
 
-        /// <summary>M2-5: an enemy seen this recently is remembered at its last position.</summary>
+        /// <summary>M2-5: an enemy seen this recently is remembered at its last position (the neutral value of MemorySpan).</summary>
         public const double MemorySeconds = 1.5;
 
         /// <summary>M3-2: how long a grudge multiplies the attack desire (s), and by how much.</summary>
@@ -42,6 +44,9 @@ namespace PainterIO.Core
 
         /// <summary>M3-1: time constant of the mood decay (s).</summary>
         public const double MoodDecaySeconds = 4.0;
+
+        /// <summary>Iteration 3: extra reaction time to a threat outside the focus (the neutral value of AttentionLag).</summary>
+        public const double DefaultAttentionLag = 0.12;
 
         public AiArchetype Archetype;
         public string Name = "";         // generated personalities (M3-5) carry a matching name
@@ -53,39 +58,117 @@ namespace PainterIO.Core
         public double HumanAttackScale = 1.0;   // tutorial gentleness, set by the runtime (0.3 on the first round)
         public double SenseRadius = DefaultSenseRadius;
 
-        /// <summary>
-        /// Rule v2.0 (bot difficulty below the old easiest level): 0 (the default, every preset) changes nothing; 1 adds up to
-        /// SlowReaction seconds of reaction delay and ExtraAimNoise radians of aim noise, takes SafetyMarginLoss and StartSafetyLoss
-        /// seconds off the safety margins (the bot returns later and starts loops near enemies, so it is cut more often) and makes
-        /// mistakes more likely (AiController.DrawMistake). Set by ApplyDifficulty.
-        /// </summary>
-        public double Sloppiness;
-        public double DepartureSafetyFactor = 1.0;
-        public double CutReactionDelay;
-        public double? DangerReactionDelay;
-        public double? DangerSafetyMargin;
-        public double DangerSenseRadius = double.PositiveInfinity;
-        public double ExcursionDepthFactor = 1.0;
+        // ------------------------------------------------------------------------------------------------------------
+        // Difficulty levers (docs/BOT_AI_V2.md section 16). Set by ApplyDifficulty from AiDifficulty.At; the values here
+        // are the neutral ones. Aggression, Skill and HumanFocus above are moved by the difficulty too.
+
+        /// <summary>The difficulty the levers were set for (1 for a personality that never went through ApplyDifficulty).</summary>
         public double Difficulty = 1.0;
 
-        public const double SlowReaction = 0.35;
-        public const double ExtraAimNoise = 0.10;
-        public const double SafetyMarginLoss = 0.25;
-        public const double StartSafetyLoss = 0.20;
+        /// <summary>0..1: how often a new threat is mishandled (AiController.DrawMistake). 0 = only the mistakes of the Skill knob.</summary>
+        public double Sloppiness;
+
+        /// <summary>Seconds added to ReactionDelay.</summary>
+        public double ReactionExtra;
+
+        /// <summary>The reaction to a threat never goes under this (s), whatever the skill and the direction of the threat.</summary>
+        public double MinReaction;
+
+        /// <summary>Radians added to AimNoise.</summary>
+        public double AimExtra;
+
+        /// <summary>Largest heading error (rad) while striking; 0 = a strike steers exactly.</summary>
+        public double StrikeAimError;
+
+        /// <summary>An enemy farther than this from the head (u) is no threat to the trail yet (unless its trail is this close).</summary>
+        public double DangerSenseRadius = double.PositiveInfinity;
+
+        /// <summary>
+        /// M2-2: a visible enemy farther than this (u) from the trail that is not moving toward it is no threat for now
+        /// (3 u in the personality table; the difficulty widens it for the sharpest bots).
+        /// </summary>
+        public double WaryRange = 3.0;
+
+        /// <summary>Seconds an enemy that left the disc is remembered.</summary>
+        public double MemorySpan = MemorySeconds;
+
+        /// <summary>Seconds added to the reaction to a threat from an enemy outside the focus.</summary>
+        public double AttentionLag = DefaultAttentionLag;
+
+        /// <summary>How many enemies the bot follows at a time (1 or 2).</summary>
+        public int FocusCount = 2;
+
+        /// <summary>Seconds added to SafetyMargin (negative: the bot turns back later).</summary>
+        public double SafetyMarginOffset;
+
+        /// <summary>Factor of the clearance a loop needs before the bot starts it (0 = it starts whatever the enemies do).</summary>
+        public double DepartureSafetyFactor = 1.0;
+
+        /// <summary>Seconds the bot keeps its heading after its trail was cut before it runs home.</summary>
+        public double CutReactionDelay;
+
+        /// <summary>Factor of the loop depth and of the trail budget.</summary>
+        public double ExcursionDepthFactor = 1.0;
+
+        /// <summary>
+        /// The farthest from its land (u) the bot lets itself go: loops are planned inside it (the deepest shape reaches
+        /// 1.25 x the depth) and the bot turns back 2 u past it. Infinite = no leash.
+        /// </summary>
+        public double HomeLeash = double.PositiveInfinity;
+
+        /// <summary>Seconds of rest added between two loops (part of DwellExtra).</summary>
+        public double RestExtra;
+
+        /// <summary>Added to the probability of hesitating at the border; the hesitation also lasts longer.</summary>
+        public double HesitationBonus;
+
+        /// <summary>
+        /// 0..1: a shy bot keeps its loops away from the enemies (RiskWeight x up to AiDifficulty.ShyRiskFactor) and, from
+        /// 0.5, a shy guardian does not drift toward the enemy it watches. 0 = the plain behaviour.
+        /// </summary>
+        public double Shyness;
+
+        /// <summary>At home, the bot backs away from an enemy head closer than this (u) instead of patrolling. 0 = never.</summary>
+        public double PersonalSpace;
+
+        /// <summary>Seconds a strike must stay possible on the same victim before the bot commits (0 = at once).</summary>
+        public double AttackDelay;
+
+        /// <summary>Factor of AttackRange.</summary>
+        public double AttackRangeFactor = 1.0;
+
+        /// <summary>0..1: share of the leader bias (M3-7) that applies.</summary>
+        public double LeaderFocus = 1.0;
+
+        /// <summary>0..1: how much the model of the human (iteration 3) changes the bot's play.</summary>
+        public double Learning = 1.0;
+
+        /// <summary>Behaviours a threshold of the difficulty switches on (all on by default).</summary>
+        public bool UseBonuses = true, UseLasso = true, UseChase = true, UseIntercept = true, UseBlock = true, UseStalk = true,
+                    UseCounter = true;
+
+        /// <summary>
+        /// The bot also counts its straight way home as trail when it looks for threats (off by default: the personality
+        /// table and the attract match never had it; the difficulty switches it on from AiDifficulty.WatchWayHomeFrom).
+        /// </summary>
+        public bool WatchWayHome;
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Derived values.
 
         public double DepthMin => Lerp(2.5, 5.5, Ambition);
         public double DepthMax => Lerp(5.0, 14.0, Ambition);
         public double MaxTrailLength => Lerp(16.0, 48.0, Ambition);
-        public double SafetyMargin => Math.Max(0.05, Lerp(0.3, 1.5, Caution) - SafetyMarginLoss * Sloppiness);   // seconds
-        public double StartSafety => Math.Max(0.05, Lerp(0.25, 1.0, Caution) - StartSafetyLoss * Sloppiness);
-        public double RiskWeight => Lerp(0.5, 2.5, Caution);
+        public double SafetyMargin => Math.Max(0.05, Lerp(0.3, 1.5, Caution) + SafetyMarginOffset);   // seconds
+        public double StartSafety => Lerp(0.25, 1.0, Caution);
+        public double RiskWeight => Shyness > 0.0 ? Lerp(0.5, 2.5, Caution) * (1.0 + (AiDifficulty.ShyRiskFactor - 1.0) * Shyness) : Lerp(0.5, 2.5, Caution);
         public double CompactWeight => 0.5 * Caution;
-        public double DwellExtra => 2.0 * Caution * (1.0 - Ambition);   // seconds
+        public double DwellExtra => 2.0 * Caution * (1.0 - Ambition) + RestExtra;   // seconds
         public double RivalLandValue => Lerp(0.2, 1.5, Aggression);
-        public double AttackRange => Lerp(5.0, 14.0, Aggression);
+        public double AttackRange => Lerp(5.0, 14.0, Aggression) * AttackRangeFactor;
         public double AttackDrive => 0.4 + 1.2 * Aggression;
-        public double ReactionDelay => Lerp(0.45, 0.15, Skill) + SlowReaction * Sloppiness;      // seconds (up to 0.8 s)
-        public double AimNoise => Lerp(0.14, 0.04, Skill) + ExtraAimNoise * Sloppiness;           // radians (gesture dead band, see AiController)
+        public double ReactionDelay => Lerp(0.45, 0.15, Skill) + ReactionExtra;      // seconds (see also MinReaction)
+        public double AimNoise => Lerp(0.14, 0.04, Skill) + AimExtra;                 // radians (gesture dead band, see AiController)
 
         /// <summary>How much the bot behaves as a guardian of its domain (0 conqueror .. about 0.6 guardian).</summary>
         public double GuardWeight => Caution * (1.0 - Ambition);
@@ -147,32 +230,55 @@ namespace PainterIO.Core
         }
 
         /// <summary>
-        /// M3-6, remapped by rule v2.0: one scalar in 0..1 is mapped to the old scale E = -0.5 + 1.4 d (0 is much weaker than the
-        /// old easiest level 0.25, 1 is the old 0.9, the old 0.5 table is d about 0.714). E moves Skill, Aggression and HumanFocus
-        /// as the old mapping did, extended below 0.25; below E = 0.25 the bot also gets Sloppiness (up to 1 at d = 0: slower
-        /// reaction, more aim noise, more mistakes, thinner safety margins). The line-up of BotFactory follows d.
+        /// Sets every difficulty lever of this personality from ONE scalar in 0..1 (docs/BOT_AI_V2.md section 16; the model
+        /// and its table are AiDifficulty). The knobs keep the bot's own character: Skill becomes the table's skill plus this
+        /// bot's offset from the reference skill 0.6 (a hunter stays a little sharper, a generated bot keeps its +-0.08),
+        /// Aggression gets the table's offset, HumanFocus the table's factor. Every other lever is the table's value.
+        /// Call it ONCE on a fresh personality (Preset or Generate): it moves Skill, Aggression and HumanFocus relative to
+        /// their current values. The pawn speed and the skill budget of the same difficulty are not in the personality:
+        /// see AiDifficulty.SpeedFactor (SimConfig.PawnSpeedFactors) and BotSkillDraw.
         /// </summary>
         public void ApplyDifficulty(double difficulty)
         {
-            double d = Clamp(difficulty, 0.0, 1.0);
-            Difficulty = d;
-            DepartureSafetyFactor = d;
-            CutReactionDelay = 1.2 * (1.0 - d) * (1.0 - d);
-            DangerSenseRadius = Lerp(6.0, 16.0, d);
-            DangerReactionDelay = DifficultyReactionDelay(d);
-            DangerSafetyMargin = Lerp(0.1, 1.2, d);
-            ExcursionDepthFactor = Lerp(1.5, 1.0, d);
-            double e = OldScale(d);
-            Sloppiness = Clamp((0.25 - e) / 0.75, 0.0, 1.0);
-            Skill = Clamp(Skill + (e - 0.5) * 0.5, 0.05, 0.97);
-            Aggression = Clamp(Aggression + (e - 0.5) * 0.2 - 0.10 * Sloppiness, 0.05, 0.97);
-            HumanFocus *= 0.75 + 0.5 * e;
+            AiDifficultyProfile p = AiDifficulty.At(difficulty);
+            Difficulty = p.Difficulty;
+            Skill = Clamp(p.Skill + (Skill - AiDifficulty.ReferenceSkill), 0.05, 0.97);
+            Aggression = Clamp(Aggression + p.AggressionOffset, 0.05, 0.97);
+            HumanFocus *= p.HumanFocusFactor;
+            Sloppiness = p.Sloppiness;
+            ReactionExtra = p.ReactionExtra;
+            MinReaction = AiDifficulty.MinReactionFloor;
+            AimExtra = p.AimExtra;
+            StrikeAimError = p.StrikeAimError;
+            DangerSenseRadius = p.DangerSenseRadius;
+            WaryRange = p.WaryRange;
+            MemorySpan = p.MemorySeconds;
+            AttentionLag = p.UnfocusedReaction;
+            FocusCount = p.FocusCount;
+            SafetyMarginOffset = p.SafetyMarginOffset;
+            DepartureSafetyFactor = p.DepartureSafety;
+            CutReactionDelay = p.CutReactionDelay;
+            ExcursionDepthFactor = p.DepthFactor;
+            HomeLeash = p.HomeLeash;
+            RestExtra = p.DwellExtra;
+            HesitationBonus = p.HesitationBonus;
+            Shyness = p.Shyness;
+            PersonalSpace = p.PersonalSpace;
+            AttackDelay = p.AttackDelay;
+            AttackRangeFactor = p.AttackRangeFactor;
+            LeaderFocus = p.LeaderFocus;
+            Learning = p.Learning;
+            UseBonuses = p.UseBonuses;
+            UseLasso = p.UseLasso;
+            UseChase = p.UseChase;
+            UseIntercept = p.UseIntercept;
+            UseBlock = p.UseBlock;
+            UseStalk = p.UseStalk;
+            UseCounter = p.UseCounter;
+            WatchWayHome = p.WatchWayHome;
         }
 
-        /// <summary>The difficulty scale of the old mapping (M3-6) that a 0..1 difficulty stands for: -0.5 at 0, 0.9 at 1.</summary>
-        public static double OldScale(double difficulty) => -0.5 + 1.4 * Clamp(difficulty, 0.0, 1.0);
-
-        /// <summary>Copies every knob (not the name) from another instance.</summary>
+        /// <summary>Copies every knob and lever (not the name) from another instance.</summary>
         public void CopyKnobsFrom(AiTraits o)
         {
             Archetype = o.Archetype;
@@ -183,22 +289,38 @@ namespace PainterIO.Core
             HumanFocus = o.HumanFocus;
             HumanAttackScale = o.HumanAttackScale;
             SenseRadius = o.SenseRadius;
+            Difficulty = o.Difficulty;
             Sloppiness = o.Sloppiness;
+            ReactionExtra = o.ReactionExtra;
+            MinReaction = o.MinReaction;
+            AimExtra = o.AimExtra;
+            StrikeAimError = o.StrikeAimError;
+            DangerSenseRadius = o.DangerSenseRadius;
+            WaryRange = o.WaryRange;
+            MemorySpan = o.MemorySpan;
+            AttentionLag = o.AttentionLag;
+            FocusCount = o.FocusCount;
+            SafetyMarginOffset = o.SafetyMarginOffset;
             DepartureSafetyFactor = o.DepartureSafetyFactor;
             CutReactionDelay = o.CutReactionDelay;
-            DangerReactionDelay = o.DangerReactionDelay;
-            DangerSafetyMargin = o.DangerSafetyMargin;
-            DangerSenseRadius = o.DangerSenseRadius;
             ExcursionDepthFactor = o.ExcursionDepthFactor;
-            Difficulty = o.Difficulty;
-        }
-
-        private static double DifficultyReactionDelay(double difficulty)
-        {
-            double[] delays = { 2.0, 1.4, 0.8, 0.4, 0.15 };
-            double position = difficulty * 4.0;
-            int lower = Math.Min((int)position, 3);
-            return Lerp(delays[lower], delays[lower + 1], position - lower);
+            HomeLeash = o.HomeLeash;
+            RestExtra = o.RestExtra;
+            HesitationBonus = o.HesitationBonus;
+            Shyness = o.Shyness;
+            PersonalSpace = o.PersonalSpace;
+            AttackDelay = o.AttackDelay;
+            AttackRangeFactor = o.AttackRangeFactor;
+            LeaderFocus = o.LeaderFocus;
+            Learning = o.Learning;
+            UseBonuses = o.UseBonuses;
+            UseLasso = o.UseLasso;
+            UseChase = o.UseChase;
+            UseIntercept = o.UseIntercept;
+            UseBlock = o.UseBlock;
+            UseStalk = o.UseStalk;
+            UseCounter = o.UseCounter;
+            WatchWayHome = o.WatchWayHome;
         }
 
         private static AiTraits Make(AiArchetype a, double ambition, double caution, double aggression, double skill, double humanFocus)
@@ -225,5 +347,3 @@ namespace PainterIO.Core
         }
     }
 }
-
-

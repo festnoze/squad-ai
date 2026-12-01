@@ -88,6 +88,7 @@ namespace PainterIO.Runtime
             Image backdrop = UiKit.FullScreen(Safe, "Reset backdrop", UiKit.WithAlpha(UiKit.Navy, 0.82f), true);
             Button backdropButton = backdrop.gameObject.AddComponent<Button>();
             backdropButton.targetGraphic = backdrop;
+            backdropButton.navigation = new Navigation { mode = Navigation.Mode.None };   // arrows steer the pawn, never the UI
             UiKit.Wire(backdropButton, "Cancel reset", CancelReset);
             resetOverlay = backdrop.gameObject;
             resetDialog = UiKit.Rect("Reset confirmation", backdrop.transform);

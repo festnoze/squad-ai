@@ -85,9 +85,14 @@ namespace PainterIO.Runtime
                         float hz = remaining < BlinkSeconds * 0.5f ? 6f : 3f;
                         opacity = 0.35f + 0.65f * (Mathf.Sin(now * Mathf.PI * 2f * hz) > 0f ? 1f : 0.4f);
                     }
-                    DrawBonus(ctx, type, pos, scale, now, opacity, true);
+                    // Rule v2.1: only a player whose own skills carry the bonus picks it up. In the game the field bonuses
+                    // are shared (every participant carries the human's values), so the human can always take what is on
+                    // the field; in a config where it cannot, the bonus is drawn faint, without its halo or its edge icon,
+                    // so it does not read as something to go and get.
+                    bool usable = HumanCanPick(ctx, type);
+                    DrawBonus(ctx, type, pos, scale, now, usable ? opacity : opacity * UnusableOpacity, usable);
                     lastPos[k] = pos;
-                    TickIndicator(ctx, k, type, new Vector2((float)bonus.Pos.X, (float)bonus.Pos.Y));
+                    if (usable) TickIndicator(ctx, k, type, new Vector2((float)bonus.Pos.X, (float)bonus.Pos.Y));
                 }
                 if (flying[k])
                 {
@@ -106,6 +111,21 @@ namespace PainterIO.Runtime
                     }
                 }
             }
+        }
+
+        /// <summary>Opacity factor of a bonus on the field that the human cannot pick up (it does not own that skill).</summary>
+        public const float UnusableOpacity = 0.4f;
+
+        /// <summary>
+        /// Rule v2.1: true when the session has no human (attract, every bonus is shown plainly) or when the human can
+        /// pick up a bonus of that type (SimView.CanPickBonus: its own skills in a per-player round, always under the
+        /// round's global rules).
+        /// </summary>
+        public static bool HumanCanPick(ActorContext ctx, BonusType type)
+        {
+            int h = ctx.Human;
+            if (h < 0 || h >= ctx.Sim.Players.Count) return true;
+            return ctx.Sim.View.CanPickBonus(h, type);
         }
 
         private void TickIndicator(ActorContext ctx, int k, BonusType type, Vector2 target)

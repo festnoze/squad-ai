@@ -73,7 +73,7 @@ namespace PainterIO.Tests
             Assert.AreEqual("Glisse ton doigt pour diriger", Strings.Get("hint.steer", Fr));
             Assert.AreEqual("Swipe to steer", Strings.Get("hint.steer", En));
             Assert.AreEqual("JOUER", Strings.Get("menu.play", Fr));
-            Assert.AreEqual("Pouvoirs", Strings.Get("menu.powers", Fr));
+            Assert.AreEqual("Compétences", Strings.Get("menu.powers", Fr));   // rule v2.1: powers are called skills
             Assert.AreEqual("Quitter ?", Strings.Get("quit.title", Fr));
             Assert.AreEqual("Sauvé de justesse : boucle perdue.", Strings.Get("results.saved_close", Fr), "contract 24 (v1.4)");
             Assert.AreEqual("Saved by a hair: loop lost.", Strings.Get("results.saved_close", En));
@@ -227,21 +227,28 @@ namespace PainterIO.Tests
                 int texts = 0;
                 foreach (Graphic g in ui.GetComponentsInChildren<Graphic>(true))
                 {
-                    if (g.raycastTarget)
+                    // The skills page (a scrolling menu page: veil, viewport, rows) takes the touches on purpose and is never
+                    // shown during play, so the steering rule does not apply to it.
+                    bool menuPage = g.transform.IsChildOf(ui.Powers.Canvas.transform);
+                    if (g.raycastTarget && !menuPage)
                         Assert.IsNotNull(g.GetComponent<Selectable>(), g.name + " is a raycast target without being a Selectable (it would block steering)");
                     if (g is Text t)
                     {
                         texts++;
                         Assert.IsNotNull(t.font, t.name + " has a font");
-                        Assert.IsFalse(t.supportRichText, t.name + " rich text off");
+                        if (t.name != "Stats") Assert.IsFalse(t.supportRichText, t.name + " rich text off");   // the results stats line marks its numbers
                     }
                 }
                 Assert.That(texts, Is.GreaterThan(40), "code-built texts");
                 Assert.IsFalse(UiKit.UsingFallbackFont, "the OFL font loads from Resources/Fonts");
                 Assert.AreEqual(UiKit.FontPath.Substring("Fonts/".Length), UiKit.Font.name);
 
+                var navigating = new System.Collections.Generic.List<string>();
                 foreach (Selectable s in ui.GetComponentsInChildren<Selectable>(true))
-                    Assert.AreEqual(Navigation.Mode.None, s.navigation.mode, s.name + " navigation off (arrows steer the pawn)");
+                {
+                    if (s.navigation.mode != Navigation.Mode.None) navigating.Add(s.name + " (" + s.navigation.mode + ")");
+                }
+                Assert.IsEmpty(navigating, "navigation off on every Selectable (arrows steer the pawn)");
             }
             finally
             {

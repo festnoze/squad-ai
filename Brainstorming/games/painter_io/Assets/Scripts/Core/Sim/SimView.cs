@@ -25,6 +25,78 @@ namespace PainterIO.Core
         public Ring Ring => sim.Ring;
 
         // ------------------------------------------------------------------------------------------------------------
+        // Skills (rule v2.1, docs/skills/SKILLS_CONTRACT.md). The per-player truth is SkillsOf(index) (= Config.Skills
+        // [index], never null in a Simulation). The round-wide members further down (Traits, HomeSpeed, Config.ContactRadius,
+        // Config.LassoEnabled, Config.SelfCrossAllowed, Config.BoostBonus, Config.ShieldBonus) answer for the ROUND: with
+        // global rules that is every player's value, with per-player skills it is the summary written by
+        // TraitRegistry.ApplySkills (exists for at least one player, strongest value of any player).
+
+        /// <summary>
+        /// True when the round was built with SimConfig.Skills: each player has skills of its own. False = global rules:
+        /// SkillsOf returns the same values for every player (PlayerSkills.FromGlobal).
+        /// </summary>
+        public bool PerPlayerSkills => sim.PerPlayerSkills;
+
+        /// <summary>The skills of that player (live object, never null, do not mutate).</summary>
+        public PlayerSkills SkillsOf(int index) => sim.Config.Skills[index];
+
+        /// <summary>
+        /// Speed that player gets on its own territory: PawnSpeed x its Conduction factor (PawnSpeed without the skill),
+        /// x its pawn speed factor when the round has some (SimConfig.PawnSpeedFactors, bot difficulty).
+        /// </summary>
+        public double HomeSpeedOf(int index)
+        {
+            double speed = sim.Config.PawnSpeed * sim.Config.Skills[index].HomeSpeedFactor;
+            return sim.Config.PawnSpeedFactors != null ? speed * sim.Config.PawnSpeedFactorOf(index) : speed;
+        }
+
+        /// <summary>
+        /// Bot difficulty (docs/BOT_AI_V2.md section 16): the pawn speed factor of that player (SimConfig.PawnSpeedFactors;
+        /// exactly 1 without one). Below 1 = a slowed bot. It is part of EffectiveSpeed and MoveSpeedMultiplier, and NOT
+        /// of TotalSpeedMultiplier (the bonuses the player earned) nor of the speed of the spark that chases the player.
+        /// </summary>
+        public double PawnSpeedFactorOf(int index) => sim.Config.PawnSpeedFactorOf(index);
+
+        /// <summary>
+        /// The multiplier of PawnSpeed that player moves with right now, off its own land and off the border ride:
+        /// TotalSpeedMultiplier(index) x PawnSpeedFactorOf(index). What a bot plans its own way with.
+        /// </summary>
+        public double MoveSpeedMultiplier(int index) => sim.MoveMultiplierAt(sim.Players[index], sim.Time);
+
+        /// <summary>
+        /// The speed (u/s) of the spark that a cut of that player's trail would spawn now: SimConfig.SparkSpeedOf of its
+        /// TotalSpeedMultiplier (SparkSpeed in classic rounds). The pawn speed factor of a slowed bot does not count: its
+        /// spark runs at the normal speed, so the gap closes at SparkSpeedFor - EffectiveSpeed, faster than on a normal pawn.
+        /// </summary>
+        public double SparkSpeedFor(int index) => sim.Config.SparkSpeedOf(sim.SpeedMultiplierAt(sim.Players[index], sim.Time));
+
+        /// <summary>
+        /// The distance at which that player's head cuts an ENEMY trail: (HeadRadius + TrailHalfWidth) x its ArcReach scale
+        /// (SimConfig.ContactRadiusOf). The reach of the attacker decides a cut, never the victim's.
+        /// </summary>
+        public double ContactRadiusOf(int index) => sim.Config.ContactRadiusOf(index);
+
+        /// <summary>True when crossing its own exposed trail is safe for that player; false = it is eliminated (SelfCross).</summary>
+        public bool SelfCrossSafe(int index) => sim.Config.Skills[index].SelfCross;
+
+        /// <summary>
+        /// True when that player's head picks up a bonus of that type lying on the field (the engine's own test). With
+        /// per-player skills: only a player that has it; another head passes over it and nothing happens. With global
+        /// rules: every player.
+        /// </summary>
+        public bool CanPickBonus(int index, BonusType type) => sim.CanPickBonus(index, type);
+
+        /// <summary>Seconds a bonus of that type lasts for that player once picked up (its own duration with per-player skills).</summary>
+        public double BonusDurationOf(int index, BonusType type) => sim.BonusDurationOf(index, type);
+
+        /// <summary>
+        /// True when that player's head picks up the lasso ring (LassoMode.Rings; the engine's own test). With per-player
+        /// skills: only a player with the lasso. With global rules: every player. With LassoMode.PerExit no ring exists and
+        /// a player with the lasso (SkillsOf(index).HasLasso) gets one charge at each exit.
+        /// </summary>
+        public bool CanPickRing(int index) => sim.CanPickRing(index);
+
+        // ------------------------------------------------------------------------------------------------------------
         // Field bonuses (rule v2.0, contract 35).
 
         /// <summary>The Boost bonus on the field (Type, Pos, SpawnTime, ExpireTime), null when there is none.</summary>
@@ -53,10 +125,17 @@ namespace PainterIO.Core
         /// <summary>
         /// The speed multiplier the player has right now: SpeedMultiplier x BoostSpeedFactor while boosted (a boost whose end
         /// time has passed but not yet been cleared by the end of tick does not count). Exactly SpeedMultiplier otherwise.
+        /// The pawn speed factor of the bot difficulty is NOT in it (see MoveSpeedMultiplier): this is what the player
+        /// earned, and what the speed of its spark follows.
         /// </summary>
         public double TotalSpeedMultiplier(int index) => sim.SpeedMultiplierAt(sim.Players[index], sim.Time);
 
-        /// <summary>The round's trait set (docs/BIOME_TRAITS.md section 4): Config.Traits, Classic when none.</summary>
+        /// <summary>
+        /// The round's trait set (docs/BIOME_TRAITS.md section 4): Config.Traits, Classic when none. Rule v2.1: with
+        /// per-player skills a skill trait (Conduction, Coalescence, Propagation, ArcReach, KillInheritance,
+        /// KillSpeedBoost, KillShield) is in the set when AT LEAST ONE player has the skill, with the strongest value of
+        /// any player as parameter (TraitRegistry.ApplySkills); what one player has is SkillsOf(index).
+        /// </summary>
         public RuleTraits Traits => sim.Config.Traits;
 
         /// <summary>
@@ -74,7 +153,9 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Speed a player gets on its own territory (api addition): PawnSpeed x the Conduction factor (PawnSpeed without
-        /// Conduction). Off its territory a player always moves at PawnSpeed.
+        /// Conduction). Off its territory a player always moves at PawnSpeed. Rule v2.1: with per-player skills this is
+        /// the round's LARGEST home speed (the fastest any player goes on its own land; PawnSpeed when nobody has
+        /// Conduction); the speed of one player is HomeSpeedOf(index). With global rules both are equal.
         /// </summary>
         public double HomeSpeed => sim.Config.PawnSpeed * ConductionTrait.HomeSpeedFactorOf(sim.Config.Traits);
 
@@ -96,16 +177,16 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Speed the player moves at in its next tick if its current cell stays the same: PawnSpeed x SpeedMultiplier x
-        /// (the Boost factor while boosted) x (the border ride factor while riding) x (the Conduction factor when home).
-        /// 0 for an eliminated player.
+        /// (the Boost factor while boosted) x (the border ride factor while riding) x (that player's Conduction factor
+        /// when home, rule v2.1) x (that player's pawn speed factor, bot difficulty). 0 for an eliminated player.
         /// </summary>
         public double EffectiveSpeed(int index)
         {
             PlayerState p = sim.Players[index];
             if (!p.Alive) return 0.0;
-            double speed = sim.Config.PawnSpeed * sim.SpeedMultiplierAt(p, sim.Time);   // rule v2.0: includes a Boost
-            if (p.BorderRiding) speed *= sim.Config.BorderRideFactor;   // rule v1.9 (contract 33)
-            return p.Home ? speed * ConductionTrait.HomeSpeedFactorOf(sim.Config.Traits) : speed;
+            double speed = sim.Config.PawnSpeed * sim.MoveMultiplierAt(p, sim.Time);   // rule v2.0: includes a Boost
+            if (p.BorderRiding) speed *= sim.Config.Skills[index].BorderRideFactor;   // rule v1.9 (contract 33), per player since v2.3
+            return p.Home ? speed * sim.Config.Skills[index].HomeSpeedFactor : speed;
         }
 
         /// <summary>
@@ -117,6 +198,15 @@ namespace PainterIO.Core
             PlayerState p = sim.Players[index];
             return p.Alive && p.BorderRiding;
         }
+
+        /// <summary>
+        /// Rule v2.3 (api addition): true when that player can ride the boundary in this round: the rule is on and, in a
+        /// round with per-player skills, the player owns the border ride skill (PlayerSkills.HasBorderRide).
+        /// </summary>
+        public bool CanBorderRide(int index) => sim.CanBorderRide(index);
+
+        /// <summary>Rule v2.3 (api addition): the speed factor of that player while it rides the boundary (1 = none).</summary>
+        public double BorderRideFactorOf(int index) => sim.Config.Skills[index].BorderRideFactor;
 
         /// <summary>Rule v1.9: the sim time the player's current ride started (NaN when it is not riding).</summary>
         public double BorderRideStartTime(int index)
@@ -147,7 +237,8 @@ namespace PainterIO.Core
         /// (L - S) / (Spark.Speed - PawnSpeed x SpeedMultiplier), clamped at 0 (docs/BIOME_TRAITS.md 7.1: the spark speed is
         /// fixed at the cut; classic: (L - S) / (SparkSpeed - PawnSpeed)). +inf when the player has no spark (or is
         /// eliminated), or when the spark is not faster than the pawn. Rule v1.9: a chased player never rides the border
-        /// (the ride ends when the spark appears), so the border ride factor never enters this closed form.
+        /// (the ride ends when the spark appears), so the border ride factor never enters this closed form. Bot difficulty:
+        /// a slowed player moves at PawnSpeed x SpeedMultiplier x its pawn speed factor while its spark keeps its speed.
         /// </summary>
         public double SparkCatchEta(int index)
         {
@@ -155,7 +246,7 @@ namespace PainterIO.Core
             if (!p.Alive || p.Spark == null) return double.PositiveInfinity;
             SimConfig c = sim.Config;
             double sparkSpeed = p.Spark.Speed > 0.0 ? p.Spark.Speed : c.SparkSpeed;
-            double closing = sparkSpeed - c.PawnSpeed * sim.SpeedMultiplierAt(p, sim.Time);
+            double closing = sparkSpeed - c.PawnSpeed * sim.MoveMultiplierAt(p, sim.Time);
             if (!(closing > 0.0)) return double.PositiveInfinity;
             double gap = p.Trail.Length - p.Spark.S;
             return gap > 0.0 ? gap / closing : 0.0;

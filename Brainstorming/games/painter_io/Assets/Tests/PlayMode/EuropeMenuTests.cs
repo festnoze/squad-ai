@@ -89,6 +89,7 @@ public sealed class EuropeMenuTests
         }
         EuropeProgress.StorageKey = TestKey;
         EuropeProgress.ResetProgress();
+        SkillProgress.StorageKey = TestKey + ".skills";
         SaveData.MemoryOnly = true;   // the results below record stats: never into the player's PlayerPrefs
         SaveData.ResetTestSettings();
         var root = new GameObject("Europe menu test");
@@ -115,9 +116,6 @@ public sealed class EuropeMenuTests
             Assert.That(map, Is.Not.Null);
             var screen = EuropeScreen.Active;
             Assert.That(screen, Is.Not.Null);
-            var nextPower = System.Array.Find(screen.Canvas.GetComponentsInChildren<UnityEngine.UI.Text>(true),
-                text => text.name == "Next power reward");
-            Assert.That(nextPower.text, Does.Contain("Conduction"));
             Assert.That(map.Display, Is.Not.Null);
             if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
             {
@@ -155,7 +153,6 @@ public sealed class EuropeMenuTests
             ui.OpenEurope();
             yield return null;
             Assert.That(map.ActiveFlagCount, Is.EqualTo(3));
-            Assert.That(nextPower.text, Does.Contain("Coalescence"));
             Assert.That(map.HasFlag(screen.IndexOf("FR")), Is.True);
             Assert.That(map.transform.Find("Flags/Flag FR/Crown").gameObject.activeInHierarchy, Is.True);
             Assert.That(map.transform.Find("Flags/Flag FR/Conquest glow").gameObject.activeInHierarchy, Is.True);
@@ -249,6 +246,12 @@ public sealed class EuropeMenuTests
             Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("PAYS SUIVANT"));
             next.onClick.Invoke();
             yield return null;
+            // Rule v2.1: in skill tree mode (the default) a victory shows the skill tree first (SkillTreeFlowTests).
+            if (ui.IsSkillTreeOpen)
+            {
+                ui.CloseSkillTree();
+                yield return null;
+            }
             Assert.That(screen.Visible, Is.True);
 
             // Back from the country screen: the menu (whose JOUER brings the countries again).
@@ -265,7 +268,9 @@ public sealed class EuropeMenuTests
             Object.Destroy(root);
             EuropeProgress.ResetProgress();
             PlayerPrefs.DeleteKey(TestKey);
+            PlayerPrefs.DeleteKey(TestKey + ".skills");
             EuropeProgress.StorageKey = null;
+            SkillProgress.StorageKey = null;
             SaveData.MemoryOnly = false;
         }
         yield return null;
@@ -315,7 +320,10 @@ public sealed class EuropeMenuTests
             Assert.That(reset.GetComponentInParent<CanvasGroup>().interactable, Is.True);
             Assert.That(EuropeProgress.Current.WonCount, Is.EqualTo(0));
             Assert.That(SaveData.SoundOn, Is.True);
-            Assert.That(PowerSettings.BotDifficulty(), Is.EqualTo(0.2).Within(1e-6));
+            Assert.That(PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), Is.EqualTo(20), "the page's percentage is back to its default");
+            // Rule v2.2: the reset also turns the skill tree back on, so the round difficulty is the automatic one (no win: 0).
+            Assert.That(PowerSettings.AutoDifficultyActive(), Is.True);
+            Assert.That(PowerSettings.BotDifficulty(), Is.EqualTo(0.0).Within(1e-6));
         }
         finally
         {

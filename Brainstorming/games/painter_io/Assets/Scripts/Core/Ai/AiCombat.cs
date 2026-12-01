@@ -27,6 +27,7 @@ namespace PainterIO.Core
         private const double SampleFirstOffset = 0.3;    // attack samples start at L - HeadGrace - 0.3
         private const double SampleSpacing = 0.75;       // and step back by this much along the trail
         private const double LethalSafety = 0.2;
+        private const double LeashSlack = 2.0;           // the bot turns back this far past AiTraits.HomeLeash
         private const double DenialMinTrail = 6.0;
         private const double FeasibleSlack = 1.0;        // M1: 1.2. The bot must be there before the victim gets home
         private const double ReactionLatency = 0.25;     // decision lag and turning in of the approach (s)
@@ -54,10 +55,11 @@ namespace PainterIO.Core
             double maxTrail = eff.MaxTrailLength * eff.ExcursionDepthFactor;
             if (me.Shielded) maxTrail += Math.Max(0.0, me.ShieldEnd - t) * speed;
             if (me.Trail.Length > maxTrail) return SafetyReason.Length;
+            if (distHome > traits.HomeLeash + LeashSlack) return SafetyReason.Length;   // difficulty (section 16): never out of sight of home
             if (me.Spark != null || me.ExitWasCut) return SafetyReason.Cut;   // a cut exit never captures: nothing left to gain out there
             if (t + timeHome + AiTraits.EndOfRoundSlack >= c.RoundDuration) return SafetyReason.EndOfRound;
 
-            double margin = eff.DangerSafetyMargin ?? (eff.SafetyMargin + marginExtra + ExtraMargin());
+            double margin = eff.SafetyMargin + marginExtra + ExtraMargin();
             double limit = timeHome + margin;
             if (!(threatTime < limit))
             {
@@ -69,14 +71,18 @@ namespace PainterIO.Core
             if (double.IsNaN(threatSince))
             {
                 threatSince = t;
-                if (!eff.DangerReactionDelay.HasValue) DrawMistake();
+                DrawMistake();
             }
             if (!(threatTime + raceBias < limit)) return SafetyReason.None;
-            double reaction = eff.DangerReactionDelay ?? ReactionFor(me) + threatDelay;
+            double reaction = ReactionFor(me) + threatDelay;
             return t - threatSince >= reaction - 1e-9 ? SafetyReason.Threat : SafetyReason.None;
         }
 
-        /// <summary>Once per new threat: a low-skill bot may be slow to react, or believe the enemy is slower than it is.</summary>
+        /// <summary>
+        /// Once per new threat: a low-skill bot may be slow to react, or believe the enemy is slower than it is. The chance is
+        /// 0.25 x slip for the first and 0.2 x slip for the second, slip = (1 - Skill) x (1 + 0.8 Sloppiness): about 7 percent
+        /// of the threats at difficulty 1, more than two in three at difficulty 0 (docs/BOT_AI_V2.md section 16).
+        /// </summary>
         private void DrawMistake()
         {
             threatDelay = 0.0;
@@ -108,8 +114,24 @@ namespace PainterIO.Core
 
         private void TryAttack(PlayerState me, double t)
         {
-            if (!PickStrike(me, t, out Strike s)) return;
-            if (s.Desire >= ThresholdOf(ref s)) StartAttack(ref s, t, false);
+            if (!PickStrike(me, t, out Strike s) || !(s.Desire >= ThresholdOf(ref s)))
+            {
+                strikeSeenVictim = -1;
+                return;
+            }
+            // Difficulty (section 16): a clumsy bot needs to see the opening for a while before it commits, so a short
+            // excursion of its victim is over before it moves. The clock restarts when the best victim changes.
+            if (traits.AttackDelay > 0.0)
+            {
+                if (s.Victim != strikeSeenVictim)
+                {
+                    strikeSeenVictim = s.Victim;
+                    strikeSeenSince = t;
+                }
+                if (t - strikeSeenSince < traits.AttackDelay - 1e-9) return;
+            }
+            strikeSeenVictim = -1;
+            StartAttack(ref s, t, false);
         }
 
         /// <summary>The strike of the visible enemies with the best desire relative to its own threshold.</summary>
@@ -157,7 +179,7 @@ namespace PainterIO.Core
 
             double mySpeed = speed;
             double turnRate = c.TurnRateRad;
-            double contact = c.ContactRadius;
+            double contact = myContact;   // rule v2.1: the bot's own reach (its ArcReach), not the victim's
             double myLength = trailing ? me.Trail.Length : 0.0;
             bool homeKnown = GridQueries.NearestOwned(g, pv.Id, pv.Pos, SearchRadius, out Vec2d homeV, out double dv);
             double tHomeV = homeKnown ? dv / vv : double.PositiveInfinity;
@@ -204,7 +226,7 @@ namespace PainterIO.Core
             bool block = false;
             Vec2d blockP = default(Vec2d);
             double blockT = double.PositiveInfinity;
-            if (!(cutS >= 0.0 && cutLethal) && homeKnown && dv >= BlockMinHome)
+            if (traits.UseBlock && !(cutS >= 0.0 && cutLethal) && homeKnown && dv >= BlockMinHome)
             {
                 block = FindBlock(me, pv, vv, closing, homeV, dv, out blockP, out blockT);
             }
@@ -236,7 +258,7 @@ namespace PainterIO.Core
                 isLethal = false;
                 pt = trail.PointAt(cutS);
             }
-            else if (!trailing && g.OwnerAt(pv.Pos) == myId && FindIntercept(me, pv, vv, out Vec2d ip, out double it))
+            else if (traits.UseIntercept && !trailing && g.OwnerAt(pv.Pos) == myId && FindIntercept(me, pv, vv, out Vec2d ip, out double it))
             {
                 // Iteration 3: an intruder on the own land is met where its head is going, not where its trail was.
                 kind = AiAttackKind.Block;
@@ -249,6 +271,7 @@ namespace PainterIO.Core
             {
                 // No cut is possible in time yet. A long line whose owner is still far from home is worth a chase: get close,
                 // and the cut becomes possible.
+                if (!traits.UseChase) return false;   // difficulty (section 16): a chase is on from AiDifficulty.ChaseFrom
                 bool far = homeKnown && dv >= FarFromHome;
                 if (!((length >= 8.0 || (far && length >= 6.0)) && tHomeV >= 0.8 && distV <= traits.SenseRadius)) return false;
                 kind = AiAttackKind.Chase;
@@ -257,6 +280,9 @@ namespace PainterIO.Core
                 isLethal = false;
             }
             if (Phase == AiPhase.Opening && !counter && !isLethal) return false;   // the opening: no attack below a lethal one
+            // Rule v2.1: a bot without SelfCross never strikes across its own trail (crossing it would eliminate it, and the
+            // steering guard would only make it walk around).
+            if (trailing && !my.SelfCross && AiSenses.CrossesTrail(me.Trail, myLength - AvoidRecentArc, me.Pos, pt)) return false;
 
             double dMe = Vec2d.Distance(pt, me.Pos);
             bool onMyLand = g.OwnerAt(pt) == myId || g.OwnerAt(pv.Pos) == myId;
@@ -266,6 +292,8 @@ namespace PainterIO.Core
             {
                 double dHomeP = GridQueries.NearestOwned(g, myId, pt, SearchRadius, out _, out double d2) ? d2 : double.PositiveInfinity;
                 exposure = foundT + dHomeP / mySpeed;
+                // Difficulty (section 16): a bot on a leash does not start a strike it would have to turn back from.
+                if (dHomeP > traits.HomeLeash + LeashSlack) return false;
                 // Self-preservation (iteration 3): a non-lethal strike may not take the bot's trail much past its own
                 // budget (less for a cautious or frightened bot), and no strike may cost more exposure than ExposureCap.
                 double trailCap = isLethal ? 1.3 : 1.1 - 0.3 * eff.Caution - 0.2 * fear;
@@ -279,7 +307,7 @@ namespace PainterIO.Core
                 value = 1.0;
                 if (inheritShare > 0.0)
                 {
-                    // Fire (KillInheritance): the lethal cut also brings the victim's land; a big victim is worth more.
+                    // KillInheritance (the bot's own): the lethal cut also brings the victim's land; a big victim is worth more.
                     value = Math.Min(1.5, 1.0 + inheritShare * g.CountOf(pv.Id) / Math.Max(1.0, ownCells));
                 }
                 if (kind == AiAttackKind.Block) value *= 0.95;
@@ -326,7 +354,7 @@ namespace PainterIO.Core
             double maxDs = toHome ? dv - 1.5 : BlockOutboundReach;
             SimConfig c = view.Config;
             Arena arena = view.Arena;
-            double contact = c.ContactRadius;
+            double contact = myContact;
             double turnRate = c.TurnRateRad;
             double range = eff.AttackRange * 1.2;
             bool found = false;
@@ -414,7 +442,7 @@ namespace PainterIO.Core
         /// </summary>
         private bool TryCounter(PlayerState me, double t)
         {
-            if (threatIndex < 0 || !isVisible[threatIndex]) return false;
+            if (!traits.UseCounter || threatIndex < 0 || !isVisible[threatIndex]) return false;
             if (!EvalVictim(me, threatIndex, t, true, out Strike s)) return false;
             if (!(s.TimeToCut < threatTime)) return false;
             double desire = s.Desire + 0.7 * eff.Aggression - 0.2;
@@ -457,6 +485,7 @@ namespace PainterIO.Core
                 if (!trailing && view.Grid.OwnerAt(pv.Pos) == myId && FindIntercept(me, pv, vvI, out Vec2d ip, out _)) blockPoint = ip;
                 else
                 {
+                    if (!traits.UseChase) return false;
                     attackKind = AiAttackKind.Chase;
                     attackIntercept = false;
                 }
@@ -480,6 +509,7 @@ namespace PainterIO.Core
                           && dv >= BlockMinHome * 0.5
                           && FindBlock(me, pv, vv, closing, homeV, dv, out p, out _);
                 if (ok) blockPoint = p;
+                else if (!traits.UseChase) return false;
                 else attackKind = AiAttackKind.Chase;
                 return t - attackStart <= BlockCommitSeconds;
             }
@@ -524,6 +554,7 @@ namespace PainterIO.Core
         private void EndAttack(double t)
         {
             victim = -1;
+            strikeAim = 0.0;
             attackCounter = false;
             attackIntercept = false;
             if (trailing)

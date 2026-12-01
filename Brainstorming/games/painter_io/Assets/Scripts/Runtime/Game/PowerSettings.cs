@@ -205,7 +205,40 @@ namespace PainterIO.Runtime
         /// <summary>The conquest goal as a share of the conquerable cells, 0 when the goal is off (SimConfig.ConquestShare).</summary>
         public double ConquestShare = Conquest.DefaultShare;
 
-        /// <summary>Copies everything into the config: traits, spark factor, bridge band, severed rule, conquest share, border ride, lasso (per exit) and bonuses.</summary>
+        /// <summary>
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the round is played with the skill tree (PowerSettings.TreeActive).
+        /// The skill switches of the page are then ignored: Traits is classic (no skill trait, no Inertia), the lasso and
+        /// both bonuses are off here, and the caller gives each participant its own skills (GameSession.TreeSkills, set
+        /// as SimConfig.Skills after CapSpeedFor and ApplyTo). The base rules (spark speed, border ride, severed
+        /// territory, bridge band, conquest goal) are the page's in both modes.
+        /// </summary>
+        public bool TreeMode;
+
+        /// <summary>
+        /// Rule v2.1, per player since v2.3: lowers the border ride factor of each of these players that would outrun
+        /// what the Simulation's HeadGrace check allows (it throws otherwise). Per player the engine multiplies its own
+        /// skills (PlayerSkills.MaxOwnSpeedFactor: Conduction x (1 + KillSpeedBoost cap)), the Boost factor when that
+        /// player can be boosted and its border ride factor; the product must stay within PowerSettings.MaxSpeedProduct.
+        /// Call it before ApplyTo (and before Matches) with the skills of the round: it changes the entries of 'skills'.
+        /// A player lowered to 1 or less keeps a factor just above 1, so it still owns the skill (it rides, without gain).
+        /// </summary>
+        public void CapSpeedFor(PlayerSkills[] skills)
+        {
+            if (skills == null || !BorderRideOn) return;
+            for (int k = 0; k < skills.Length; k++)
+            {
+                PlayerSkills s = skills[k];
+                if (s == null || !s.HasBorderRide) continue;
+                double others = s.MaxOwnSpeedFactor * (s.HasBoost ? TraitDefaults.BoostSpeedFactor : 1.0);
+                if (others * s.BorderRideFactor > PowerSettings.MaxSpeedProduct)
+                    s.BorderRideFactor = Math.Max(1.0001, PowerSettings.MaxSpeedProduct / others);
+            }
+        }
+
+        /// <summary>
+        /// Copies everything into the config: traits, spark factor, bridge band, severed rule, conquest share, border ride, lasso (per exit) and bonuses.
+        /// In TreeMode this is only the base of the config: the caller then sets SimConfig.Skills (GameSession.TreeSkills).
+        /// </summary>
         public void ApplyTo(SimConfig config)
         {
             config.Traits = Traits ?? RuleTraits.Classic;
@@ -229,6 +262,12 @@ namespace PainterIO.Runtime
             get
             {
                 var sb = new StringBuilder();
+                if (TreeMode)
+                {
+                    // The skills are per participant (GameSession.SkillsKey names them); only the base values are global.
+                    sb.Append("skill-tree spark=").Append(Num(SparkSpeedFactor));
+                    return sb.ToString();
+                }
                 sb.Append(Traits != null ? Traits.ToString() : "classic");
                 if (!SelfCrossOn) sb.Append(" self-cross-lethal");
                 if (LassoOn) sb.Append(" lasso");
@@ -239,15 +278,24 @@ namespace PainterIO.Runtime
             }
         }
 
-        /// <summary>True when a running simulation's config already carries these powers (GameSession.RefreshAttractTraits).</summary>
+        /// <summary>
+        /// True when a running simulation's config already carries these powers (GameSession.RefreshAttractTraits). In
+        /// TreeMode only the base rules are compared here: the skills are per participant (SimConfig.Skills), and a config
+        /// does not say which mode built it, so GameSession compares the mode and the skills itself (GameSession.SkillsKey:
+        /// null for a round of the page's rules, else the text of every participant's skills).
+        /// </summary>
         public bool Matches(SimConfig applied)
         {
             if (applied == null) return false;
             RuleTraits want = Traits ?? RuleTraits.Classic;
-            if (!want.Equals(applied.Traits ?? RuleTraits.Classic)) return false;
-            if (applied.SelfCrossAllowed != SelfCrossOn) return false;
-            if (applied.LassoEnabled != (LassoOn && SelfCrossOn) || applied.LassoMode != LassoMode.PerExit) return false;
-            if (!SameBonus(applied.BoostBonus, Boost) || !SameBonus(applied.ShieldBonus, Shield)) return false;
+            if (applied.LassoMode != LassoMode.PerExit) return false;
+            if (!TreeMode)
+            {
+                if (!want.Equals(applied.Traits ?? RuleTraits.Classic)) return false;
+                if (applied.SelfCrossAllowed != SelfCrossOn) return false;
+                if (applied.LassoEnabled != (LassoOn && SelfCrossOn)) return false;
+                if (!SameBonus(applied.BoostBonus, Boost) || !SameBonus(applied.ShieldBonus, Shield)) return false;
+            }
             if (applied.BorderRide != (BorderRideOn ? BorderRideRule.On : BorderRideRule.Off)) return false;
             if (BorderRideOn && (applied.BorderRideFactor != BorderRideFactor || applied.BorderRideDelay != BorderRideDelay)) return false;
             if (applied.SeveredTerritory != Severed || applied.ConquestShare != ConquestShare) return false;
@@ -268,7 +316,7 @@ namespace PainterIO.Runtime
     {
 
         /// <summary>Largest product of the speed factors a head can reach that Resolve allows (Simulation's HeadGrace check at 60 Hz, with a margin).</summary>
-        private const double MaxSpeedProduct = 9.8;
+        internal const double MaxSpeedProduct = 9.8;
 
         // Display texts, filled by the table below (declared first so the table can register into them).
         private static readonly Dictionary<string, string> textFr = new Dictionary<string, string>();
@@ -453,6 +501,9 @@ namespace PainterIO.Runtime
                 {
                     if (!all[k].External) ResetRow(all[k]);
                 }
+                // Rule v2.1: the two options of the top of the page go back to their defaults too (tree on, biome mix off).
+                SkillProgress.TreeOn = true;
+                SkillProgress.BiomeMixOn = false;
             });
         }
 
@@ -516,6 +567,23 @@ namespace PainterIO.Runtime
                 if (LaunchArgs.SparkFactor.HasValue) r.SparkSpeedFactor = LaunchArgs.SparkFactor.Value;
             }
 
+            // Rule v2.1: with the skill tree the skill switches of the page are ignored (each participant plays its own
+            // skills, GameSession.TreeSkills) and Inertia is off; the base rules above stay the page's. The speed bound
+            // then depends on the skills of the round's players: the caller applies it (ResolvedPowers.CapSpeedFor).
+            r.TreeMode = TreeActive(commandLine);
+            if (r.TreeMode)
+            {
+                r.Traits = RuleTraits.Classic;
+                r.SelfCrossOn = true;
+                r.LassoOn = false;
+                r.Boost.Enabled = false;
+                r.Shield.Enabled = false;
+                // Rule v2.3: the border ride is a skill of the tree. The rule stays on (the mechanic) and each participant
+                // rides at its own factor (PlayerSkills.BorderRideFactor), not at all without the skill.
+                r.BorderRideOn = true;
+                return r;
+            }
+
             // The head's largest reachable speed (conduction x border ride x boost) must stay below what HeadGrace allows.
             double others = (r.Traits.Has(TraitId.Conduction) ? r.Traits.Get(TraitId.Conduction).P1 : 1.0)
                             * (r.Boost.Enabled ? TraitDefaults.BoostSpeedFactor : 1.0);
@@ -524,9 +592,41 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Bot difficulty of a round (0..1, AiTraits.ApplyDifficulty): the command line "-aidiff x" wins, else the saved value of
-        /// the BotDifficulty row (a percentage, default 20 percent). There is no automatic mode: the value is the same in every
-        /// round, country or not.
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): true when rounds are played with the skill tree: the option
+        /// SkillProgress.TreeOn is on and, with commandLine (the default), no command line flag forces the round's skills
+        /// (-classic, -traits, -trait, -lasso). With one of those flags the rounds keep the global behaviour of the page
+        /// and of the flags, so probes and scripted runs are unchanged.
+        /// </summary>
+        public static bool TreeActive(bool commandLine = true)
+        {
+            if (!SkillProgress.TreeOn) return false;
+            return !commandLine || !(LaunchArgs.HasTraitArgs || LaunchArgs.Lasso.HasValue);
+        }
+
+        /// <summary>
+        /// True when the row is ignored while the skill tree is on (the page shows it disabled): the biome powers, both
+        /// field bonuses, safe self-crossing, the lasso, the border ride (a skill of the tree since rule v2.3) and the bot
+        /// difficulty (automatic, rule v2.2). The other base rules and the round rows stay active in both modes.
+        /// </summary>
+        public static bool OverriddenByTree(PowerDef def)
+        {
+            return def != null && (def.Group == PowerGroup.BiomePower || def.Group == PowerGroup.FieldBonus || def.Group == PowerGroup.Lasso
+                                   || def.Id == PowerIds.BotDifficulty || def.Id == PowerIds.BorderRide);
+        }
+
+        /// <summary>
+        /// Rule v2.2: true when the bot difficulty follows the campaign (SkillProgress.AutoDifficulty) instead of the saved
+        /// percentage: the skill tree is on (TreeActive) and "-aidiff" is not on the command line.
+        /// </summary>
+        public static bool AutoDifficultyActive()
+        {
+            return TreeActive() && string.IsNullOrEmpty(LaunchArgs.Value("-aidiff"));
+        }
+
+        /// <summary>
+        /// Bot difficulty of a round (0..1, AiTraits.ApplyDifficulty): the command line "-aidiff x" wins; else, with the skill
+        /// tree on, the automatic value of the campaign (SkillProgress.AutoDifficulty: 0 on the first country, 1 on the
+        /// last); else the saved value of the BotDifficulty row (a percentage, default 20 percent), the same in every round.
         /// </summary>
         public static double BotDifficulty()
         {
@@ -534,6 +634,8 @@ namespace PainterIO.Runtime
             if (!string.IsNullOrEmpty(forced)
                 && double.TryParse(forced, NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
                 return Math.Max(0.0, Math.Min(1.0, d));
+            // Rule v2.2: with the skill tree on the difficulty follows the campaign, 0 on the first country, 1 on the last.
+            if (TreeActive()) return SkillProgress.AutoDifficulty;
             return GetValue(PowerIds.BotDifficulty, PowerIds.Percent) / 100.0;
         }
 
@@ -648,7 +750,25 @@ namespace PainterIO.Runtime
 
         private static PowerDef[] BuildTable()
         {
-            Text("power.group.biome", "Pouvoirs", "Powers");
+            // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the player reads "skills" ("compétences"), never "powers".
+            Text("power.group.biome", "Compétences", "Skills");
+            // The two option rows at the top of the page (SkillProgress.TreeOn, SkillProgress.BiomeMixOn).
+            Text("power.option.tree.name", "Arbre de compétences", "Skill tree");
+            Text("power.option.tree.desc", "Chacun joue les compétences de son arbre : les tiennes, et celles de chaque adversaire",
+                 "Everyone plays the skills of their own tree: yours, and each opponent's");
+            Text("power.option.mix.name", "Mélange de biomes", "Biome mix");
+            Text("power.option.mix.desc", "Chaque adversaire prend le personnage d’un biome au hasard",
+                 "Each opponent takes the character of a random biome");
+            // Description shown on a row the skill tree overrides (greyed, does not react).
+            Text("power.tree_overrides", "Géré par l’arbre de compétences", "Set by the skill tree");
+            // Description of the bot difficulty row while the skill tree is on (rule v2.2: the value follows the campaign).
+            Text("power.difficulty_auto", "Automatique : monte avec tes conquêtes, de 0 % à 100 %",
+                 "Automatic: rises with your conquests, from 0 % to 100 %");
+            // The two skills of the tree that have no row in the page (SkillIds.KillSpeedBoost, SkillIds.KillShield).
+            Text("power.KillSpeedBoost.name", "Élan", "Momentum");
+            Text("power.KillSpeedBoost.desc", "Plus rapide après chaque élimination", "Faster after each elimination");
+            Text("power.KillShield.name", "Sang-froid", "Cold blood");
+            Text("power.KillShield.desc", "Invincible un court instant après une élimination", "Briefly invincible after an elimination");
             Text("power.group.bonus", "Bonus du terrain", "Field bonuses");
             Text("power.group.lasso", "Lasso", "Lasso");
             Text("power.group.base", "Règles de base", "Base rules");
@@ -692,11 +812,12 @@ namespace PainterIO.Runtime
 
                 // Field bonuses.
                 Row(PowerIds.BoostBonus, sw, PowerGroup.FieldBonus, true, null,
-                    "Boost", "Boost", "Un bonus de vitesse apparaît sur le terrain", "A speed bonus appears on the field",
+                    "Boost", "Boost", "Un bonus de vitesse apparaît sur le terrain, pour tout le monde", "A speed bonus appears on the field, for everyone",
                     V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
                     V(PowerIds.Duration, "Durée", "Duration", 2, 15, 1, TraitDefaults.BoostDuration, PowerUnit.Seconds, 0)),
                 Row(PowerIds.ShieldBonus, sw, PowerGroup.FieldBonus, true, null,
-                    "Bouclier", "Shield", "Un bonus bouclier apparaît : invincible un moment", "A shield bonus appears: invincible for a moment",
+                    "Bouclier", "Shield", "Un bonus bouclier apparaît sur le terrain, pour tout le monde : invincible un moment",
+                    "A shield bonus appears on the field, for everyone: invincible for a moment",
                     V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
                     V(PowerIds.Duration, "Durée", "Duration", 2, 15, 1, TraitDefaults.ShieldBonusDuration, PowerUnit.Seconds, 0)),
 

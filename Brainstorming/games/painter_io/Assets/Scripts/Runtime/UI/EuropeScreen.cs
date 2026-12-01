@@ -23,7 +23,7 @@ namespace PainterIO.Runtime
         private static readonly Color StatusLocked = new Color32(0xF5, 0xB7, 0x31, 0xFF);
 
         private readonly EuropeCatalog.Country[] entries;
-        private readonly UnityEngine.UI.Text title, progress, name, status, back, play, resetLabel;
+        private readonly UnityEngine.UI.Text title, progress, difficulty, name, status, back, play, resetLabel;
         private readonly UnityEngine.UI.RawImage mapImage, flagImage;
         private readonly EuropeMapGestures gestures;
         private readonly RectTransform viewport;
@@ -51,6 +51,9 @@ namespace PainterIO.Runtime
             UiKit.Place((RectTransform)titleTapTarget.transform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(420, 110));
             progress = UiKit.Label(Safe, "Progress", 34, StatusOpen, TextAnchor.MiddleCenter, false);
             UiKit.Place(progress.rectTransform, new Vector2(0.5f, 0.897f), Vector2.zero, new Vector2(900, 50));
+            // Small line under the progress: the bot difficulty the next round will be played at.
+            difficulty = UiKit.Label(Safe, "Difficulty", 25, StatusOpen, TextAnchor.MiddleCenter, false);
+            UiKit.Place(difficulty.rectTransform, new Vector2(0.5f, 0.868f), Vector2.zero, new Vector2(900, 36));
             viewport = UiKit.Rect("Map viewport", Safe);
             viewport.anchorMin = new Vector2(0.02f, 0.28f);
             viewport.anchorMax = new Vector2(0.98f, 0.847f);
@@ -169,6 +172,11 @@ namespace PainterIO.Runtime
             EuropeProgression campaign = EuropeProgress.Current;
             title.text = "Europe";
             progress.text = fr ? $"{campaign.WonCount} / {entries.Length} pays conquis" : $"{campaign.WonCount} / {entries.Length} countries conquered";
+            // The value the round of the selected country gets (GameSession.RoundDifficulty): automatic with the skill
+            // tree on (rule v2.2), the percentage of the skills page otherwise.
+            int percent = Mathf.RoundToInt((float)(GameSession.RoundDifficulty(entries[selected]) * 100.0));
+            string auto = PowerSettings.AutoDifficultyActive() ? " (auto)" : "";
+            difficulty.text = fr ? $"Difficulté des adversaires : {percent} %{auto}" : $"Opponent difficulty: {percent}%{auto}";
             back.text = fr ? "Retour" : "Back";
             play.text = fr ? "Jouer ce pays" : "Play this country";
             name.text = entries[selected].DisplayName;

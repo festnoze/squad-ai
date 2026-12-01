@@ -956,7 +956,9 @@ namespace PainterIO.Runtime
                     break;
 
                 case SimEventType.BonusSpawned:
-                    if (live) PlayCue(SfxId.RingChime, SfxScope.BotGainDb, 0.84f, -1, SpectatorPriority);
+                    // Rule v2.1: the chime announces a bonus the human can pick up (its own Boost or Shield skill; e.Other
+                    // is the bonus type). A bonus that only bots can take stays silent.
+                    if (live && HumanCanPick(s, h, e.Other)) PlayCue(SfxId.RingChime, SfxScope.BotGainDb, 0.84f, -1, SpectatorPriority);
                     break;
 
                 case SimEventType.BoostStarted:
@@ -998,6 +1000,16 @@ namespace PainterIO.Runtime
                     if (live && h >= 0 && e.Player == h) PlayCue(SfxId.ShieldShimmer, ShieldEndGainDb, ShieldEndPitch, h, HumanPriority);
                     break;
             }
+        }
+
+        /// <summary>
+        /// Rule v2.1: true when the human of the session can pick up a bonus of that type (0 Boost, 1 Shield;
+        /// SimView.CanPickBonus). Without a human (attract) the answer is true: the cue is a world event there.
+        /// </summary>
+        private static bool HumanCanPick(GameSession s, int h, int bonusType)
+        {
+            if (s == null || h < 0 || h >= s.Sim.Players.Count) return true;
+            return s.Sim.View.CanPickBonus(h, bonusType == (int)BonusType.Boost ? BonusType.Boost : BonusType.Shield);
         }
 
         private void OnReturn(GameSession s, SimEvent e, int h, bool live)

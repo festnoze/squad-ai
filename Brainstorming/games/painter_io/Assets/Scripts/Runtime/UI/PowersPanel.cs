@@ -9,6 +9,12 @@
 // below, its values (minus, number, plus) or its options (segmented control). Rows whose values are inactive are dimmed.
 // Every control writes through PowerSettings (so SaveData.Changed fires and the attract match behind restarts as GameDirector does);
 // this page keeps no state of its own and re-reads PowerSettings on every SaveData.Changed (UiRoot relabels all screens).
+//
+// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the player reads "Compétences" / "Skills" (the code keeps its names). The list
+// starts with two option rows (OptionRowView): "Arbre de compétences" / "Skill tree" (SkillProgress.TreeOn, on by default) and
+// "Mélange de biomes" / "Biome mix" (SkillProgress.BiomeMixOn, off by default). While the skill tree is on, what it overrides
+// is shown greyed and does not react: the preset buttons and the rows of PowerSettings.OverriddenByTree (the biome powers, both
+// field bonuses, safe self-crossing and the lasso). The base rules, the round rows and the bot difficulty stay active.
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -42,6 +48,7 @@ namespace PainterIO.Runtime
         private readonly string[] presetIds;
         private readonly List<RectTransform> boxes = new List<RectTransform>();
         private readonly List<PowerRowView> rows = new List<PowerRowView>();
+        private readonly List<OptionRowView> options = new List<OptionRowView>();
         private readonly List<KeyValuePair<Text, PowerGroup>> groupTitles = new List<KeyValuePair<Text, PowerGroup>>();
         private readonly GameObject helpOverlay;
         private readonly RectTransform helpDialog;
@@ -87,8 +94,16 @@ namespace PainterIO.Runtime
             scroll.decelerationRate = 0.135f;
             scroll.scrollSensitivity = WheelSensitivity;
 
-            // Preset block (the first thing of the list).
+            // Rule v2.1: the two options of the page (skill tree mode, biome mix), the first things of the list.
             float y = 0f;
+            options.Add(new OptionRowView(Box("OptionTree", y, OptionRowView.Height), "power.option.tree.name", "power.option.tree.desc",
+                                          () => SkillProgress.TreeOn, on => { SkillProgress.TreeOn = on; RefreshAll(); }));
+            y += OptionRowView.Height + RowGap;
+            options.Add(new OptionRowView(Box("OptionBiomeMix", y, OptionRowView.Height), "power.option.mix.name", "power.option.mix.desc",
+                                          () => SkillProgress.BiomeMixOn, on => { SkillProgress.BiomeMixOn = on; RefreshAll(); }));
+            y += OptionRowView.Height + RowGap;
+
+            // Preset block (greyed while the skill tree is on: a preset only sets skill switches).
             RectTransform presetBlock = Box("Presets", y, PresetBlockHeight);
             Image presetBg = UiKit.Rounded(presetBlock, "Bg", UiKit.WithAlpha(UiKit.PanelNavy, 0.94f), 36f, true);
             UiKit.Stretch(presetBg.rectTransform);
@@ -106,7 +121,7 @@ namespace PainterIO.Runtime
             {
                 string presetId = presets[i].Id;
                 Button pb = UiKit.Btn(presetBlock, "Preset" + presetId, new Vector2(230f, 84f), UiKit.NavyLight, 42f, 34, UiKit.Light,
-                                      () => { PowerSettings.ApplyPreset(presetId); }, out Text presetLabel);
+                                      () => { if (!SkillProgress.TreeOn) PowerSettings.ApplyPreset(presetId); }, out Text presetLabel);
                 UiKit.Place((RectTransform)pb.transform, UiKit.TopCenter, new Vector2(0f, -148f), new Vector2(230f, 84f));
                 presetButtons[i] = pb;
                 presetFaces[i] = (Image)pb.targetGraphic;
@@ -146,6 +161,7 @@ namespace PainterIO.Runtime
             Image backdrop = UiKit.FullScreen(Safe, "Power help backdrop", UiKit.WithAlpha(UiKit.Navy, 0.86f), true);
             Button backdropButton = backdrop.gameObject.AddComponent<Button>();
             backdropButton.targetGraphic = backdrop;
+            backdropButton.navigation = new Navigation { mode = Navigation.Mode.None };   // arrows steer the pawn, never the UI
             UiKit.Wire(backdropButton, "Close power help", CloseHelp);
             helpOverlay = backdrop.gameObject;
             helpDialog = UiKit.Rect("Power help dialog", backdrop.transform);
@@ -187,6 +203,9 @@ namespace PainterIO.Runtime
 
         /// <summary>The rows of the list, in table order (tests).</summary>
         internal IReadOnlyList<PowerRowView> Rows => rows;
+
+        /// <summary>The two option rows of the top of the list: 0 the skill tree, 1 the biome mix (tests).</summary>
+        internal IReadOnlyList<OptionRowView> Options => options;
 
         /// <summary>The scroll rect of the list (tests).</summary>
         internal ScrollRect Scroll => scroll;
@@ -264,8 +283,10 @@ namespace PainterIO.Runtime
             resetLabel.text = Strings.Get("power.reset");
             for (int i = 0; i < presetLabels.Length; i++) presetLabels[i].text = Strings.Get(PresetNameKey(presetIds[i]));
             for (int g = 0; g < groupTitles.Count; g++) groupTitles[g].Key.text = Strings.Get(GroupKey(groupTitles[g].Value));
+            for (int o = 0; o < options.Count; o++) options[o].Relabel();
             for (int r = 0; r < rows.Count; r++) rows[r].Relabel();
             RefreshPresets();
+            RefreshGroupTitles();
             RelabelHelp();
         }
 
@@ -276,6 +297,7 @@ namespace PainterIO.Runtime
             float scale = Mathf.Min(1f, Mathf.Max(0.01f, (Safe.rect.width - 40f) / 880f),
                                     Mathf.Max(0.01f, (Safe.rect.height - 40f) / 1050f));
             helpDialog.localScale = new Vector3(scale, scale, 1f);
+            for (int o = 0; o < options.Count; o++) options[o].Tick(dt);
             for (int r = 0; r < rows.Count; r++) rows[r].Tick(dt);
         }
 
@@ -313,19 +335,40 @@ namespace PainterIO.Runtime
 
         private void RefreshAll()
         {
+            for (int o = 0; o < options.Count; o++) options[o].Refresh();
             for (int r = 0; r < rows.Count; r++) rows[r].Refresh();
             RefreshPresets();
+            RefreshGroupTitles();
         }
 
-        /// <summary>The preset that matches the current switches is drawn light on navy text, the others navy.</summary>
+        /// <summary>
+        /// The preset that matches the current switches is drawn light on navy text, the others navy. Rule v2.1: while the
+        /// skill tree is on the presets do nothing (they only set skill switches): no highlight, greyed, not clickable.
+        /// </summary>
         private void RefreshPresets()
         {
-            string match = PowerSettings.MatchingPreset();
+            bool locked = SkillProgress.TreeOn;
+            string match = locked ? null : PowerSettings.MatchingPreset();
+            float alpha = locked ? PowerRowView.LockedAlpha : 1f;
+            presetsTitle.color = UiKit.WithAlpha(UiKit.Saffron, alpha);
             for (int i = 0; i < presetFaces.Length; i++)
             {
                 bool selected = match != null && presetIds[i] == match;
-                presetFaces[i].color = selected ? UiKit.Light : UiKit.NavyLight;
-                presetLabels[i].color = selected ? UiKit.Navy : UiKit.Light;
+                presetButtons[i].interactable = !locked;
+                presetFaces[i].color = UiKit.WithAlpha(selected ? UiKit.Light : UiKit.NavyLight, alpha);
+                presetLabels[i].color = UiKit.WithAlpha(selected ? UiKit.Navy : UiKit.Light, alpha);
+            }
+        }
+
+        /// <summary>Rule v2.1: the header of a group whose rows the skill tree overrides is greyed like its rows.</summary>
+        private void RefreshGroupTitles()
+        {
+            bool tree = SkillProgress.TreeOn;
+            for (int g = 0; g < groupTitles.Count; g++)
+            {
+                PowerGroup group = groupTitles[g].Value;
+                bool locked = tree && (group == PowerGroup.BiomePower || group == PowerGroup.FieldBonus || group == PowerGroup.Lasso);
+                groupTitles[g].Key.color = UiKit.WithAlpha(UiKit.Saffron, locked ? PowerRowView.LockedAlpha : 1f);
             }
         }
 
@@ -383,6 +426,8 @@ namespace PainterIO.Runtime
         public const float TextLeft = 120f;
         /// <summary>Opacity of the values of a row whose switch makes them inactive.</summary>
         public const float DimmedAlpha = 0.45f;
+        /// <summary>Rule v2.1: opacity of a row (and of the presets and group headers) the skill tree overrides.</summary>
+        public const float LockedAlpha = 0.4f;
         public const float StepSize = 84f;
         public const float NumberWidth = 170f;
 
@@ -398,6 +443,7 @@ namespace PainterIO.Runtime
         private readonly Text nameText, descText;
         private readonly UiSwitch sw;
         private readonly CanvasGroup valuesGroup;
+        private readonly CanvasGroup rowGroup;
         private readonly UiSegments segments;
         private readonly List<Line> lines = new List<Line>();
 
@@ -412,6 +458,9 @@ namespace PainterIO.Runtime
         {
             Def = def;
             string id = def.Id;
+            // Rule v2.1: the whole row greys out and stops reacting while the skill tree overrides it (Refresh). The group
+            // keeps blocking raycasts, so a drag that starts on a greyed row still scrolls the list.
+            rowGroup = root.gameObject.AddComponent<CanvasGroup>();
             Image bg = UiKit.Rounded(root, "Bg", UiKit.WithAlpha(UiKit.PanelNavy, 0.94f), 36f, true);
             UiKit.Stretch(bg.rectTransform);
 
@@ -439,7 +488,11 @@ namespace PainterIO.Runtime
 
             if (def.HasSwitch)
             {
-                sw = new UiSwitch(root, Vector2.zero, on => PowerSettings.SetOn(id, on));
+                sw = new UiSwitch(root, Vector2.zero, on =>
+                {
+                    if (Locked) Refresh();   // overridden by the skill tree: the switch goes back to the saved state
+                    else PowerSettings.SetOn(id, on);
+                });
                 RectTransform sr = sw.Rect;
                 sr.anchorMin = UiKit.TopRight;
                 sr.anchorMax = UiKit.TopRight;
@@ -515,6 +568,12 @@ namespace PainterIO.Runtime
         /// <summary>False when the values block ignores touches (tests).</summary>
         internal bool ValuesInteractable => valuesGroup == null || valuesGroup.interactable;
 
+        /// <summary>Rule v2.1: true while the skill tree is on and overrides this row: it is greyed and does not react.</summary>
+        public bool Locked => SkillProgress.TreeOn && PowerSettings.OverriddenByTree(Def);
+
+        /// <summary>The opacity of the whole row (1, or LockedAlpha while Locked) (tests).</summary>
+        internal float RowAlpha => rowGroup != null ? rowGroup.alpha : 1f;
+
         public void Relabel()
         {
             nameText.text = Strings.Get(Def.NameKey);
@@ -534,7 +593,16 @@ namespace PainterIO.Runtime
         {
             bool needsSelfCross = Def.Id == PowerIds.Lasso && !PowerSettings.IsOn(PowerIds.SelfCross);
             bool on = !Def.HasSwitch || PowerSettings.IsOn(Def.Id);
-            descText.text = Strings.Get(needsSelfCross ? "power.lasso_requires_selfcross" : Def.DescKey);
+            bool locked = Locked;
+            // Rule v2.2: with the skill tree on, the bot difficulty row shows the automatic value of the campaign.
+            bool autoDifficulty = locked && Def.Id == PowerIds.BotDifficulty;
+            descText.text = Strings.Get(autoDifficulty ? "power.difficulty_auto"
+                : locked ? "power.tree_overrides" : (needsSelfCross ? "power.lasso_requires_selfcross" : Def.DescKey));
+            if (rowGroup != null)
+            {
+                rowGroup.alpha = locked ? LockedAlpha : 1f;
+                rowGroup.interactable = !locked;
+            }
             if (sw != null) sw.Set(on);
             if (sw != null) sw.Rect.GetComponent<UnityEngine.UI.Button>().interactable = !needsSelfCross;
             bool plainSwitch = Def.Kind == PowerKind.Switch || Def.Kind == PowerKind.SwitchWithValues;
@@ -550,7 +618,7 @@ namespace PainterIO.Runtime
             {
                 Line line = lines[k];
                 double v = PowerSettings.GetValue(Def.Id, line.Value.Id);
-                line.Number.text = PowerSettings.FormatValue(line.Value, v);
+                line.Number.text = PowerSettings.FormatValue(line.Value, autoDifficulty ? System.Math.Round(SkillProgress.AutoDifficulty * 100.0) : v);
                 line.Minus.interactable = v > line.Value.Min + 1e-6;
                 line.Plus.interactable = v < line.Value.Max - 1e-6;
             }
@@ -559,6 +627,7 @@ namespace PainterIO.Runtime
 
         private void Step(PowerValue value, int direction)
         {
+            if (Locked) return;
             double current = PowerSettings.GetValue(Def.Id, value.Id);
             PowerSettings.SetValue(Def.Id, value.Id, current + direction * value.Step);
         }
@@ -577,7 +646,7 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>Wrapping text that shrinks to its box (never overflows it) instead of spilling over its neighbours.</summary>
-        private static void FitText(Text t, int minSize, int maxSize)
+        internal static void FitText(Text t, int minSize, int maxSize)
         {
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Truncate;
@@ -587,13 +656,78 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>Stretches rt across its parent between left and right insets, hanging from the top (distances below the parent's top).</summary>
-        private static void Fill(RectTransform rt, float left, float right, float topEdge, float bottomEdge)
+        internal static void Fill(RectTransform rt, float left, float right, float topEdge, float bottomEdge)
         {
             rt.anchorMin = new Vector2(0f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
             rt.offsetMin = new Vector2(left, -bottomEdge);
             rt.offsetMax = new Vector2(-right, -topEdge);
+        }
+    }
+
+    /// <summary>
+    /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): one option row of the top of the skills page: a name, a one-line
+    /// description and a switch. Not a PowerDef: the row reads and writes its option through the two delegates
+    /// (SkillProgress.TreeOn, SkillProgress.BiomeMixOn; both raise SaveData.Changed, which relabels the page).
+    /// </summary>
+    public sealed class OptionRowView
+    {
+        public const float Height = 150f;
+
+        private readonly string nameKey, descKey;
+        private readonly System.Func<bool> read;
+        private readonly Text nameText, descText;
+        private readonly UiSwitch sw;
+
+        public OptionRowView(RectTransform root, string nameKey, string descKey, System.Func<bool> read, System.Action<bool> write)
+        {
+            this.nameKey = nameKey;
+            this.descKey = descKey;
+            this.read = read;
+            Image bg = UiKit.Rounded(root, "Bg", UiKit.WithAlpha(UiKit.PanelNavy, 0.94f), 36f, true);
+            UiKit.Stretch(bg.rectTransform);
+
+            float rightSpace = PowerRowView.Inset + UiSwitch.Width + 16f;
+            nameText = UiKit.Label(root, "Name", 44, UiKit.Light, TextAnchor.MiddleLeft, false);
+            PowerRowView.FitText(nameText, 28, 44);
+            PowerRowView.Fill(nameText.rectTransform, PowerRowView.Inset + 8f, rightSpace, 14f, 70f);
+            descText = UiKit.Label(root, "Desc", 28, UiKit.WithAlpha(UiKit.Light, 0.72f), TextAnchor.UpperLeft, false);
+            PowerRowView.FitText(descText, 20, 28);
+            PowerRowView.Fill(descText.rectTransform, PowerRowView.Inset + 8f, rightSpace, 74f, 142f);
+
+            sw = new UiSwitch(root, Vector2.zero, write);
+            RectTransform sr = sw.Rect;
+            sr.anchorMin = UiKit.TopRight;
+            sr.anchorMax = UiKit.TopRight;
+            sr.anchoredPosition = new Vector2(-(PowerRowView.Inset + UiSwitch.Width * 0.5f), -75f);
+        }
+
+        /// <summary>The displayed name of the option (tests).</summary>
+        internal string NameText => nameText.text;
+
+        /// <summary>The displayed description of the option (tests).</summary>
+        internal string DescText => descText.text;
+
+        /// <summary>The option's switch (tests).</summary>
+        internal UiSwitch Switch => sw;
+
+        public void Relabel()
+        {
+            nameText.text = Strings.Get(nameKey);
+            descText.text = Strings.Get(descKey);
+            Refresh();
+        }
+
+        /// <summary>Redraws the switch from the saved option.</summary>
+        public void Refresh()
+        {
+            sw.Set(read());
+        }
+
+        public void Tick(float dt)
+        {
+            sw.Tick(dt);
         }
     }
 }

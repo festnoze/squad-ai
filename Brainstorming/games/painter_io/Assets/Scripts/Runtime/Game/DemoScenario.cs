@@ -656,7 +656,11 @@ namespace PainterIO.Runtime
                 this.sim = sim ?? throw new ArgumentNullException(nameof(sim));
                 RuleTraits traits = sim.Config.Traits;
                 active = traits != null && !traits.IsClassic;
-                watchReach = active && sim.Config.ContactScale > 1.0 + 1e-9;
+                // Rule v2.1: the reach is each attacker's own (its ContactScale); watch when at least one player has a wider one.
+                for (int i = 0; active && i < sim.Players.Count; i++)
+                {
+                    if (GameSession.SkillsOf(sim, i).ContactScale > 1.0 + 1e-9) watchReach = true;
+                }
                 if (!active) return;
                 sim.EventRaised += OnEvent;
                 sim.BeforeTick += OnBeforeTick;
@@ -738,7 +742,7 @@ namespace PainterIO.Runtime
 
             private static bool ReachVisible(Simulation s)
             {
-                double radius = s.Config.ContactRadius * ReachScale + ReachLeadTicks * s.Config.PawnSpeed * s.Config.Dt;
+                double lead = ReachLeadTicks * s.Config.PawnSpeed * s.Config.Dt;
                 double grace = s.Config.HeadGrace;
                 int n = s.Players.Count;
                 for (int v = 0; v < n; v++)
@@ -749,7 +753,8 @@ namespace PainterIO.Runtime
                     {
                         if (a == v || (a != Human && v != Human)) continue;
                         PlayerState attacker = s.Players[a];
-                        if (!attacker.Alive) continue;
+                        if (!attacker.Alive || GameSession.SkillsOf(s, a).ContactScale <= 1.0 + 1e-9) continue;
+                        double radius = s.Config.ContactRadiusOf(a) * ReachScale + lead;
                         if (victim.Trail.ClosestPointWithin(attacker.Pos, radius, victim.Trail.Length - grace, out _, out _)) return true;
                     }
                 }

@@ -19,8 +19,8 @@ Terre brûlée n’existe plus dans le JSON ni dans les assets de l’arbre.
 
 | Fichier | Rôle d’intégration |
 |---|---|
-| `background-portrait.png` | Fond plein écran portrait. Recouvrir la zone utile, avec assombrissement UI optionnel. |
-| `skill-tree-reference-v2.png` | Maquette de direction artistique retenue : fond aqua lumineux, branches colorées et nœuds lisibles. Ne pas y lire de texte ni de positions exactes. |
+| `background-portrait.png` | Fond plein écran sombre bleu nuit retenu pour l'implémentation. Recouvrir la zone utile, avec assombrissement UI optionnel. |
+| `skill-tree-reference-v2.png` | Maquette de direction artistique antérieure, utile pour la construction des branches et la lisibilité ; ne pas en reprendre le fond clair. Ne pas y lire de texte ni de positions exactes. |
 | `skill-tree-reference.png` | Première maquette, conservée seulement comme historique. |
 | `Icons/core-four-biomes.png` | Emblème désormais retenu au nœud racine `bubble-core` : eau haut-gauche, feu haut-droite, électricité bas-gauche, air/bulle de savon bas-droite. Le sprite inclut les yeux et la bouche. |
 | `Icons/core.png` | Ancien emblème central, conservé comme historique. |
@@ -32,10 +32,20 @@ Terre brûlée n’existe plus dans le JSON ni dans les assets de l’arbre.
 | `Icons/arc-reach.png` | Icône de la piste Arc électrique. |
 | `Icons/inheritance.png` | Icône de la piste Héritage. |
 | `Icons/shield.png` | Icône de la piste Bouclier. |
+| `Icons/selfcross.png` | Icône de **Croisement libre** : un ruban continu en boucle qui se croise sans rupture. Remplace le pictogramme provisoire dessiné par le code. |
+| `Icons/killspeed.png` | Icône d'**Élan** : orbe et traînées de vitesse croissantes après une élimination. Remplace le pictogramme provisoire dessiné par le code. |
+| `Icons/killshield.png` | Icône de **Sang-froid** : aura protectrice activée autour de l'orbe. Remplace le pictogramme provisoire dessiné par le code. |
+| `Icons/credit.png` | Jeton de crédit de compétence ; à employer dans le compteur et le bouton « Acquérir ». |
+| `Icons/node-frame.png` | Anneau blanc-argent neutre et transparent au centre. Le teinter selon la branche et le réutiliser pour les nœuds. |
+| `Icons/lock.png` | Cadenas pour l'état verrouillé. |
+| `Icons/link.png` | Ruban lumineux blanc-cyan répétable horizontalement (512 × 64) pour les connecteurs ; utiliser en tiled/sliced horizontal, avec une teinte de branche appliquée par-dessus si nécessaire. |
+| `Icons/border-speed-1.png` | **Vitesse de frontière — palier 1** : orbe longeant la frontière avec une accélération modérée. Prévu pour le premier niveau (suggestion : x1,5). |
+| `Icons/border-speed-2.png` | **Vitesse de frontière — palier 2** : même motif, traînée et énergie renforcées. Prévu pour le niveau intermédiaire (suggestion : x2). |
+| `Icons/border-speed-3.png` | **Vitesse de frontière — palier 3** : accélération maximale avec traînées or-cyan. Prévu pour le dernier niveau (x3). |
 | `node-states.svg` | Trois références prêtes à importer : verrouillé, achetable, acquis, de gauche à droite. |
 | `skill-tree-layout.json` | Placement normalisé et états visuels. Associe les IDs de nœuds aux coordonnées et aux icônes. |
 
-Les icônes sont décoratives et doivent être rendues dans un masque circulaire : conserver leur ratio, avec `aspect fit`, puis appliquer la teinte de la branche aux anneaux et connecteurs plutôt qu’aux pixels de l’icône.
+Les icônes sont livrées en PNG transparent : carré 512 × 512 (sauf `link.png`, 512 × 64), sujet centré et marges de sécurité. Les icônes de compétence doivent être rendues dans un masque circulaire : conserver leur ratio, avec `aspect fit`, puis appliquer la teinte de la branche aux anneaux et connecteurs plutôt qu’aux pixels de l’icône. `node-frame.png` et `link.png` sont des éléments de chrome UI et ne doivent pas être masqués.
 
 ## Règles d’écran
 

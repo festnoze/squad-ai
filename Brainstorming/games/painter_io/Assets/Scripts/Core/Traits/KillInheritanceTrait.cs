@@ -22,6 +22,8 @@ namespace PainterIO.Core
     /// traits of the same kill), the event engine joins the inherited land to the killer's domain with the bridge band of
     /// the kill line (InheritanceBridged) and severs whatever stays apart (TerritorySevered); see InheritanceBridge and
     /// EventResolver.StepKillRewards. This class only moves the freed cells and reports them in LastInherited.
+    /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the share is the KILLER's own (SimConfig.Skills[killer]
+    /// .InheritanceShare; 0 = the victim's land stays neutral). With global rules every player has the trait's P1.
     /// </summary>
     public sealed class KillInheritanceTrait : ISimTrait, IKillTrait
     {
@@ -30,7 +32,11 @@ namespace PainterIO.Core
 
         public TraitId Id => TraitId.KillInheritance;
 
-        /// <summary>Share of the victim's freed cells the killer inherits (P1, in [0, 1]).</summary>
+        /// <summary>
+        /// The share of the round's trait entry (P1, in [0, 1]): every player's with global rules, the largest share of
+        /// any player with per-player skills (TraitRegistry.ApplySkills). The single-domain trigger reads it (&gt; 0 = a
+        /// player of this round can inherit).
+        /// </summary>
         public double Share { get; private set; } = TraitDefaults.KillInheritanceShare;
 
         /// <summary>
@@ -62,7 +68,8 @@ namespace PainterIO.Core
         {
             LastInherited = Array.Empty<int>();
             int[] freed = kill.FreedCells;
-            if (!(Share > 0.0) || freed == null || freed.Length == 0) return;
+            double share = sim.Config.Skills[kill.Killer].InheritanceShare;   // rule v2.1: the killer's own share
+            if (!(share > 0.0) || freed == null || freed.Length == 0) return;
             OwnerGrid g = sim.Grid;
             PlayerState killer = sim.Players[kill.Killer];
             if (!killer.Alive) return;
@@ -75,7 +82,7 @@ namespace PainterIO.Core
                 if (g.Cells[freed[k]] == OwnerGrid.Neutral) cells.Add(freed[k]);
             }
             if (cells.Count == 0) return;
-            if (Share < 1.0) KeepNearestToCentroid(g.Size, freed);
+            if (share < 1.0) KeepNearestToCentroid(g.Size, freed, share);
             if (cells.Count == 0) return;
 
             byte id = killer.Id;
@@ -89,10 +96,10 @@ namespace PainterIO.Core
             });
         }
 
-        /// <summary>Keeps round(Share x n) cells of 'cells' (ascending result): the nearest to the centroid of 'land'.</summary>
-        private void KeepNearestToCentroid(int size, int[] land)
+        /// <summary>Keeps round(share x n) cells of 'cells' (ascending result): the nearest to the centroid of 'land'.</summary>
+        private void KeepNearestToCentroid(int size, int[] land, double share)
         {
-            int keep = (int)Math.Floor(Share * cells.Count + 0.5);
+            int keep = (int)Math.Floor(share * cells.Count + 0.5);
             if (keep >= cells.Count) return;
             if (keep <= 0)
             {

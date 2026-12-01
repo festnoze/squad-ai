@@ -11,7 +11,8 @@ namespace PainterIO.Core
     /// RingRadius), so the whole ring is visible and every point of it is reachable by a head), every arena cell within
     /// RingClearance is neutral (GridQueries.IsNeutralDisc) and every live head is at least RingMinHeadDistance away.
     /// With a live human, the first 100 tries sample points 6 to 22 u from the human's head (feel-11). On failure the
-    /// spawner retries at the next tick.
+    /// spawner retries at the next tick. Rule v2.1 (per-player skills): LassoEnabled then means "at least one player has
+    /// the lasso", only those players pick the ring up, and the human's head is favoured only when the human is one of them.
     /// </summary>
     internal sealed class RingSpawner
     {
@@ -54,7 +55,8 @@ namespace PainterIO.Core
             IReadOnlyList<PlayerState> players = sim.Players;
             PlayerState human = null;
             int hi = sim.HumanIndex;
-            if (hi >= 0 && hi < players.Count && players[hi].Alive) human = players[hi];
+            // Rule v2.1: with per-player skills the ring is drawn near the human only when the human can pick it up.
+            if (hi >= 0 && hi < players.Count && players[hi].Alive && sim.CanPickRing(hi)) human = players[hi];
 
             for (int k = 0; k < Tries; k++)
             {

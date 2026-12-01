@@ -26,6 +26,7 @@ namespace PainterIO.Tests
             savedMemoryOnly = SaveData.MemoryOnly;
             SaveData.MemoryOnly = true;
             PowerSettings.ResetToDefaults();
+            SkillProgress.TreeOn = false;   // rule v2.1: these tests exercise the page's own switches (the skill tree overrides them)
         }
 
         [TearDown]
@@ -222,8 +223,8 @@ namespace PainterIO.Tests
                 }
             }
             foreach (PowerDef d in PowerSettings.All) Assert.IsTrue(TraitIcons.PowerHasOwnShape(d.Id), d.Id + " has its own icon");
-            Assert.AreEqual("Pouvoirs", Strings.Get("menu.powers", Fr));
-            Assert.AreEqual("Powers", Strings.Get("menu.powers", En));
+            Assert.AreEqual("Compétences", Strings.Get("menu.powers", Fr));   // rule v2.1: powers are called skills
+            Assert.AreEqual("Skills", Strings.Get("menu.powers", En));
         }
 
         [Test]
@@ -348,6 +349,9 @@ namespace PainterIO.Tests
                 Assert.IsTrue(PowerSettings.IsOn(PowerIds.BorderRide));
                 page.Relabel();
                 Assert.IsNull(page.HighlightedPreset, "the all-on defaults match no preset");
+                Assert.IsTrue(SkillProgress.TreeOn, "rule v2.1: the reset turns the skill tree back on");
+                SkillProgress.TreeOn = false;   // the rows below are locked while the tree overrides them
+                page.Relabel();
 
                 // A switch and a stepper of a biome power.
                 PowerRowView inertia = page.Rows[IndexOf(page, PowerIds.Inertia)];

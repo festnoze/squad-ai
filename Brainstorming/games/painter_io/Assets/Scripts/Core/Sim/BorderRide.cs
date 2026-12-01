@@ -37,12 +37,15 @@ namespace PainterIO.Core
         ///   (rate independent), and the ride starts at contact start + BorderRideDelay, inside the tick when it falls there
         ///   (the normal motion up to that instant, then the ride for the rest of the tick).
         /// </summary>
-        internal static Vec2d Move(Simulation sim, PlayerState p, Vec2d a, double step, double hold, double t0, double dt)
+        /// 'rideFactor' is that player's own factor (rule v2.3: PlayerSkills.BorderRideFactor, the round's
+        /// SimConfig.BorderRideFactor for every player under global rules).
+        internal static Vec2d Move(Simulation sim, PlayerState p, Vec2d a, double step, double hold, double t0, double dt, double rideFactor)
         {
-            return Move(sim.Config, sim.Arena, p, a, step, hold, t0, dt);
+            return Move(sim.Config, sim.Arena, p, a, step, hold, t0, dt, rideFactor);
         }
 
-        internal static Vec2d Move(SimConfig cfg, Arena arena, PlayerState p, Vec2d a, double step, double hold, double t0, double dt)
+        internal static Vec2d Move(SimConfig cfg, Arena arena, PlayerState p, Vec2d a, double step, double hold, double t0, double dt,
+                                   double rideFactor)
         {
             if (p.Spark != null)
             {
@@ -51,7 +54,7 @@ namespace PainterIO.Core
                 return arena.Step(a, Vec2d.FromAngle(p.Heading) * step, hold);
             }
 
-            double rideStep = step * cfg.BorderRideFactor;
+            double rideStep = step * rideFactor;
             if (p.BorderRiding)
             {
                 if (KeepsRiding(arena, p, a, hold))

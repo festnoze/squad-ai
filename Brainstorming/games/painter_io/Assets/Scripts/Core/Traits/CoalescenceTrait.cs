@@ -15,6 +15,8 @@ namespace PainterIO.Core
     /// The result depends only on the grid and the capture, so it is identical at every tick rate.
     /// Cost: one pass over the rows for the territory box, one pass over the box, and floods that stop as soon as a
     /// component is too big, leaves the box, touches a rival or Void cell, or meets a stopped flood (same component).
+    /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the hole area is the RETURNER's own (SimConfig.Skills[player]
+    /// .CoalescenceMaxHoleArea; 0 = that player fills nothing). With global rules every player has the trait's P1.
     /// </summary>
     public sealed class CoalescenceTrait : ISimTrait
     {
@@ -23,10 +25,14 @@ namespace PainterIO.Core
         private int[] stack;
         private CellMask captured;    // the capture being augmented (own-after = owned or captured)
         private readonly List<int> component = new List<int>();
+        private double holeArea;      // the returner's hole area during one AugmentCapture call
 
         public TraitId Id => TraitId.Coalescence;
 
-        /// <summary>Holes strictly smaller than this area (u^2) are filled (P1).</summary>
+        /// <summary>
+        /// The hole area (u^2) of the round's trait entry (P1): every player's with global rules, the largest of any
+        /// player with per-player skills (TraitRegistry.ApplySkills).
+        /// </summary>
         public double MaxHoleArea { get; private set; } = TraitDefaults.CoalescenceMaxHoleArea;
 
         public void Attach(Simulation sim, TraitSpec spec)
@@ -38,7 +44,8 @@ namespace PainterIO.Core
 
         public void AugmentCapture(Simulation sim, PlayerState p, List<int> cells)
         {
-            if (!(MaxHoleArea > 0.0)) return;
+            holeArea = sim.Config.Skills[p.Index].CoalescenceMaxHoleArea;
+            if (!(holeArea > 0.0)) return;
             OwnerGrid g = sim.Grid;
             int size = g.Size;
             byte[] owner = g.Cells;
@@ -110,7 +117,7 @@ namespace PainterIO.Core
         /// <summary>
         /// 4-connected flood of the neutral, not captured component of 'seed' into 'component'. True when the component is
         /// complete, enclosed (every neighbour outside it is a cell of the returner after the capture, inside the territory
-        /// box) and smaller than MaxHoleArea. Stops (false) at the first proof that it is not such a hole: too many cells, a
+        /// box) and smaller than the returner's hole area. Stops (false) at the first proof that it is not such a hole: too many cells, a
         /// neighbour outside the box, a rival or Void neighbour, or a cell of an earlier flood of this call (an earlier
         /// complete flood would own the whole component, so that flood stopped: same component, not a hole). Every visited
         /// cell keeps this flood's id, so no cell is flooded twice in one call.
@@ -126,7 +133,7 @@ namespace PainterIO.Core
             {
                 int c = stack[--top];
                 component.Add(c);
-                if (component.Count * cellArea >= MaxHoleArea) return false;   // too big to be filled
+                if (component.Count * cellArea >= holeArea) return false;      // too big to be filled
                 int ci = c % size, cj = c / size;
                 for (int d = 0; d < 4; d++)
                 {

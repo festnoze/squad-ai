@@ -58,10 +58,28 @@ times in a row.
 
 ### Power rewards
 
-None for now. The automatic unlock and upgrade of powers at each conquest (`CampaignPowers`) was removed on 2026-12-01:
-every round, country or not, plays the powers saved in the Powers page (`PowerSettings.Resolve()`), whatever the number of
-conquered countries. A skill tree chosen by the player will replace it later. `EuropeProgress.OnRoundResults` only
-records the win and returns true when it conquered a country for the first time.
+Since rule v2.1 (2026-12-01) the reward of a conquest is the skill tree (binding document: `docs/skills/SKILLS_CONTRACT.md`;
+the tree itself is the table `Assets/Scripts/Core/Skills/SkillTree.cs`, 25 nodes for 113 credits).
+
+- The FIRST win on a country gives `SkillTree.CreditsPerWin` (3) credits. Nothing is stored for it: the credits are derived
+  from the campaign (`SkillProgress.CreditsEarned` = 3 x `EuropeProgress.Current.WonCount`), so replaying a won country gives
+  none and a campaign reset takes them back (the owned nodes are dropped when they cost more than what is earned). Only the
+  owned node ids are saved (PlayerPrefs key `pio.skills.owned`).
+- The player spends the credits in the skill tree screen (a button of the home screen; it also opens after a counted
+  victory) and can take every credit back with the refund button (`SkillProgress.Buy`, `Refund`).
+- With the option "Skill tree" of the skills page on (the default, `SkillProgress.TreeOn`), a round is played with these
+  skills: the human plays what it bought (`SkillProgress.HumanSkills()`), each opponent plays a draw in the same tree with a
+  budget of 60 to 100 percent of `SkillProgress.BotCredits` (the earned credits minus what the human spent on the two shared
+  field bonuses), in a direction of its own (`BotSkillDraw`), and the field bonuses the human owns are on the field for
+  everyone. So opponents get stronger as countries are conquered. The skill switches of the page are ignored in that mode;
+  the base rules, the round rows and the bot difficulty stay page settings. See `docs/powers_api.md`, section "Skill tree
+  mode".
+- With the option off, every round, country or not, plays the switches saved in the skills page (`PowerSettings.Resolve()`),
+  the same for everyone, whatever the number of conquered countries (the rule of 2026-12-01 before the tree).
+
+The older automatic unlock and upgrade of powers at each conquest (`CampaignPowers`) stays removed.
+`EuropeProgress.OnRoundResults` only records the win and returns true when it conquered a country for the first time;
+`SkillProgress` listens to `EuropeProgress.Changed` and raises its own `Changed`.
 
 ## Code
 

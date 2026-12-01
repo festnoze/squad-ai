@@ -118,6 +118,13 @@ namespace PainterIO.Runtime
                 SaveData.MemoryOnly = true;
                 EuropeProgress.StorageKey = "pio.europe.progress.powerdemocapture";
             }
+            if (SkillTreeProbe.Requested)
+            {
+                // The skill tree probe plays a campaign of its own: nothing of the player's save is read or written.
+                SaveData.MemoryOnly = true;
+                EuropeProgress.StorageKey = SkillTreeProbe.CampaignKey;
+                SkillProgress.StorageKey = SkillTreeProbe.SkillsKey;
+            }
             if (Instance != null && Instance != this)
             {
                 Debug.LogWarning("[PainterIO] a second GameDirector was created; it is destroyed");
@@ -141,14 +148,18 @@ namespace PainterIO.Runtime
             Build("DevShot", () => DevShot.TryCreate(this));
             Build("PowerDemoCapture", () => PowerDemoCapture.TryCreate(this));
             Build("EuropeShot", () => EuropeShot.TryCreate(this));
+            Build("SkillTreeProbe", () => SkillTreeProbe.TryCreate(this));
             Guard("Menu", ToMenu);
             SaveData.Changed += OnSaveDataChanged;
+            // Rule v2.1: the skill tree state (a purchase, a refund, the credits earned) also feeds the attract match.
+            SkillProgress.Changed += OnSaveDataChanged;
         }
 
         private void OnDestroy()
         {
             if (Instance != this) return;
             SaveData.Changed -= OnSaveDataChanged;
+            SkillProgress.Changed -= OnSaveDataChanged;
             if (Session != null)
             {
                 Session.EventRaised -= OnSessionEvent;
@@ -218,6 +229,7 @@ namespace PainterIO.Runtime
                 GameSession round = GameSession.CreateRound(seed, lasso, selectedCountry);
                 Debug.Log("[PainterIO] round biome=" + BiomeTheme.CommandNameOf(GameSession.ActiveBiome()) + " traits=" + round.Traits
                           + " powers=" + PowerSettings.Resolve().Key
+                          + (round.SkillsKey != null ? " skills=[" + round.SkillsKey + "]" : "")
                           + " arena=" + round.Sim.Config.ArenaHalfSize.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
                           + " grid=" + round.Sim.Grid.Size);
                 SetSession(round, GameState.Playing);

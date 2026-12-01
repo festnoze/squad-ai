@@ -11,6 +11,24 @@ namespace PainterIO.Runtime
     {
         private GameDirector director;
         private string output;
+        private string only;
+
+        /// <summary>True once a capture started with CaptureOnly has written its frames.</summary>
+        public bool Done { get; private set; }
+
+        /// <summary>
+        /// Captures ONE demo without the command line and without quitting (a PlayMode test drives it, so a demo can be
+        /// redone without building the player): the frames go to path/name. Known names: "KillInheritance".
+        /// </summary>
+        public static PowerDemoCapture CaptureOnly(GameDirector d, string path, string name)
+        {
+            var capture = new GameObject("PowerDemoCapture").AddComponent<PowerDemoCapture>();
+            capture.director = d;
+            capture.output = Path.GetFullPath(path);
+            capture.only = name;
+            d.SuppressAutoPause = true;
+            return capture;
+        }
 
         public static PowerDemoCapture TryCreate(GameDirector d)
         {
@@ -29,6 +47,18 @@ namespace PainterIO.Runtime
         {
             yield return null;
             Directory.CreateDirectory(output);
+            if (only != null)
+            {
+                var single = new RenderTexture(640, 360, 24) { name = "Power demo capture" };
+                single.Create();
+                Camera.main.targetTexture = single;
+                if (only == "KillInheritance") yield return CaptureInheritance(single);
+                Camera.main.targetTexture = null;
+                single.Release();
+                Destroy(single);
+                Done = true;
+                yield break;
+            }
             var controls = DemoScenario.CreateControllers();
             var returnHome = new ReturnAfterLasso(controls[0]);
             controls[0] = returnHome;
@@ -80,7 +110,7 @@ namespace PainterIO.Runtime
             {
                 yield return CaptureCoalescence(target);
                 yield return CaptureElimination(false, target);
-                yield return CaptureElimination(true, target);
+                yield return CaptureInheritance(target);
                 yield return CaptureInertia(target);
                 Camera.main.targetTexture = null;
                 target.Release();
@@ -178,7 +208,7 @@ namespace PainterIO.Runtime
             yield return CaptureSelfCross(target);
             yield return CaptureCoalescence(target);
             yield return CaptureElimination(false, target);
-            yield return CaptureElimination(true, target);
+            yield return CaptureInheritance(target);
             yield return CaptureInertia(target);
             Camera.main.targetTexture = null;
             target.Release();
@@ -313,6 +343,52 @@ namespace PainterIO.Runtime
             }
         }
 
+        /// <summary>
+        /// Kill inheritance: the rival's land has a shape of its own (a cross), away from ours. The rival is out on a
+        /// loop; our pawn leaves home and cuts its trail, the spark catches it before it gets home, and the cross takes
+        /// our color (joined to our land by the band of rule v1.6). The rival is slowed so the chase ends in view.
+        /// </summary>
+        private IEnumerator CaptureInheritance(RenderTexture target)
+        {
+            const double h = 0.0625;
+            const double up = System.Math.PI / 2;
+            var config = DemoScenario.CreateConfig(RuleTraits.Parse("KillInheritance(1,0)"));
+            config.PawnSpeedFactors = new[] { 1.0, 0.6, 1.0 };
+            var far = new Vec2d(24, 24);
+            var setup = new SimSetup
+            {
+                PlayerCount = 3, StartPositions = new[] { new Vec2d(-7 + h, -1 + h), new Vec2d(7 + h, h), far },
+                StartHeadings = new[] { 0.0, up, 0.0 }, HumanIndex = 0, Names = GameSession.DefaultNames(3, 0),
+                Territory = g =>
+                {
+                    FillRect(g, 1, -11, -3, -6, 3);
+                    FillRect(g, 2, 3.5, -1.5, 10.5, 1.5);   // the cross: its horizontal bar
+                    FillRect(g, 2, 5.5, -5, 8.5, 5);        // and its vertical bar
+                    g.FillDisc(far, 3, 3);
+                }
+            };
+            var controls = new IController[]
+            {
+                // Ours: east across the rival's trail, then a turn inside its loop until the rival is gone, then back west
+                // above our land (it stays out: a return would add a capture of its own to the picture).
+                new TimedHeading(new[] { 0.0, 1.4, 2.15 }, new[] { 0.0, up, System.Math.PI }),
+                // The rival: up along the left side of its loop, then east toward the top arm of its cross.
+                new TimedHeading(new[] { 0.0, 0.55 }, new[] { up, 0.0 }),
+                new HomeCirclerController(far)
+            };
+            var session = new GameSession(config, setup, controls, false);
+            session.Sim.DebugSetTrail(1, new[] { new Vec2d(5.5, -3.5 + h), new Vec2d(-1 + h, -3.5 + h), new Vec2d(-1 + h, 2.5) });
+            session.Sim.EventRaised += e =>
+            {
+                if (e.Type == SimEventType.Cut || e.Type == SimEventType.Eliminated || e.Type == SimEventType.TerritoryInherited ||
+                    e.Type == SimEventType.InheritanceBridged || e.Type == SimEventType.Return)
+                    Debug.Log("[PowerDemoCapture] inherit " + e.Type + " tick=" + session.Sim.Tick + " player=" + e.Player +
+                        " cells=" + (e.Cells == null ? 0 : e.Cells.Length));
+            };
+            director.StartRound(session);
+            yield return CaptureFixed(session, "KillInheritance", target, Vector2.zero, 200);
+        }
+
         private IEnumerator CaptureInertia(RenderTexture target)
         {
             var config = DemoScenario.CreateConfig(RuleTraits.Parse("Inertia(200,0)"));
@@ -408,7 +484,8 @@ namespace PainterIO.Runtime
             while (director.Session == session && !session.Sim.Ended && next <= endTick)
             {
                 if (session.Sim.Tick < next) { yield return null; continue; }
-                yield return new WaitForEndOfFrame();
+                // WaitForEndOfFrame never comes back in batch mode (a capture driven by a test): render at once there.
+                if (!Application.isBatchMode) yield return new WaitForEndOfFrame();
                 Camera.main.transform.position = new Vector3(center.x, center.y, CameraRig.CameraZ);
                 Camera.main.orthographicSize = cameraSize;
                 var field = Object.FindFirstObjectByType<ActorFieldCamera>();

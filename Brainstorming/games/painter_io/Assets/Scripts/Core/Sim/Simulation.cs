@@ -49,6 +49,14 @@ namespace PainterIO.Core
         /// Traits (docs/BIOME_TRAITS.md section 4): the config traits of Config.Traits are applied to the CLONED config
         /// (TraitRegistry.ApplyConfig), then the behaviour traits are created (TraitRegistry.CreateBehaviours) and
         /// attached; with a speed trait the HeadGrace check uses PawnSpeed x the largest factor it can return.
+        /// Skills (rule v2.1, docs/skills/SKILLS_CONTRACT.md): Config.Skills is ALWAYS filled, one entry per player, and
+        /// every skill is read per player from it. config.Skills null (global rules, bit-identical to the simulation before
+        /// v2.1): each entry is PlayerSkills.FromGlobal(Config), so every player plays the round's traits and fields.
+        /// config.Skills supplied (PerPlayerSkills): the entries are the caller's (cloned; ArgumentException on another
+        /// length than the player count or on an entry PlayerSkills.Validate rejects) and the global skill rules of Config
+        /// are rewritten as their summary (TraitRegistry.ApplySkills): the behaviour traits attached are those at least one
+        /// player needs, a bonus type exists when one player has it, the HeadGrace check uses the largest speed factor
+        /// any player can reach.
         /// </summary>
         public Simulation(SimConfig config, IController[] controllers, SimSetup setup = null)
         {
@@ -70,11 +78,43 @@ namespace PainterIO.Core
                 throw new ArgumentException("default start positions exist for 4 players only", nameof(controllers));
             if (setup != null && setup.StartHeadings != null && setup.StartHeadings.Length < n)
                 throw new ArgumentException("SimSetup.StartHeadings is shorter than the player count", nameof(setup));
+            if (config.Skills != null)
+            {
+                if (config.Skills.Length != n)
+                    throw new ArgumentException("SimConfig.Skills has " + config.Skills.Length + " entries for " + n + " players", nameof(config));
+                for (int i = 0; i < n; i++)
+                {
+                    string error = config.Skills[i]?.Validate();   // a null entry is a player without skills
+                    if (error != null) throw new ArgumentException("SimConfig.Skills[" + i + "]: " + error, nameof(config));
+                }
+            }
+
+            if (config.PawnSpeedFactors != null)
+            {
+                for (int i = 0; i < config.PawnSpeedFactors.Length; i++)
+                {
+                    double f = config.PawnSpeedFactors[i];
+                    if (!(f > 0.0) || double.IsInfinity(f))
+                        throw new ArgumentException("SimConfig.PawnSpeedFactors[" + i + "] must be finite and > 0", nameof(config));
+                }
+            }
 
             Config = config.Clone();
             if (!Config.SelfCrossAllowed) Config.LassoEnabled = false;
             Config.PlayerCount = n;
             TraitRegistry.ApplyConfig(Config.Traits, Config);
+            // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): from here on Config.Skills holds one entry per player and every
+            // skill is read from it. Global rules: the entries mirror the config's traits and fields. Supplied skills: the
+            // config's global skill rules become their summary, read only for round-wide facts (which traits to attach,
+            // whether a bonus or the ring exists, the spawn intervals).
+            PerPlayerSkills = Config.Skills != null;
+            if (PerPlayerSkills) TraitRegistry.ApplySkills(Config);
+            else
+            {
+                var skills = new PlayerSkills[n];
+                for (int i = 0; i < n; i++) skills[i] = PlayerSkills.FromGlobal(Config);
+                Config.Skills = skills;
+            }
             this.setup = setup;
             Controllers = (IController[])controllers.Clone();
             Arena = new Arena(Config.ArenaHalfSize, Config.ArenaCornerRadius, Config.ArenaMargin, Config.ArenaBoundary);
@@ -141,29 +181,42 @@ namespace PainterIO.Core
             traitsActive = !Config.Traits.IsClassic;
             traitKey = traitsActive ? Config.Traits.ToKey() : "";
             Behaviours = TraitRegistry.CreateBehaviours(Config.Traits).ToArray();
-            // HeadGrace check (docs/BIOME_TRAITS.md 7.1): the maximum REACHABLE speed factor. Factors multiply (PawnSpeed x
-            // SpeedMultiplier x Conduction), so the largest reachable one is the product of every speed trait's maximum
-            // (each >= 1); with a single speed trait this is that trait's maximum, as before.
-            double maxFactor = 1.0;
             var kills = new List<IKillTrait>();
             for (int b = 0; b < Behaviours.Length; b++)
             {
                 Behaviours[b].Attach(this, Config.Traits.Get(Behaviours[b].Id));
-                if (Behaviours[b] is ISpeedTrait speed && speed.MaxSpeedFactor > 1.0) maxFactor *= speed.MaxSpeedFactor;
                 if (Behaviours[b] is IKillTrait kill) kills.Add(kill);
                 if (Behaviours[b] is KillInheritanceTrait inheritance) Inheritance = inheritance;
             }
-            MaxSpeedFactor = maxFactor;
             KillTraits = kills.ToArray();
+            // HeadGrace check (docs/BIOME_TRAITS.md 7.1): the maximum REACHABLE speed factor. Factors multiply (PawnSpeed x
+            // SpeedMultiplier x Conduction), so the largest reachable one is the product of every speed skill's maximum
+            // (each >= 1). Rule v2.1: per player, from its own skills (PlayerSkills.MaxOwnSpeedFactor: Conduction, then
+            // KillSpeedBoost, the TraitId order of the speed traits), then the border ride and the Boost bonus when that
+            // player can be boosted; the check uses the largest product of any player. With global rules every player has
+            // the same product, the one the speed traits gave before v2.1.
+            double maxOwn = 1.0, maxFactor = 1.0;
+            for (int i = 0; i < n; i++)
+            {
+                PlayerSkills s = Config.Skills[i];
+                double f = s.MaxOwnSpeedFactor;
+                if (f > maxOwn) maxOwn = f;
+                // Rule v1.9 (contract 33): a riding head moves BorderRideFactor times faster, so the check covers that factor too.
+                if (Config.BorderRide == BorderRideRule.On && s.BorderRideFactor > 1.0) f *= s.BorderRideFactor;   // the player's own (v2.3)
+                // Rule v2.0 (contract 35): a boosted head moves BoostSpeedFactor times faster.
+                bool boostable = PerPlayerSkills ? s.HasBoost : Config.BoostBonus.Enabled;
+                if (boostable && Config.BoostSpeedFactor > 1.0) f *= Config.BoostSpeedFactor;
+                // Bot difficulty: a pawn speed factor above 1 (the game never gives one) makes the tick step longer too.
+                double pawn = Config.PawnSpeedFactorOf(i);
+                if (pawn > 1.0) f *= pawn;
+                if (f > maxFactor) maxFactor = f;
+            }
+            MaxSpeedFactor = maxOwn;
             // Rule v1.8 (contract 32): the single-domain rule holds in every round type (SimConfig.SingleDomain = On, the
             // default). With SingleDomain = Off it belongs to the KillInheritance path only (rule v1.6, contract 30): Off,
             // Share 0 (nothing is ever inherited) and every round without the trait then keep the pre-v1.6 behaviour.
             SingleDomain = Config.SingleDomain == SingleDomainRule.On
                            || (Inheritance != null && Inheritance.Share > 0.0 && Config.InheritanceBridge != InheritanceBridgeRule.Off);
-            // Rule v1.9 (contract 33): a riding head moves BorderRideFactor times faster, so the check covers that factor too.
-            if (Config.BorderRide == BorderRideRule.On && Config.BorderRideFactor > 1.0) maxFactor *= Config.BorderRideFactor;
-            // Rule v2.0 (contract 35): a boosted head moves BoostSpeedFactor times faster.
-            if (Config.BoostBonus.Enabled && Config.BoostSpeedFactor > 1.0) maxFactor *= Config.BoostSpeedFactor;
             if (maxFactor > 1.0 && !(Config.HeadGrace > Config.PawnSpeed * maxFactor * Config.Dt))
                 throw new ArgumentException("HeadGrace (" + Config.HeadGrace + ") must exceed PawnSpeed x max trait speed factor x Dt ("
                                             + Config.PawnSpeed * maxFactor * Config.Dt + ", traits " + traitKey
@@ -207,6 +260,67 @@ namespace PainterIO.Core
             return p.BoostEnd > time ? p.SpeedMultiplier * Config.BoostSpeedFactor : p.SpeedMultiplier;
         }
 
+        /// <summary>
+        /// Bot difficulty: the multiplier of PawnSpeed that player MOVES with at 'time': SpeedMultiplierAt x its pawn speed
+        /// factor (SimConfig.PawnSpeedFactors). Exactly SpeedMultiplierAt without factors. The spark of that player does
+        /// not use it (it keeps SparkSpeedOf(SpeedMultiplierAt)).
+        /// </summary>
+        internal double MoveMultiplierAt(PlayerState p, double time)
+        {
+            double m = SpeedMultiplierAt(p, time);
+            return Config.PawnSpeedFactors != null ? m * Config.PawnSpeedFactorOf(p.Index) : m;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Skills (rule v2.1, docs/skills/SKILLS_CONTRACT.md).
+
+        /// <summary>
+        /// True when the caller supplied SimConfig.Skills: each player plays its own skills. False = global rules (the
+        /// simulation before v2.1, bit-identical); Config.Skills is filled all the same, with the same entry for everyone.
+        /// </summary>
+        public bool PerPlayerSkills { get; }
+
+        /// <summary>
+        /// Rule v2.3: whether that player rides the boundary (BorderRide.Move). The rule must be on; with per-player
+        /// skills the player must also own the border ride skill (a factor above 1), else it slides along the boundary
+        /// as with the rule off. Global rules: every player rides, whatever the round's factor (the pre-v2.3 rule).
+        /// </summary>
+        internal bool CanBorderRide(int player)
+        {
+            if (Config.BorderRide != BorderRideRule.On) return false;
+            return !PerPlayerSkills || Config.Skills[player].BorderRideFactor > 1.0;
+        }
+
+        /// <summary>
+        /// Whether that player's head picks up a bonus of that type lying on the field. Per-player skills: only a player
+        /// that has it (HasBoost / HasShield); another head passes over it and nothing happens. Global rules: every player
+        /// (the pre-v2.1 rule: whatever lies on the field can be picked up, a bonus placed by DebugPlaceBonus included).
+        /// </summary>
+        internal bool CanPickBonus(int player, BonusType type)
+        {
+            if (!PerPlayerSkills) return true;
+            PlayerSkills s = Config.Skills[player];
+            return type == BonusType.Boost ? s.HasBoost : s.HasShield;
+        }
+
+        /// <summary>
+        /// Seconds a bonus of that type lasts for that player: its own duration with per-player skills, the round's
+        /// BonusSpec.Duration with global rules (read from the config, so a disabled type placed by DebugPlaceBonus keeps
+        /// its pre-v2.1 duration).
+        /// </summary>
+        internal double BonusDurationOf(int player, BonusType type)
+        {
+            if (!PerPlayerSkills) return Config.BonusOf(type).Duration;
+            PlayerSkills s = Config.Skills[player];
+            return type == BonusType.Boost ? s.BoostDuration : s.ShieldDuration;
+        }
+
+        /// <summary>
+        /// Whether that player's head picks up the lasso ring (LassoMode.Rings). Per-player skills: only a player with
+        /// HasLasso. Global rules: every player (the pre-v2.1 rule, a ring placed by DebugPlaceRing included).
+        /// </summary>
+        internal bool CanPickRing(int player) => !PerPlayerSkills || Config.Skills[player].HasLasso;
+
         /// <summary>Events of the last Step, in resolution order.</summary>
         public IReadOnlyList<SimEvent> LastEvents => lastEvents;
 
@@ -229,8 +343,9 @@ namespace PainterIO.Core
         internal ISimTrait[] Behaviours { get; }
 
         /// <summary>
-        /// The largest reachable speed factor: the product of the speed traits' MaxSpeedFactor (1 without speed traits;
-        /// HeadGrace check, docs/BIOME_TRAITS.md 7.1).
+        /// The largest speed factor a player's own skills can reach (PlayerSkills.MaxOwnSpeedFactor, the largest of any
+        /// player; with global rules the product of the speed traits' MaxSpeedFactor, 1 without speed traits). The
+        /// HeadGrace check (docs/BIOME_TRAITS.md 7.1) also counts the border ride and the Boost bonus.
         /// </summary>
         internal double MaxSpeedFactor { get; }
 
@@ -483,7 +598,8 @@ namespace PainterIO.Core
         /// then the ring position. Only when at least one trait is enabled (classic hash unchanged): the trait key, then
         /// the scorch state (end time rounded to 1e-9 and cell count of every scorch still running). Only when a kill
         /// trait is attached (docs/BIOME_TRAITS.md 7.1, so the D-1 trait sets keep their hashes): per player the
-        /// SpeedMultiplier, ExitWasCut, ShieldEnd and Spark.Speed (rounded to 1e-9).
+        /// SpeedMultiplier, ExitWasCut, ShieldEnd and Spark.Speed (rounded to 1e-9). Only with PerPlayerSkills (rule v2.1,
+        /// so every round with global rules keeps its hash): the skills of each player.
         /// </summary>
         public ulong StateHash()
         {
@@ -562,6 +678,30 @@ namespace PainterIO.Core
                         h = HashLong(h, Round9(p.ShieldEnd));
                         if (p.Spark != null) h = HashLong(h, Round9(p.Spark.Speed));
                     }
+                }
+            }
+            if (PerPlayerSkills)
+            {
+                // Rule v2.1: the skills of each player are rules of the round, like the trait key. Only when the caller
+                // supplied them (global rules keep every hash). The state they drive is hashed above: the summary of the
+                // skills turns on the trait, kill trait and bonus sections.
+                for (int i = 0; i < players.Length; i++)
+                {
+                    PlayerSkills s = Config.Skills[i];
+                    h = HashLong(h, Round9(s.HomeSpeedFactor));
+                    h = HashLong(h, Round9(s.ContactScale));
+                    h = HashLong(h, Round9(s.CoalescenceMaxHoleArea));
+                    h = HashLong(h, Round9(s.PropagationInterval));
+                    h = HashLong(h, s.PropagationRings);
+                    h = HashLong(h, Round9(s.InheritanceShare));
+                    h = HashLong(h, Round9(s.KillSpeedBoostPerKill));
+                    h = HashLong(h, Round9(s.KillSpeedBoostCap));
+                    h = HashLong(h, Round9(s.KillShieldDuration));
+                    h = HashByte(h, (byte)((s.SelfCross ? 1 : 0) | (s.Lasso ? 2 : 0)));
+                    h = HashLong(h, Round9(s.BoostDuration));
+                    h = HashLong(h, Round9(s.BoostSpawnInterval));
+                    h = HashLong(h, Round9(s.ShieldDuration));
+                    h = HashLong(h, Round9(s.ShieldSpawnInterval));
                 }
             }
             return h;

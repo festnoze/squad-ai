@@ -15,18 +15,24 @@ namespace PainterIO.Core
     /// at SparkSpeedFactor x PawnSpeed x its multiplier (SimConfig.SparkFollowsVictimSpeed), so a boosted player stays
     /// catchable at the same ratio; a boost gained during a chase does not change the running spark. The HeadGrace check
     /// uses the maximum reachable speed (MaxSpeedFactor = 1 + Cap, multiplied with Conduction's maximum).
+    /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the per kill value and the cap are the KILLER's own (SimConfig.Skills
+    /// [killer].KillSpeedBoostPerKill and .KillSpeedBoostCap; 0 = no boost). With global rules every player has the
+    /// trait's P1 and P2.
     /// </summary>
     public sealed class KillSpeedBoostTrait : ISimTrait, IKillTrait, ISpeedTrait
     {
         public TraitId Id => TraitId.KillSpeedBoost;
 
-        /// <summary>Added to the multiplier per kill (P1).</summary>
+        /// <summary>
+        /// Per kill value of the round's trait entry (P1): every player's with global rules, the largest of any player
+        /// with per-player skills (TraitRegistry.ApplySkills).
+        /// </summary>
         public double PerKill { get; private set; } = TraitDefaults.KillSpeedBoostPerKill;
 
-        /// <summary>The multiplier never exceeds 1 + Cap (P2).</summary>
+        /// <summary>Cap of the round's trait entry (P2): every player's with global rules, the largest of any player with per-player skills.</summary>
         public double Cap { get; private set; } = TraitDefaults.KillSpeedBoostCap;
 
-        /// <summary>The largest multiplier a player can reach (HeadGrace check): 1 + Cap.</summary>
+        /// <summary>The largest multiplier any player can reach: 1 + Cap.</summary>
         public double MaxSpeedFactor => 1.0 + Math.Max(0.0, Cap);
 
         public void Attach(Simulation sim, TraitSpec spec)
@@ -52,10 +58,12 @@ namespace PainterIO.Core
 
         public void OnKill(Simulation sim, KillInfo kill, List<SimEvent> raised)
         {
-            if (!(PerKill > 0.0)) return;
+            PlayerSkills skills = sim.Config.Skills[kill.Killer];   // rule v2.1: the killer's own values
+            double perKill = skills.KillSpeedBoostPerKill;
+            if (!(perKill > 0.0)) return;
             PlayerState killer = sim.Players[kill.Killer];
             if (!killer.Alive) return;
-            double next = Math.Min(MaxSpeedFactor, killer.SpeedMultiplier + PerKill);
+            double next = Math.Min(1.0 + Math.Max(0.0, skills.KillSpeedBoostCap), killer.SpeedMultiplier + perKill);
             if (!(next > killer.SpeedMultiplier)) return;
             killer.SpeedMultiplier = next;
             raised.Add(new SimEvent

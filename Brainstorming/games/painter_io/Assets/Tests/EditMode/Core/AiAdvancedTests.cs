@@ -123,30 +123,30 @@ namespace PainterIO.Tests
         [Test]
         public void Ai_DifficultyMovesSkillHumanFocusAndTheLineup()
         {
+            // The difficulty model of docs/BOT_AI_V2.md section 16 (AiDifficulty; its own contract is in AiDifficultyTests).
             AiTraits easy = AiTraits.Preset(AiArchetype.Hunter), mid = AiTraits.Preset(AiArchetype.Hunter), hard = AiTraits.Preset(AiArchetype.Hunter);
             easy.ApplyDifficulty(0.0);
-            mid.ApplyDifficulty((0.5 + 0.5) / 1.4);   // rule v2.0: the old neutral scale 0.5 is d = 1 / 1.4
+            mid.ApplyDifficulty(0.5);
             hard.ApplyDifficulty(1.0);
             Assert.Less(easy.Skill, mid.Skill);
             Assert.Less(mid.Skill, hard.Skill);
-            Assert.Less(easy.HumanFocus, hard.HumanFocus);
-            Assert.AreEqual(AiTraits.Preset(AiArchetype.Hunter).Skill, mid.Skill, 1e-12, "the old 0.5 is the table");
-            Assert.Greater(easy.Sloppiness, 0.99, "difficulty 0 is clearly weaker than the old easiest level");
-            Assert.Greater(easy.ReactionDelay, 0.7, "up to about 0.8 s");
-            Assert.AreEqual(0.0, mid.Sloppiness, 1e-12);
-            AiTraits old025 = AiTraits.Preset(AiArchetype.Hunter);
-            old025.ApplyDifficulty((0.25 + 0.5) / 1.4);
-            Assert.Less(easy.Skill, old025.Skill, "0 is weaker than the old 0.25");
-            Assert.Less(easy.Aggression, old025.Aggression);
-            Assert.Less(easy.SafetyMargin, old025.SafetyMargin);
-            AiTraits manual100 = AiTraits.Preset(AiArchetype.Hunter);
-            manual100.ApplyDifficulty(1.0);
-            AiTraits old09 = AiTraits.Preset(AiArchetype.Hunter);
-            old09.ApplyDifficulty((0.9 + 0.5) / 1.4);
-            Assert.AreEqual(old09.Skill, manual100.Skill, 1e-12, "the manual 100 percent is the old 0.9");
-            Assert.AreEqual(AiTraits.Preset(AiArchetype.Hunter).HumanFocus, mid.HumanFocus, 1e-12);
+            Assert.Less(easy.HumanFocus, mid.HumanFocus);
+            Assert.Less(mid.HumanFocus, hard.HumanFocus);
+            Assert.Less(easy.Aggression, mid.Aggression);
+            Assert.Less(mid.Aggression, hard.Aggression);
+            Assert.AreEqual(AiDifficulty.At(0.5).Skill + 0.1, mid.Skill, 1e-12, "the table's skill plus the hunter's own 0.1");
+            Assert.AreEqual(1.0, easy.Sloppiness, 1e-12, "difficulty 0 mishandles most threats");
+            Assert.AreEqual(0.0, hard.Sloppiness, 1e-12);
+            Assert.Greater(easy.ReactionDelay, 1.0, "more than a second at 0");
+            Assert.Less(hard.ReactionDelay, 0.25);
+            Assert.AreEqual(AiDifficulty.MinReactionFloor, hard.MinReaction, 0.0, "and never under the floor");
+            Assert.Less(easy.SafetyMargin, mid.SafetyMargin);
+            Assert.Less(mid.SafetyMargin, hard.SafetyMargin);
+            Assert.AreEqual(AiTraits.Preset(AiArchetype.Hunter).HumanFocus * AiDifficulty.At(0.5).HumanFocusFactor, mid.HumanFocus, 1e-12);
 
-            Assert.AreEqual(AiArchetype.Opportunist, BotFactory.ArchetypeOfSlot(3, false, 0.0), "no hunter on the easiest level");
+            Assert.AreEqual(AiArchetype.Guardian, BotFactory.ArchetypeOfSlot(3, false, 0.0), "no hunter on the easiest level");
+            Assert.AreEqual(AiArchetype.Guardian, BotFactory.ArchetypeOfSlot(1, false, 0.0), "two guardians there");
+            Assert.AreEqual(AiArchetype.Opportunist, BotFactory.ArchetypeOfSlot(3, false, 0.3));
             Assert.AreEqual(AiArchetype.Hunter, BotFactory.ArchetypeOfSlot(3, false, 0.5));
             Assert.AreEqual(AiArchetype.Hunter, BotFactory.ArchetypeOfSlot(1, false, 1.0), "two hunters on the hardest level");
             Assert.AreEqual(AiArchetype.Hunter, BotFactory.ArchetypeOfSlot(3, false, 1.0));
@@ -200,14 +200,14 @@ namespace PainterIO.Tests
             else Assert.LessOrEqual(deaths, 2, "mistakes remain rare");
         }
 
-        [TestCase(0.0, 1.2)]
-        [TestCase(0.5, 0.3)]
+        [TestCase(0.0, 1.0)]
+        [TestCase(0.5, 0.22)]
         [TestCase(1.0, 0.0)]
         public void Ai_CutReactionFollowsDifficulty(double difficulty, double delay)
         {
             var traits = AiTraits.Preset(AiArchetype.Conqueror);
             traits.ApplyDifficulty(difficulty);
-            Assert.AreEqual(difficulty, traits.DepartureSafetyFactor, 1e-9);
+            Assert.AreEqual(delay, traits.CutReactionDelay, 1e-9, "the table of docs/BOT_AI_V2.md section 16");
             var bot = new AiController(traits, 17);
             var builder = new SimTestKit.SimBuilder(60, false);
             builder.Config.SparkSpeedFactor = 0.1;
@@ -226,26 +226,34 @@ namespace PainterIO.Tests
             Assert.AreEqual(AiIntent.Return, bot.Intent);
         }
 
-        [TestCase(0.0, 6.0, 2.0, 0.1, 1.5)]
-        [TestCase(0.25, 8.5, 1.4, 0.375, 1.375)]
-        [TestCase(0.5, 11.0, 0.8, 0.65, 1.25)]
-        [TestCase(0.75, 13.5, 0.4, 0.925, 1.125)]
-        [TestCase(1.0, 16.0, 0.15, 1.2, 1.0)]
-        public void Ai_DifficultyControlsDangerAndExcursions(double difficulty, double radius, double reaction, double margin, double depth)
+        // The table of docs/BOT_AI_V2.md section 16 at its five columns: danger radius (u), reaction time added (s), safety
+        // margin offset (s), loop depth factor, home leash (u), pawn speed factor.
+        [TestCase(0.0, 7.0, 0.75, -0.55, 0.75, 60.0, 0.80)]
+        [TestCase(0.25, 10.0, 0.40, -0.35, 0.82, 40.0, 0.88)]
+        [TestCase(0.5, 14.0, 0.11, 0.05, 0.90, 19.0, 0.95)]
+        [TestCase(0.75, 16.0, 0.04, 0.30, 1.00, 16.0, 1.00)]
+        [TestCase(1.0, 16.0, 0.00, 0.60, 1.00, 11.0, 1.00)]
+        public void Ai_DifficultyControlsDangerAndExcursions(double difficulty, double radius, double reaction, double margin, double depth,
+                                                             double leash, double speed)
         {
             var traits = AiTraits.Preset(AiArchetype.Conqueror);
+            double baseMargin = traits.SafetyMargin;
             traits.ApplyDifficulty(difficulty);
             var effective = new AiTraits();
             effective.CopyKnobsFrom(traits);
             Assert.AreEqual(radius, effective.DangerSenseRadius, 1e-9);
-            Assert.AreEqual(reaction, effective.DangerReactionDelay.Value, 1e-9);
-            Assert.AreEqual(margin, effective.DangerSafetyMargin.Value, 1e-9);
+            Assert.AreEqual(reaction, effective.ReactionExtra, 1e-9);
+            Assert.AreEqual(margin, effective.SafetyMarginOffset, 1e-9);
             Assert.AreEqual(depth, effective.ExcursionDepthFactor, 1e-9);
+            Assert.AreEqual(leash, effective.HomeLeash, 1e-9);
+            Assert.AreEqual(speed, AiDifficulty.SpeedFactor(difficulty), 1e-9);
+            Assert.AreEqual(Math.Max(0.05, baseMargin + margin), effective.SafetyMargin, 1e-9, "the margin of the personality moves by the offset");
+            Assert.AreEqual(AiDifficulty.At(difficulty).Skill, effective.Skill, 1e-9, "a conqueror has the reference skill");
         }
 
-        [TestCase(0.0, 2.0)]
-        [TestCase(1.0, 0.15)]
-        public void Ai_ThreatReturnWaitsForConfiguredReaction(double difficulty, double delay)
+        [TestCase(0.0)]
+        [TestCase(1.0)]
+        public void Ai_ThreatReturnWaitsForConfiguredReaction(double difficulty)
         {
             var traits = AiTraits.Preset(AiArchetype.Conqueror);
             traits.ApplyDifficulty(difficulty);
@@ -259,7 +267,14 @@ namespace PainterIO.Tests
             typeof(AiController).GetField("timeHome", flags).SetValue(bot, 2.0);
             typeof(AiController).GetField("threatTime", flags).SetValue(bot, 1.0);
             var check = typeof(AiController).GetMethod("CheckSafety", flags);
+            // The first look at the threat starts the clock and draws the mistake of this threat (M3-4): a late reaction
+            // adds to the delay, a misjudged race does not matter here (the threat is a full second ahead of the way home).
             Assert.AreEqual("None", check.Invoke(bot, new object[] { sim.Players[0], 0.0 }).ToString());
+            double late = (double)typeof(AiController).GetField("threatDelay", flags).GetValue(bot);
+            // No enemy is in view, so the reaction is the personality's delay, never under the floor of the model.
+            double delay = Math.Max(traits.ReactionDelay, traits.MinReaction) + late;
+            if (difficulty <= 0.0) Assert.Greater(delay, 1.0, "more than a second at difficulty 0");
+            else Assert.AreEqual(AiDifficulty.MinReactionFloor + late, delay, 1e-12, "the floor at difficulty 1: no superhuman reaction");
             Assert.AreEqual("None", check.Invoke(bot, new object[] { sim.Players[0], delay - 0.01 }).ToString());
             Assert.AreEqual("Threat", check.Invoke(bot, new object[] { sim.Players[0], delay }).ToString());
         }

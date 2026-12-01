@@ -537,7 +537,8 @@ namespace PainterIO.Tests
         {
             foreach (FieldInfo f in typeof(SimConfig).GetFields(BindingFlags.Public | BindingFlags.Instance))
             {
-                if (f.Name == nameof(SimConfig.Traits)) continue;
+                // Rule v2.1: Skills is derived from Traits (the kill traits become per-player values), like Traits itself.
+                if (f.Name == nameof(SimConfig.Traits) || f.Name == nameof(SimConfig.Skills)) continue;
                 Assert.AreEqual(f.GetValue(expected), f.GetValue(actual), label + ": SimConfig." + f.Name + " changed by a kill trait");
             }
         }

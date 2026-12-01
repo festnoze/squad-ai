@@ -14,12 +14,17 @@ namespace PainterIO.Core
     /// Emits ShieldStarted (Player = killer, Other = victim, Value = the end time, Chased = a spark was extinguished)
     /// whenever the end time grows. Duration 0 does nothing (no shield, no extinguished spark). The timing depends only on
     /// the kill instant, so it is identical at every tick rate.
+    /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the duration is the KILLER's own (SimConfig.Skills[killer]
+    /// .KillShieldDuration; 0 = no shield and no extinguished spark). With global rules every player has the trait's P1.
     /// </summary>
     public sealed class KillShieldTrait : ISimTrait, IKillTrait
     {
         public TraitId Id => TraitId.KillShield;
 
-        /// <summary>Seconds of invincibility after a kill (P1).</summary>
+        /// <summary>
+        /// Seconds of invincibility of the round's trait entry (P1): every player's with global rules, the longest of any
+        /// player with per-player skills (TraitRegistry.ApplySkills).
+        /// </summary>
         public double Duration { get; private set; } = TraitDefaults.KillShieldDuration;
 
         public void Attach(Simulation sim, TraitSpec spec)
@@ -43,10 +48,11 @@ namespace PainterIO.Core
 
         public void OnKill(Simulation sim, KillInfo kill, List<SimEvent> raised)
         {
-            if (!(Duration > 0.0)) return;
+            double duration = sim.Config.Skills[kill.Killer].KillShieldDuration;   // rule v2.1: the killer's own duration
+            if (!(duration > 0.0)) return;
             PlayerState killer = sim.Players[kill.Killer];
             if (!killer.Alive) return;
-            double end = kill.Time + Duration;
+            double end = kill.Time + duration;
             bool extinguished = killer.Spark != null;
             killer.Spark = null;   // ExitWasCut stays: the cut exit still captures nothing (7.1)
             if (!(end > killer.ShieldEnd) && !extinguished) return;
