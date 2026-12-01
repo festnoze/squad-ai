@@ -1,5 +1,5 @@
 // Owned by B3. Contract 13: touch floating stick (dpi clamp, dead zone, leash), press-frame UI rule, steering finger
-// ownership, mouse drag and hover, keyboard 8 directions, device precedence, Escape / Android back per state, re-anchor
+// ownership, mouse drag and hover, keyboard steering and zoom, device precedence, Escape / Android back per state, re-anchor
 // after a session start or a pause end. Writes GameSession.HumanController.Desired (radians) from deliberate input only;
 // GameDirector's ready gate calls Begin on the first write while the session awaits the human.
 //
@@ -35,6 +35,8 @@ namespace PainterIO.Runtime
         public const float HoverArmPixels = 8f;
         /// <summary>Hover steering is inactive while the cursor is within this distance (world units) of the pawn.</summary>
         public const float HoverDeadRadius = 2.5f;
+        /// <summary>Change in zoom per second while a vertical arrow is held.</summary>
+        public const float KeyboardZoomPerSecond = 0.5f;
 
         /// <summary>The live instance (null before GameDirector built it or after teardown).</summary>
         public static SteeringInput Current { get; private set; }
@@ -105,7 +107,7 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Keyboard 8 directions (arrows / WASD): the sum of the held directions, opposite keys cancel. Null when no direction
+        /// Keyboard 8 directions: the sum of the held directions, opposite keys cancel. Null when no direction
         /// remains. Screen up = world up, so up is +pi/2.
         /// </summary>
         public static double? KeyboardHeading(bool up, bool down, bool left, bool right)
@@ -232,6 +234,17 @@ namespace PainterIO.Runtime
 
             bool touchHasHeading = UpdateTouch(touchscreen, steer, deadZone, maxRadius, out double touchHeading);
             bool dragHasHeading = UpdateDrag(mouse, steer && pinchFirst < 0, deadZone, maxRadius, out double dragHeading);
+            if (steer && keyboard != null && pinchFirst < 0)
+            {
+                int zoomDirection = (keyboard.upArrowKey.isPressed ? 1 : 0) - (keyboard.downArrowKey.isPressed ? 1 : 0);
+                if (zoomDirection != 0)
+                {
+                    UseManualZoom();
+                    float value = Mathf.Clamp(SaveData.CameraZoom + zoomDirection * KeyboardZoomPerSecond * Time.unscaledDeltaTime,
+                                              SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+                    if (value != SaveData.CameraZoom) SaveData.CameraZoom = value;
+                }
+            }
             double? keyHeading = ReadKeyboard(keyboard);
             bool pointerSteering = touchId >= 0 || pinchFirst >= 0 || dragging;
 
@@ -314,7 +327,8 @@ namespace PainterIO.Runtime
                     float distance = Vector2.Distance(first, second);
                     if (pinchDistance > 1f)
                     {
-                        float value = Mathf.Clamp(pinchZoom * distance / pinchDistance, SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+                        float magnification = CameraRig.MagnificationForZoom(pinchZoom) * distance / pinchDistance;
+                        float value = Mathf.Clamp(CameraRig.ZoomForMagnification(magnification), SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
                         if (Mathf.Abs(value - SaveData.CameraZoom) > 0.0001f) SaveData.CameraZoom = value;
                     }
                     return false;
@@ -344,6 +358,7 @@ namespace PainterIO.Runtime
                     pinchFirst = firstId;
                     pinchSecond = secondId;
                     pinchDistance = Vector2.Distance(first, second);
+                    UseManualZoom();
                     pinchZoom = SaveData.CameraZoom;
                     touchId = -1;
                     return false;
@@ -403,6 +418,14 @@ namespace PainterIO.Runtime
             return false;
         }
 
+        private static void UseManualZoom()
+        {
+            if (!SaveData.AutoZoomOn) return;
+            CameraRig rig = CameraRig.Current;
+            if (rig != null) SaveData.CameraZoom = rig.AutomaticZoom;
+            SaveData.AutoZoomOn = false;
+        }
+
         private bool UpdateDrag(Mouse mouse, bool steer, float deadZone, float maxRadius, out double heading)
         {
             heading = 0.0;
@@ -429,8 +452,8 @@ namespace PainterIO.Runtime
         private static double? ReadKeyboard(Keyboard k)
         {
             if (k == null) return null;
-            bool up = k.upArrowKey.isPressed || k.wKey.isPressed;
-            bool down = k.downArrowKey.isPressed || k.sKey.isPressed;
+            bool up = k.wKey.isPressed;
+            bool down = k.sKey.isPressed;
             bool left = k.leftArrowKey.isPressed || k.aKey.isPressed;
             bool right = k.rightArrowKey.isPressed || k.dKey.isPressed;
             return KeyboardHeading(up, down, left, right);

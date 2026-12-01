@@ -159,4 +159,99 @@ namespace PainterIO.Core
             return Math.Abs(Geo.WrapAngle(rel.Angle() - heading)) / turnRateRad;
         }
     }
+
+    /// <summary>Checks imminent turns against the exposed trail when self-crossing is lethal.</summary>
+    internal sealed class SelfCrossGuard
+    {
+        private const double HorizonSeconds = 1.5;
+        private const double EasyMistakePerExit = 0.02;
+        private readonly ulong seed;
+        private readonly double difficulty;
+        private readonly List<SelfCrossing> crossings = new List<SelfCrossing>();
+        private readonly PlayerState projected = new PlayerState();
+        private Rng rng;
+        private int exitEpoch = -1;
+        private bool mistake;
+
+        public SelfCrossGuard(ulong seed, double difficulty)
+        {
+            this.seed = seed ^ 0xA342D65E17UL;
+            this.difficulty = AiTraits.Clamp(difficulty, 0.0, 1.0);
+            Reset();
+        }
+
+        public void Reset()
+        {
+            rng = new Rng(seed);
+            exitEpoch = -1;
+            mistake = false;
+        }
+
+        public double? Steer(SimView view, int playerIndex, double? desired)
+        {
+            PlayerState player = view.Player(playerIndex);
+            if (view.Config.SelfCrossAllowed || player.Home || player.Trail.Count < 2) return desired;
+            if (exitEpoch != player.Trail.Epoch)
+            {
+                exitEpoch = player.Trail.Epoch;
+                double probability = EasyMistakePerExit * Math.Max(0.0, 1.0 - 2.0 * difficulty);
+                mistake = probability > 0.0 && rng.NextDouble() < probability;
+            }
+            if (mistake) return desired;
+
+            double target = desired ?? player.DesiredHeading;
+            double bestTime = SafeTime(view, playerIndex, target);
+            if (bestTime >= HorizonSeconds) return desired;
+            double bestHeading = target;
+            for (int angle = 15; angle <= 180; angle += 15)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    double candidate = Geo.WrapAngle(target + side * angle * Math.PI / 180.0);
+                    double safeTime = SafeTime(view, playerIndex, candidate);
+                    if (safeTime >= HorizonSeconds) return candidate;
+                    if (safeTime > bestTime)
+                    {
+                        bestTime = safeTime;
+                        bestHeading = candidate;
+                    }
+                }
+            }
+            return bestTime > 0.0 ? bestHeading : desired;
+        }
+
+        private double SafeTime(SimView view, int index, double desired)
+        {
+            PlayerState player = view.Player(index);
+            SimConfig config = view.Config;
+            double dt = config.Dt;
+            double speed = config.PawnSpeed * view.TotalSpeedMultiplier(index);
+            Vec2d position = player.Pos;
+            projected.Heading = player.Heading;
+            projected.DesiredHeading = desired;
+            projected.Spark = player.Spark;
+            projected.BorderRiding = player.BorderRiding;
+            projected.BorderRideSign = player.BorderRideSign;
+            projected.BorderRideInput = player.BorderRideInput;
+            projected.BorderRideStart = player.BorderRideStart;
+            projected.BorderContactStart = player.BorderContactStart;
+            int steps = Math.Max(1, (int)Math.Ceiling(HorizonSeconds / dt));
+            for (int i = 0; i < steps; i++)
+            {
+                projected.Heading = Geo.MoveTowardsAngle(projected.Heading, desired, config.TurnRateRad * dt);
+                Vec2d next = config.BorderRide == BorderRideRule.On
+                    ? BorderRide.Move(config, view.Arena, projected, position, speed * dt, config.BorderHoldAngleRad, view.Time + i * dt, dt)
+                    : view.Arena.Step(position, Vec2d.FromAngle(projected.Heading) * (speed * dt), config.BorderHoldAngleRad);
+                if (player.Trail.SelfCrossings(position, next, 0.0, player.Trail.Length, crossings) > 0)
+                {
+                    if (!GridRaster.FirstEntry(view.Grid, position, next, owner => owner == player.Id, out double homeAt) ||
+                        crossings[0].U < homeAt)
+                        return i * dt + crossings[0].U * dt;
+                }
+                if (view.Grid.OwnerAt(next) == player.Id) return HorizonSeconds;
+                position = next;
+            }
+            return HorizonSeconds;
+        }
+    }
 }

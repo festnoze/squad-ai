@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "status": "proposition",
+  "locale": "fr-FR",
+  "design": {
+    "scope": "Les neuf pouvoirs de la campagne Europe. Les réglages de manche et les règles de base sont hors de l’arbre.",
+    "purchase": "Un nœud s’achète une seule fois après une victoire. Tous les nœuds de requires et au moins un nœud de requiresAny, si cette liste existe, doivent être acquis. Les crédits non dépensés se cumulent.",
+    "effectApplication": "Chaque nœud modifie uniquement les paramètres indiqués. Deux améliorations de paramètres différents d’un même pouvoir se cumulent. L’effet conserve les règles de manche actuelles.",
+    "scoreMeaning": "Jugement de conception sur l’impact du nœud acheté, mesuré relativement à ses prérequis.",
+    "impactCalibration": [
+      { "score": 1, "label": "Mineur", "credits": 2, "description": "Ajustement limité ou situationnel." },
+      { "score": 2, "label": "Modéré", "credits": 3, "description": "Gain utile et perceptible dans des situations régulières." },
+      { "score": 3, "label": "Marqué", "credits": 4, "description": "Effet défensif ou gain sensible qui modifie les décisions." },
+      { "score": 4, "label": "Majeur", "credits": 5, "description": "Levier important sur le territoire ou sur l’issue d’un affrontement." },
+      { "score": 5, "label": "Structurant", "credits": 7, "description": "Nouvelle manière de jouer qui change les possibilités de capture." }
+    ]
+  },
+  "economy": {
+    "status": "hypothèse à valider après la hiérarchie",
+    "targetVictories": { "min": 30, "max": 40 },
+    "startingCredits": 0,
+    "suggestedCreditsPerFirstVictory": 3,
+    "suggestedCreditsPerReplayVictory": 0
+  },
+  "branches": [
+    {
+      "id": "mobilite", "label": "Mobilité",
+      "tracks": [
+        {
+          "powerId": "Conduction", "label": "Conduction",
+          "description": "Vitesse de déplacement sur son propre territoire.",
+          "nodes": [
+            { "id": "conduction-1", "label": "×1,15", "requires": [], "unlocksPower": true, "impact": 2, "cost": 3, "changes": { "HomeSpeedFactor": 1.15 }, "reason": "Accélération immédiatement utile pour traverser son terrain." },
+            { "id": "conduction-2", "label": "×1,25", "requires": ["conduction-1"], "impact": 2, "cost": 3, "changes": { "HomeSpeedFactor": 1.25 }, "reason": "Les retours et les repositionnements deviennent plus rapides." },
+            { "id": "conduction-3", "label": "×1,35", "requires": ["conduction-2"], "impact": 2, "cost": 3, "changes": { "HomeSpeedFactor": 1.35 }, "reason": "Renforce un avantage fréquent sans accélérer les sorties en terrain neutre." },
+            { "id": "conduction-4", "label": "×1,50", "requires": ["conduction-3"], "impact": 3, "cost": 4, "changes": { "HomeSpeedFactor": 1.5 }, "reason": "Dernier saut de vitesse, particulièrement utile sur les grands territoires." }
+          ]
+        },
+        {
+          "powerId": "BoostBonus", "label": "Boost",
+          "description": "Bonus de vitesse que les participants peuvent ramasser sur le terrain.",
+          "nodes": [
+            { "id": "boost-1", "label": "3 s · toutes les 40 s", "requires": [], "unlocksPower": true, "impact": 2, "cost": 3, "changes": { "Duration": 3, "SpawnInterval": 40 }, "reason": "Introduit une accélération ponctuelle après ramassage." },
+            { "id": "boost-duree-2", "label": "Durée 4 s", "requires": ["boost-1"], "impact": 1, "cost": 2, "changes": { "Duration": 4 }, "reason": "Une seconde de plus à condition de récupérer le bonus." },
+            { "id": "boost-frequence-2", "label": "Toutes les 30 s", "requires": ["boost-1"], "impact": 2, "cost": 3, "changes": { "SpawnInterval": 30 }, "reason": "Rend les occasions de ramassage plus régulières pour tous." },
+            { "id": "boost-duree-3", "label": "Durée 5 s", "requires": ["boost-duree-2"], "impact": 1, "cost": 2, "changes": { "Duration": 5 }, "reason": "Prolonge légèrement les accélérations déjà acquises." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "expansion", "label": "Expansion",
+      "tracks": [
+        {
+          "powerId": "Coalescence", "label": "Coalescence",
+          "description": "Comble certains trous neutres entourés après un retour avec un fil intact.",
+          "nodes": [
+            { "id": "coalescence-1", "label": "Trous de 1 u²", "requires": [], "unlocksPower": true, "impact": 1, "cost": 2, "changes": { "MaxHoleArea": 1 }, "reason": "Nettoie seulement les petits interstices du territoire." },
+            { "id": "coalescence-2", "label": "Trous de 2 u²", "requires": ["coalescence-1"], "impact": 1, "cost": 2, "changes": { "MaxHoleArea": 2 }, "reason": "Étend le nettoyage aux petites poches neutres." },
+            { "id": "coalescence-3", "label": "Trous de 3,5 u²", "requires": ["coalescence-2"], "impact": 2, "cost": 3, "changes": { "MaxHoleArea": 3.5 }, "reason": "Récupère des poches plus visibles après une boucle réussie." },
+            { "id": "coalescence-4", "label": "Trous de 5 u²", "requires": ["coalescence-3"], "impact": 2, "cost": 3, "changes": { "MaxHoleArea": 5 }, "reason": "Consolide les grandes conquêtes comportant plusieurs trous." }
+          ]
+        },
+        {
+          "powerId": "Propagation", "label": "Propagation",
+          "description": "Fait progresser automatiquement le territoire dans les cellules neutres voisines admissibles.",
+          "nodes": [
+            { "id": "propagation-1", "label": "1 anneau / 8 s", "requires": [], "unlocksPower": true, "impact": 4, "cost": 5, "changes": { "Interval": 8, "Rings": 1 }, "reason": "Introduit une croissance passive du territoire, même entre deux captures." },
+            { "id": "propagation-cadence-2", "label": "Toutes les 6 s", "requires": ["propagation-1"], "impact": 2, "cost": 3, "changes": { "Interval": 6 }, "reason": "Raccourcit le délai entre deux expansions." },
+            { "id": "propagation-anneaux-2", "label": "2 anneaux", "requires": ["propagation-1"], "impact": 4, "cost": 5, "changes": { "Rings": 2 }, "reason": "Double la profondeur de croissance à chaque vague." },
+            { "id": "propagation-cadence-3", "label": "Toutes les 5 s", "requires": ["propagation-cadence-2", "propagation-anneaux-2"], "impact": 3, "cost": 4, "changes": { "Interval": 5 }, "reason": "Accélère la cadence d’une expansion qui atteint déjà deux anneaux." }
+          ]
+        },
+        {
+          "powerId": "Lasso", "label": "Lasso",
+          "description": "Recroiser son fil crée une poche provisoire, capturée au retour avec un fil intact.",
+          "nodes": [
+            { "id": "lasso-1", "label": "Capture par poche", "requires": [], "requiresRules": ["SelfCross"], "unlocksPower": true, "impact": 5, "cost": 7, "changes": {}, "reason": "Ouvre une nouvelle forme de capture. Le croisement libre doit être activé." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "affrontement", "label": "Affrontement",
+      "tracks": [
+        {
+          "powerId": "ArcReach", "label": "Arc électrique",
+          "description": "Augmente la portée de contact qui permet de couper un fil adverse.",
+          "nodes": [
+            { "id": "arc-1", "label": "Portée ×1,10", "requires": [], "unlocksPower": true, "impact": 2, "cost": 3, "changes": { "ContactScale": 1.1 }, "reason": "Donne une marge supplémentaire pour couper un fil." },
+            { "id": "arc-2", "label": "Portée ×1,20", "requires": ["arc-1"], "impact": 2, "cost": 3, "changes": { "ContactScale": 1.2 }, "reason": "Élargit légèrement la fenêtre de contact." },
+            { "id": "arc-3", "label": "Portée ×1,30", "requires": ["arc-2"], "impact": 2, "cost": 3, "changes": { "ContactScale": 1.3 }, "reason": "Permet de tenter des coupes avec davantage de marge." },
+            { "id": "arc-4", "label": "Portée ×1,50", "requires": ["arc-3"], "impact": 3, "cost": 4, "changes": { "ContactScale": 1.5 }, "reason": "Le dernier gain de portée change sensiblement les distances d’engagement." }
+          ]
+        },
+        {
+          "powerId": "KillInheritance", "label": "Héritage",
+          "description": "Le vainqueur encore en vie hérite d’une part du terrain d’un rival éliminé par son étincelle.",
+          "nodes": [
+            { "id": "heritage-1", "label": "20 % du terrain", "requires": [], "unlocksPower": true, "impact": 4, "cost": 5, "changes": { "Share": 0.2 }, "reason": "Introduit un gain territorial direct après une élimination qualifiante." },
+            { "id": "heritage-2", "label": "30 % du terrain", "requires": ["heritage-1"], "impact": 3, "cost": 4, "changes": { "Share": 0.3 }, "reason": "Valorise une élimination sans transférer la majorité du territoire." },
+            { "id": "heritage-3", "label": "40 % du terrain", "requires": ["heritage-2"], "impact": 3, "cost": 4, "changes": { "Share": 0.4 }, "reason": "Renforce l’effet d’une élimination sur la répartition des terres." },
+            { "id": "heritage-4", "label": "60 % du terrain", "requires": ["heritage-3"], "impact": 4, "cost": 5, "changes": { "Share": 0.6 }, "reason": "Permet une bascule importante quand un grand territoire est libéré." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "protection", "label": "Protection et déni",
+      "tracks": [
+        {
+          "powerId": "ShieldBonus", "label": "Bouclier",
+          "description": "Bonus de terrain qui protège momentanément le fil du joueur qui le ramasse.",
+          "nodes": [
+            { "id": "bouclier-1", "label": "3 s · toutes les 40 s", "requires": [], "unlocksPower": true, "impact": 3, "cost": 4, "changes": { "Duration": 3, "SpawnInterval": 40 }, "reason": "Ouvre une fenêtre défensive, à condition de gagner le ramassage." },
+            { "id": "bouclier-duree-2", "label": "Durée 4 s", "requires": ["bouclier-1"], "impact": 2, "cost": 3, "changes": { "Duration": 4 }, "reason": "Laisse davantage de temps pour rejoindre son territoire." },
+            { "id": "bouclier-frequence-2", "label": "Toutes les 35 s", "requires": ["bouclier-1"], "impact": 1, "cost": 2, "changes": { "SpawnInterval": 35 }, "reason": "Augmente légèrement la disponibilité du bonus." },
+            { "id": "bouclier-frequence-3", "label": "Toutes les 25 s", "requires": ["bouclier-frequence-2"], "impact": 2, "cost": 3, "changes": { "SpawnInterval": 25 }, "reason": "Fait du ramassage une décision défensive plus fréquente." }
+          ]
+        },
+        {
+          "powerId": "ScorchedEarth", "label": "Terre brûlée",
+          "description": "Après une élimination, les terrains libérés résistent temporairement à la propagation et à la coalescence. La capture normale reste possible.",
+          "nodes": [
+            { "id": "terre-brulee-1", "label": "Brûlure 5 s", "requires": [], "requiresAny": ["coalescence-1", "propagation-1"], "unlocksPower": true, "impact": 2, "cost": 3, "changes": { "Duration": 5 }, "reason": "Introduit une courte fenêtre de déni après une élimination. L’un des deux pouvoirs qu’elle contrarie doit d’abord être acquis." },
+            { "id": "terre-brulee-2", "label": "Brûlure 10 s", "requires": ["terre-brulee-1"], "impact": 1, "cost": 2, "changes": { "Duration": 10 }, "reason": "Peut contrer une vague supplémentaire de propagation." },
+            { "id": "terre-brulee-3", "label": "Brûlure 20 s", "requires": ["terre-brulee-2"], "impact": 2, "cost": 3, "changes": { "Duration": 20 }, "reason": "Laisse plus de temps pour disputer les terres libérées par capture manuelle." },
+            { "id": "terre-brulee-4", "label": "Brûlure 30 s", "requires": ["terre-brulee-3"], "impact": 2, "cost": 3, "changes": { "Duration": 30 }, "reason": "Prolonge le déni, dont l’intérêt dépend des éliminations et des pouvoirs adverses." }
+          ]
+        }
+      ]
+    }
+  ]
+}

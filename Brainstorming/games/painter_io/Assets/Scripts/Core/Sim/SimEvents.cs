@@ -1,7 +1,7 @@
 // Written by A1 as complete data types (contract 5.5), owned by A4.
 namespace PainterIO.Core
 {
-    public enum EliminationCause { None = 0, Spark = 1, TerritoryLost = 2 }
+    public enum EliminationCause { None = 0, Spark = 1, TerritoryLost = 2, SelfCross = 3 }
 
     public enum SimEventType
     {

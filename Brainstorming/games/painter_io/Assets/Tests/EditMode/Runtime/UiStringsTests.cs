@@ -179,6 +179,9 @@ namespace PainterIO.Tests
             Assert.AreEqual(Strings.Get("results.territory_lost", lang), cause);
             Assert.AreEqual(Strings.Get("results.all_eliminated", lang), why);
 
+            ResultsScreen.BuildLines(new HumanOutcome { Cause = EliminationCause.SelfCross }, out cause, out why);
+            Assert.AreEqual(Strings.Get("results.self_cross", lang), cause);
+
             ResultsScreen.BuildLines(new HumanOutcome { Reason = RoundEndReason.TimeUp, HadSavedReturn = true, LastSavedMargin = 0.43 },
                                      out cause, out why);
             Assert.AreEqual(Strings.Get("results.time_up", lang), cause);

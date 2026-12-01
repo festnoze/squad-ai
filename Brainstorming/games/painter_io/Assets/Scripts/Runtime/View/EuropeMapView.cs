@@ -17,7 +17,10 @@ namespace PainterIO.Runtime
     public sealed class EuropeMapView : MonoBehaviour
     {
         private const float MapScale = 0.01f;
-        private const float LandHeight = 0.35f;
+        private const float LandHeight = 0.52f;
+        private const float CameraTiltFromVertical = 35f;
+        // A broad spherical cap keeps Europe recognisable while giving the horizon depth.
+        private const float CurvatureRadius = 110f;
         private const float SelectedLift = 0.42f;
         private const int MapLayer = 30;
         private static readonly int MainTexture = Shader.PropertyToID("_MainTex");
@@ -26,20 +29,17 @@ namespace PainterIO.Runtime
         private static readonly int Phase = Shader.PropertyToID("_Phase");
         private static readonly int Cutout = Shader.PropertyToID("_Cutout");
 
-        /// <summary>Unlocked countries (the original map palette, cycled by list index).</summary>
+        /// <summary>Colors assigned to playable countries.</summary>
         private static readonly Color[] LandColors =
         {
-            new Color32(49, 111, 125, 255), new Color32(66, 103, 151, 255),
-            new Color32(83, 113, 143, 255), new Color32(70, 131, 126, 255),
-            new Color32(98, 118, 156, 255)
+            new Color32(53, 175, 160, 255), new Color32(229, 124, 101, 255),
+            new Color32(232, 184, 90, 255), new Color32(84, 137, 199, 255),
+            new Color32(140, 170, 98, 255)
         };
-        /// <summary>Locked countries: dark desaturated slate, clearly below the unlocked palette.</summary>
-        public static readonly Color LockedColor = new Color32(40, 48, 61, 255);
-        public static readonly Color LockedSelectedColor = new Color32(84, 96, 116, 255);
-        /// <summary>The selected unlocked country.</summary>
-        public static readonly Color SelectedColor = new Color32(71, 205, 191, 255);
-        /// <summary>Won countries take the human's color, mixed this much toward LockedColor (full color when selected).</summary>
-        public const float WonColorMute = 0.22f;
+        public static readonly Color OceanBackground = new Color32(25, 70, 96, 255);
+        /// <summary>Locked countries: light gray, with a brighter shade when selected.</summary>
+        public static readonly Color LockedColor = new Color32(170, 179, 187, 255);
+        public static readonly Color LockedSelectedColor = new Color32(208, 216, 222, 255);
 
         /// <summary>Focus framing: half height of the view around the selected country = extent * gain + margin...</summary>
         public const float FocusGain = 1.45f;
@@ -52,17 +52,20 @@ namespace PainterIO.Runtime
         public const float CloseUpSize = 4.5f;
         /// <summary>Countries whose footprint is below this (map units) are micro-states: pulsing ring, smaller flag.</summary>
         public const float SmallCountryExtent = 0.45f;
-        /// <summary>Longest side of the map render texture, in pixels.</summary>
+        /// <summary>Minimum and maximum longest side of the map render texture, in pixels.</summary>
         public const int DisplayMaxSide = 960;
+        private const int DisplayResolutionLimit = 2560;
 
         /// <summary>Cloth height of a floating flag (map units; the width follows the texture's aspect).</summary>
-        public const float FlagHeight = 0.95f;
+        public const float FlagHeight = 0.86f;
         /// <summary>Pole height; each country gets 0.85x, 1x or 1.15x of it (from its code) so close flags stack.</summary>
-        public const float PoleHeight = 2.0f;
+        public const float PoleHeight = 1.65f;
         public const float MicroFlagScale = 0.6f;
         public const float SelectedFlagScale = 1.3f;
-        /// <summary>The cloth leans back by this angle (degrees) to face the tilted map camera.</summary>
-        public const float ClothTilt = 28f;
+        // The pole and cloth lean together to keep the cloth's left edge attached to the pole.
+        private const float FlagTilt = 20f;
+        private const float FlagRoll = 4f;
+        private const float FlagTopGap = 0.10f;
         public const float MedalSize = 1.15f;
 
         /// <summary>Reveal of a newly unlocked flag: rise time, and delay between two flags.</summary>
@@ -76,6 +79,7 @@ namespace PainterIO.Runtime
         private sealed class Pin
         {
             public Transform Root;
+            public EuropeFlagOrnaments Ornaments;
             public float RevealStart = -1f;
         }
 
@@ -87,6 +91,7 @@ namespace PainterIO.Runtime
         private RenderTexture display;
         private MeshRenderer[] countries;
         private CountryProgress[] states;
+        private int[] countryColors;
         private bool[] micro;
         private Pin[] pins;
         private MeshRenderer[] medals;
@@ -94,7 +99,6 @@ namespace PainterIO.Runtime
         private Mesh clothMesh, poleMesh, medalMesh;
         private Texture2D medalTexture;
         private Transform ring;
-        private Color wonColor = Palette.Colors[0];
         private int selected = -1;
         private bool closeUp;
         private float revealFrameUntil = -1f;
@@ -156,6 +160,7 @@ namespace PainterIO.Runtime
         private void Build(EuropeCatalog.Country[] list)
         {
             entries = list;
+            countryColors = AssignCountryColors(list, EuropeProgress.Graph);
             var shader = Resources.Load<Shader>("Shaders/EuropeMap");
             if (shader == null) throw new System.InvalidOperationException("EuropeMap shader introuvable.");
             material = new Material(shader);
@@ -179,9 +184,9 @@ namespace PainterIO.Runtime
 
             mapCamera = new GameObject("Europe camera").AddComponent<Camera>();
             mapCamera.transform.SetParent(transform, false);
-            mapCamera.transform.rotation = Quaternion.Euler(62f, -8f, 0);
+            mapCamera.transform.rotation = Quaternion.Euler(90f - CameraTiltFromVertical, -8f, 0);
             mapCamera.clearFlags = CameraClearFlags.SolidColor;
-            mapCamera.backgroundColor = new Color32(13, 25, 45, 255);
+            mapCamera.backgroundColor = OceanBackground;
             mapCamera.orthographic = true;
             mapCamera.cullingMask = 1 << MapLayer;
             mapCamera.allowHDR = false;
@@ -189,6 +194,7 @@ namespace PainterIO.Runtime
             mapCamera.nearClipPlane = 1;
             mapCamera.farClipPlane = 230;
             overview = bounds;
+            BuildOcean(bounds);
             SetAspect(1f);
 
             flagRoot = new GameObject("Flags").transform;
@@ -210,7 +216,6 @@ namespace PainterIO.Runtime
         /// </summary>
         public void ApplyStates(CountryProgress[] newStates, Color humanColor)
         {
-            wonColor = Color.Lerp(humanColor, LockedColor, WonColorMute);
             for (int i = 0; i < entries.Length && i < newStates.Length; i++) states[i] = newStates[i];
             for (int i = 0; i < entries.Length; i++) RefreshCountry(i);
         }
@@ -238,7 +243,7 @@ namespace PainterIO.Runtime
             revealFrameUntil = now + (k - 1) * RevealStagger + RevealRiseSeconds + RevealHoldSeconds;
             float full = HalfHeight(overview, 1.10f, 1.0f);
             focusSize = Mathf.Clamp(HalfHeight(frame, 1.15f, FocusMargin + PoleHeight * 0.5f), MinFocusSize, full);
-            focusCenter = new Vector3(frame.center.x, transform.position.y + LandHeight + PoleHeight * 0.4f, frame.center.z);
+            focusCenter = new Vector3(frame.center.x, SurfaceHeight(frame.center.x - transform.position.x, frame.center.z - transform.position.z) + transform.position.y + LandHeight + PoleHeight * 0.4f, frame.center.z);
         }
 
         /// <summary>World bounds of a country's land, without the selection lift.</summary>
@@ -259,12 +264,57 @@ namespace PainterIO.Runtime
         private Color ColorFor(int i)
         {
             bool isSelected = i == selected;
-            switch (states[i])
+            if (states[i] == CountryProgress.Locked) return isSelected ? LockedSelectedColor : LockedColor;
+            Color color = LandColors[countryColors[i]];
+            return isSelected ? Color.Lerp(color, Color.white, 0.2f) : color;
+        }
+
+        private static int[] AssignCountryColors(EuropeCatalog.Country[] list, EuropeGraph graph)
+        {
+            var indices = new Dictionary<string, int>(System.StringComparer.Ordinal);
+            for (int i = 0; i < list.Length; i++) indices[list[i].code] = i;
+            var neighbors = new List<int>[list.Length];
+            var colors = new int[list.Length];
+            for (int i = 0; i < list.Length; i++)
             {
-                case CountryProgress.Locked: return isSelected ? LockedSelectedColor : LockedColor;
-                case CountryProgress.Won: return isSelected ? Color.Lerp(wonColor, Color.white, 0.25f) : wonColor;
-                default: return isSelected ? SelectedColor : LandColors[i % LandColors.Length];
+                colors[i] = -1;
+                neighbors[i] = new List<int>();
+                if (!graph.Contains(list[i].code)) continue;
+                foreach (var neighbor in graph.Neighbors(list[i].code))
+                    if (indices.TryGetValue(neighbor.Code, out int index)) neighbors[i].Add(index);
             }
+            if (!ColorCountries(colors, neighbors, 0))
+                throw new System.InvalidOperationException("Unable to color the Europe map with the available palette.");
+            return colors;
+        }
+
+        private static bool ColorCountries(int[] colors, List<int>[] neighbors, int colored)
+        {
+            if (colored == colors.Length) return true;
+            int chosen = -1, bestSaturation = -1, bestDegree = -1, chosenMask = 0;
+            for (int i = 0; i < colors.Length; i++)
+            {
+                if (colors[i] >= 0) continue;
+                int mask = 0;
+                foreach (int neighbor in neighbors[i])
+                    if (colors[neighbor] >= 0) mask |= 1 << colors[neighbor];
+                int saturation = 0;
+                for (int c = 0; c < LandColors.Length; c++)
+                    if ((mask & (1 << c)) != 0) saturation++;
+                if (saturation < bestSaturation || (saturation == bestSaturation && neighbors[i].Count <= bestDegree)) continue;
+                chosen = i;
+                chosenMask = mask;
+                bestSaturation = saturation;
+                bestDegree = neighbors[i].Count;
+            }
+            for (int c = 0; c < LandColors.Length; c++)
+            {
+                if ((chosenMask & (1 << c)) != 0) continue;
+                colors[chosen] = c;
+                if (ColorCountries(colors, neighbors, colored + 1)) return true;
+            }
+            colors[chosen] = -1;
+            return false;
         }
 
         private void RefreshCountry(int i)
@@ -274,11 +324,15 @@ namespace PainterIO.Runtime
             countries[i].transform.localPosition = lift;
             TintMesh(countries[i], ColorFor(i));
 
-            if (states[i] == CountryProgress.Unlocked)
+            if (states[i] != CountryProgress.Locked)
             {
                 Pin pin = GetPin(i);
+                pin.Ornaments.SetConquered(states[i] == CountryProgress.Won);
                 pin.Root.gameObject.SetActive(true);
                 pin.Root.localPosition = Position(entries[i].label, LandHeight) + lift;
+                Vector3 p = pin.Root.localPosition;
+                pin.Root.localRotation = Quaternion.FromToRotation(Vector3.up,
+                    new Vector3(p.x / CurvatureRadius, 1f, p.z / CurvatureRadius).normalized);
                 if (pin.RevealStart < 0f) pin.Root.localScale = Vector3.one * FlagScale(i);
             }
             else if (pins[i] != null)
@@ -287,16 +341,7 @@ namespace PainterIO.Runtime
                 pins[i].Root.gameObject.SetActive(false);
             }
 
-            if (states[i] == CountryProgress.Won)
-            {
-                MeshRenderer medal = GetMedal(i);
-                medal.gameObject.SetActive(true);
-                float size = MedalSize * (micro[i] ? MicroFlagScale : 1f);
-                medal.transform.localPosition = Position(entries[i].label, LandHeight + 0.15f + size * 0.5f) + lift;
-                medal.transform.rotation = mapCamera.transform.rotation;
-                medal.transform.localScale = Vector3.one * size;
-            }
-            else if (medals[i] != null) medals[i].gameObject.SetActive(false);
+            if (medals[i] != null) medals[i].gameObject.SetActive(false);
         }
 
         private float FlagScale(int i) => (micro[i] ? MicroFlagScale : 1f) * (i == selected ? SelectedFlagScale : 1f);
@@ -326,13 +371,18 @@ namespace PainterIO.Runtime
         /// Matches the render texture to the screen's map viewport (width / height). Returns true when the texture was
         /// replaced (the caller re-binds Display).
         /// </summary>
-        public bool SetAspect(float widthOverHeight)
+        public bool SetAspect(float widthOverHeight, float viewportWidth = 0f, float viewportHeight = 0f)
         {
             widthOverHeight = Mathf.Clamp(widthOverHeight, 0.4f, 2.5f);
-            if (display != null && Mathf.Abs(widthOverHeight - aspect) < 0.01f) return false;
+            // Supersampling smooths the cloth and its moving edges, even at the default window size.
+            int limit = Mathf.Min(DisplayResolutionLimit, SystemInfo.maxTextureSize);
+            int longestSide = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(viewportWidth, viewportHeight) * 2f / 64f) * 64,
+                Mathf.Min(DisplayMaxSide, limit), limit);
+            int width = widthOverHeight >= 1f ? longestSide : Mathf.RoundToInt(longestSide * widthOverHeight);
+            int height = widthOverHeight >= 1f ? Mathf.RoundToInt(longestSide / widthOverHeight) : longestSide;
+            if (display != null && display.width == width && display.height == height
+                && Mathf.Abs(widthOverHeight - aspect) < 0.0001f) return false;
             aspect = widthOverHeight;
-            int width = aspect >= 1f ? DisplayMaxSide : Mathf.RoundToInt(DisplayMaxSide * aspect);
-            int height = aspect >= 1f ? Mathf.RoundToInt(DisplayMaxSide / aspect) : DisplayMaxSide;
             RenderTexture old = display;
             display = new RenderTexture(width, height, 24) { name = "Europe map", antiAliasing = 1 };
             mapCamera.targetTexture = display;
@@ -373,7 +423,7 @@ namespace PainterIO.Runtime
             Bounds bounds = LandBounds(index);
             float full = HalfHeight(overview, 1.10f, 1.0f);
             focusSize = Mathf.Clamp(HalfHeight(bounds, FocusGain, FocusMargin), MinFocusSize, full);
-            focusCenter = new Vector3(bounds.center.x, transform.position.y + LandHeight, bounds.center.z);
+            focusCenter = new Vector3(bounds.center.x, transform.position.y + SurfaceHeight(bounds.center.x - transform.position.x, bounds.center.z - transform.position.z) + LandHeight, bounds.center.z);
         }
 
         /// <summary>Jumps to the overview of the whole map; the next Select eases from there (used when the screen opens).</summary>
@@ -382,6 +432,32 @@ namespace PainterIO.Runtime
             viewCenter = overview.center;
             viewSize = HalfHeight(overview, 1.10f, 1.0f);
             ApplyView();
+        }
+
+        /// <summary>Move the map with a pointer delta measured as a fraction of the viewport.</summary>
+        public void Pan(Vector2 deltaViewport)
+        {
+            revealFrameUntil = -1f;
+            Vector3 right = mapCamera.transform.right;
+            Vector3 up = mapCamera.transform.up;
+            right.y = 0f;
+            up.y = 0f;
+            right.Normalize();
+            up.Normalize();
+            Vector3 offset = -right * (deltaViewport.x * 2f * viewSize * aspect)
+                             -up * (deltaViewport.y * 2f * viewSize);
+            focusCenter += offset;
+            focusCenter.x = Mathf.Clamp(focusCenter.x, overview.min.x, overview.max.x);
+            focusCenter.z = Mathf.Clamp(focusCenter.z, overview.min.z, overview.max.z);
+            focusCenter.y = transform.position.y + SurfaceHeight(focusCenter.x - transform.position.x, focusCenter.z - transform.position.z) + LandHeight;
+        }
+
+        /// <summary>Zoom by logarithmic steps; positive values move closer.</summary>
+        public void Zoom(float steps)
+        {
+            revealFrameUntil = -1f;
+            float full = HalfHeight(overview, 1.10f, 1.0f);
+            focusSize = Mathf.Clamp(focusSize * Mathf.Exp(-steps * 0.16f), CloseUpSize, full);
         }
 
         private void ApplyView()
@@ -439,8 +515,17 @@ namespace PainterIO.Runtime
         public int Pick(Vector2 uv, EuropeCatalog.Country[] list)
         {
             Ray ray = mapCamera.ViewportPointToRay(uv);
-            var plane = new Plane(Vector3.up, transform.position + Vector3.up * LandHeight);
-            if (!plane.Raycast(ray, out float hit)) return -1;
+            // Intersect the same curved surface used for the land, rather than a flat plane.
+            Vector3 origin = ray.origin - transform.position;
+            Vector3 direction = ray.direction;
+            float a = (direction.x * direction.x + direction.z * direction.z) / (2f * CurvatureRadius);
+            float b = direction.y + (origin.x * direction.x + origin.z * direction.z) / CurvatureRadius;
+            float c = origin.y - LandHeight + (origin.x * origin.x + origin.z * origin.z) / (2f * CurvatureRadius);
+            float discriminant = b * b - 4f * a * c;
+            if (discriminant < 0f || a < 0.000001f) return -1;
+            float hit = (-b - Mathf.Sqrt(discriminant)) / (2f * a);
+            if (hit < 0f) hit = (-b + Mathf.Sqrt(discriminant)) / (2f * a);
+            if (hit < 0f) return -1;
             Vector3 world = ray.GetPoint(hit) - transform.position;
             var point = new Vector2(world.x, world.z) / MapScale;
             int nearest = -1;
@@ -478,6 +563,46 @@ namespace PainterIO.Runtime
 
         // ------------------------------------------------------------------------------------------------------------
         // Construction.
+
+        private void BuildOcean(Bounds bounds)
+        {
+            const int segments = 80;
+            const float unitsPerTile = 15f;
+            var vertices = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var indices = new List<int>();
+            var colors = new List<Color32>();
+            // Extend the curved sea beyond the camera's widest framing, avoiding a visible rectangular edge.
+            float minX = bounds.min.x - transform.position.x - 50f;
+            float maxX = bounds.max.x - transform.position.x + 50f;
+            float minZ = bounds.min.z - transform.position.z - 50f;
+            float maxZ = bounds.max.z - transform.position.z + 50f;
+            for (int z = 0; z <= segments; z++)
+            for (int x = 0; x <= segments; x++)
+            {
+                float px = Mathf.Lerp(minX, maxX, x / (float)segments);
+                float pz = Mathf.Lerp(minZ, maxZ, z / (float)segments);
+                vertices.Add(new Vector3(px, SurfaceHeight(px, pz), pz));
+                uvs.Add(new Vector2(px / unitsPerTile, pz / unitsPerTile));
+                colors.Add(new Color32(255, 255, 255, 255));
+                if (x < segments && z < segments)
+                {
+                    int i = z * (segments + 1) + x;
+                    Quad(indices, i, i + segments + 1, i + segments + 2, i + 1);
+                }
+            }
+            var mesh = new Mesh { name = "Curved ocean" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(indices, 0);
+            var ocean = AddMesh(transform, "Ocean", mesh);
+            var texture = Resources.Load<Texture2D>("EuropeOcean");
+            var properties = new MaterialPropertyBlock();
+            if (texture != null) properties.SetTexture(MainTexture, texture);
+            properties.SetColor(Tint, texture != null ? new Color(1.65f, 1.55f, 1.4f, 1f) : OceanBackground);
+            ocean.SetPropertyBlock(properties);
+        }
 
         private Mesh BuildLand(EuropeCatalog.Country country)
         {
@@ -518,8 +643,8 @@ namespace PainterIO.Runtime
                 int first = vertices.Count;
                 vertices.Add(a);
                 vertices.Add(b);
-                vertices.Add(new Vector3(b.x, 0, b.z));
-                vertices.Add(new Vector3(a.x, 0, a.z));
+                vertices.Add(new Vector3(b.x, SurfaceHeight(b.x, b.z), b.z));
+                vertices.Add(new Vector3(a.x, SurfaceHeight(a.x, a.z), a.z));
                 byte shade = (byte)(120 + 45 * Mathf.Abs((b.x - a.x) / length));
                 for (int j = 0; j < 4; j++) colors.Add(new Color32(shade, shade, shade, 255));
                 Quad(indices, first, first + 1, first + 2, first + 3);
@@ -617,16 +742,19 @@ namespace PainterIO.Runtime
             var root = new GameObject("Flag " + code) { layer = MapLayer }.transform;
             root.SetParent(flagRoot, false);
             float pole = PoleHeight * PoleFactor(code);
+            Quaternion tilt = Quaternion.Euler(FlagTilt, 0, FlagRoll);
+            Vector3 poleUp = tilt * Vector3.up;
 
             var poleRenderer = AddRenderer(root, "Pole", poleMesh);
-            poleRenderer.transform.localPosition = Vector3.up * (pole * 0.5f);
-            poleRenderer.transform.localScale = new Vector3(0.07f, pole * 0.5f, 0.07f);
+            poleRenderer.transform.localPosition = poleUp * (pole * 0.5f);
+            poleRenderer.transform.localRotation = tilt;
+            poleRenderer.transform.localScale = new Vector3(0.09f, pole * 0.5f, 0.09f);
 
             Texture2D texture = FlagTexture(i);
             float width = texture != null ? FlagHeight * texture.width / texture.height : FlagHeight * 1.5f;
             var cloth = AddRenderer(root, "Cloth", clothMesh);
-            cloth.transform.localPosition = Vector3.up * pole;
-            cloth.transform.localRotation = Quaternion.Euler(ClothTilt, 0, 0);
+            cloth.transform.localPosition = poleUp * (pole - FlagTopGap);
+            cloth.transform.localRotation = tilt;
             cloth.transform.localScale = new Vector3(width, FlagHeight, FlagHeight);
             var properties = new MaterialPropertyBlock();
             if (texture != null) properties.SetTexture(MainTexture, texture);
@@ -635,7 +763,7 @@ namespace PainterIO.Runtime
             properties.SetColor(Tint, Color.white);
             cloth.SetPropertyBlock(properties);
 
-            pins[i] = new Pin { Root = root };
+            pins[i] = new Pin { Root = root, Ornaments = EuropeFlagOrnaments.Attach(root, poleUp * pole, material) };
             return pins[i];
         }
 
@@ -731,8 +859,13 @@ namespace PainterIO.Runtime
             return n;
         }
 
-        private static Vector3 Position(EuropeCatalog.Point point, float height) =>
-            new Vector3(point.x * MapScale, height, point.y * MapScale);
+        private static float SurfaceHeight(float x, float z) => -(x * x + z * z) / (2f * CurvatureRadius);
+
+        private static Vector3 Position(EuropeCatalog.Point point, float height)
+        {
+            float x = point.x * MapScale, z = point.y * MapScale;
+            return new Vector3(x, SurfaceHeight(x, z) + height, z);
+        }
 
         private void OnDestroy()
         {

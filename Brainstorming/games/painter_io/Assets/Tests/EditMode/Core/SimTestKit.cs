@@ -186,9 +186,11 @@ namespace PainterIO.Tests
         /// x = 0 at t = 28/6 + 6.0625/6. Player 1 (B) owns [6, 13] x [-6, -1] (partly under the loop) and circles at home.
         /// With a cutter, player 2 comes up x = 5.0625 and touches the loop's bottom leg (y = -3.9375) at t = 4.0.
         /// </summary>
-        public static Simulation PocketScenario(int rate, bool charged, out int b, out int c, bool withCutter)
+        public static Simulation PocketScenario(int rate, bool charged, out int b, out int c, bool withCutter, bool selfCrossAllowed = true)
         {
             var sb = new SimBuilder(rate);
+            sb.Config.SelfCrossAllowed = selfCrossAllowed;
+            if (!selfCrossAllowed) sb.Config.LassoEnabled = true;
             sb.AddRect(-12, -4, 0, 4, V(-1 + H, H), East,
                        Legs((East, 9), (South, 4), (West, 4), (North, 5), (East, 2), (South, 4), (West, 7)));
             b = sb.AddRect(6, -6, 13, -1, V(10.5, -3.5), West, new HomeCirclerController(V(10.5, -3.5)));

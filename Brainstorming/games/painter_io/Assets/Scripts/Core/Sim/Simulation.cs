@@ -72,6 +72,7 @@ namespace PainterIO.Core
                 throw new ArgumentException("SimSetup.StartHeadings is shorter than the player count", nameof(setup));
 
             Config = config.Clone();
+            if (!Config.SelfCrossAllowed) Config.LassoEnabled = false;
             Config.PlayerCount = n;
             TraitRegistry.ApplyConfig(Config.Traits, Config);
             this.setup = setup;

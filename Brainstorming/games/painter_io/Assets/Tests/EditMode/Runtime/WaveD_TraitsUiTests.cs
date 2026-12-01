@@ -41,16 +41,74 @@ namespace PainterIO.Tests
         public void Options_CountryDifficultyAndCameraZoom()
         {
             Assert.AreEqual(1, CountryScale.Default);
+            Assert.IsTrue(SaveData.DefaultAutoZoomOn);
+            SaveData.AutoZoomOn = true;
+            Assert.IsTrue(SaveData.AutoZoomOn);
+            SaveData.AutoZoomOn = false;
+            Assert.IsFalse(SaveData.AutoZoomOn);
             Assert.AreEqual(2f, SaveData.DefaultCameraZoom);
-            Assert.AreEqual(0.0, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), 1e-9);
+            Assert.AreEqual(20.0, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), 1e-9);
             SaveData.CameraZoom = 1;
             Assert.AreEqual(1, SaveData.CameraZoom);
-            SaveData.CameraZoom = 3;
-            Assert.AreEqual(3, SaveData.CameraZoom);
+            SaveData.CameraZoom = 2;
+            Assert.AreEqual(2, SaveData.CameraZoom);
             SaveData.CameraZoom = 1.56f;
             Assert.AreEqual(1.56f, SaveData.CameraZoom, 0.0001f);
+            SaveData.CameraZoom = 0.1f;
+            Assert.AreEqual(1f, SaveData.CameraZoom, 0.0001f);
             SaveData.CameraZoom = 4;
             Assert.AreEqual(3, SaveData.CameraZoom);
+        }
+
+        [Test]
+        public void Powers_SelfCrossControlsLassoAndRoundConfiguration()
+        {
+            Assert.IsTrue(PowerSettings.IsOn(PowerIds.SelfCross));
+            Assert.IsTrue(PowerSettings.IsOn(PowerIds.Lasso));
+            const string testKey = "pio.europe.progress.lasso-ui-test";
+            string previousKey = EuropeProgress.StorageKey;
+            EuropeProgress.StorageKey = testKey;
+            EuropeProgress.ResetProgress();
+            UiRoot ui = UiRoot.Create(null);
+            try
+            {
+                PowerRowView self = ui.Powers.Rows[IndexOf(ui.Powers, PowerIds.SelfCross)];
+                PowerRowView lasso = ui.Powers.Rows[IndexOf(ui.Powers, PowerIds.Lasso)];
+                ui.Powers.Relabel();
+                Assert.IsFalse(lasso.Switch.Rect.GetComponent<Button>().interactable, "Lasso requires five conquests");
+                for (int i = 0; i < CampaignPowers.UnlockAt(PowerIds.Lasso); i++)
+                    EuropeProgress.Current.RecordWin(EuropeProgress.Current.PlayablePool()[0]);
+                ui.Powers.Relabel();
+                Assert.IsTrue(lasso.Switch.Rect.GetComponent<Button>().interactable);
+                self.Switch.Rect.GetComponent<Button>().onClick.Invoke();
+                ui.Powers.Relabel();
+                Assert.IsFalse(PowerSettings.IsOn(PowerIds.SelfCross));
+                Assert.IsFalse(PowerSettings.IsOn(PowerIds.Lasso));
+                Assert.IsFalse(lasso.Switch.Rect.GetComponent<Button>().interactable);
+                PowerSettings.SetOn(PowerIds.Lasso, true);
+                Assert.IsFalse(PowerSettings.IsOn(PowerIds.Lasso));
+                SimConfig config = GameSession.RoundConfig(1, true);
+                Assert.IsFalse(config.SelfCrossAllowed);
+                Assert.IsFalse(config.LassoEnabled, "a forced lasso cannot override the dependency");
+                PowerSettings.ApplyPreset("Classic");
+                Assert.IsFalse(PowerSettings.IsOn(PowerIds.SelfCross), "presets do not change the base rule");
+                self.Switch.Rect.GetComponent<Button>().onClick.Invoke();
+                ui.Powers.Relabel();
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.SelfCross));
+                Assert.IsTrue(lasso.Switch.Rect.GetComponent<Button>().interactable);
+                Assert.IsFalse(PowerSettings.IsOn(PowerIds.Lasso));
+                lasso.Switch.Rect.GetComponent<Button>().onClick.Invoke();
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.Lasso));
+                PowerSettings.ResetToDefaults();
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.SelfCross));
+                Assert.IsTrue(PowerSettings.IsOn(PowerIds.Lasso));
+            }
+            finally
+            {
+                Object.DestroyImmediate(ui.gameObject);
+                PlayerPrefs.DeleteKey(testKey);
+                EuropeProgress.StorageKey = previousKey;
+            }
         }
 
         [Test]
@@ -199,6 +257,69 @@ namespace PainterIO.Tests
         }
 
         [Test]
+        public void Options_ResetRequiresConfirmationAndRestoresSettingsPowersAndCountries()
+        {
+            const string testKey = "pio.europe.progress.options-reset-test";
+            string previousKey = EuropeProgress.StorageKey;
+            EuropeProgress.StorageKey = testKey;
+            EuropeProgress.ResetProgress();
+            UiRoot ui = UiRoot.Create(null);
+            try
+            {
+                EuropeProgress.RecordWin("FR");
+                Strings.Language = Strings.French;
+                SaveData.SoundOn = false;
+                SaveData.Wins = 7;
+                SaveData.TutExitDone = true;
+                SaveData.AutoZoomOn = false;
+                SaveData.CameraZoom = 3f;
+                SaveData.CountryScale = 5;
+                SaveData.RoundSeconds = 300;
+                PowerSettings.SetValue(PowerIds.BotDifficulty, PowerIds.Percent, 75);
+                PowerSettings.SetValue(PowerIds.SparkSpeed, PowerIds.Factor, 2.4);
+                ui.OpenOptions();
+                Button[] buttons = ui.Settings.Canvas.GetComponentsInChildren<Button>(true);
+                Button reset = System.Array.Find(buttons, b => b.name == "Reset all");
+                Button cancel = System.Array.Find(buttons, b => b.name == "Cancel" && b.transform.parent.name == "Reset confirmation");
+                Button confirm = System.Array.Find(buttons, b => b.name == "Confirm" && b.transform.parent.name == "Reset confirmation");
+                Assert.IsNotNull(reset);
+                Assert.IsNotNull(cancel);
+                Assert.IsNotNull(confirm);
+
+                reset.onClick.Invoke();
+                Assert.IsTrue(ui.Settings.ResetConfirmationOpen);
+                Text warning = confirm.transform.parent.Find("Warning").GetComponent<Text>();
+                Assert.That(warning.text, Does.Contain("pays conquis"));
+                Assert.That(warning.preferredHeight, Is.LessThanOrEqualTo(warning.rectTransform.rect.height));
+                cancel.onClick.Invoke();
+                Assert.IsFalse(ui.Settings.ResetConfirmationOpen);
+                Assert.AreEqual(1, EuropeProgress.Current.WonCount);
+                Assert.AreEqual(75, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent));
+                Assert.IsFalse(SaveData.SoundOn);
+
+                reset.onClick.Invoke();
+                confirm.onClick.Invoke();
+                Assert.IsFalse(ui.Settings.ResetConfirmationOpen);
+                Assert.AreEqual(0, EuropeProgress.Current.WonCount);
+                Assert.IsTrue(SaveData.SoundOn);
+                Assert.AreEqual(7, SaveData.Wins);
+                Assert.IsTrue(SaveData.TutExitDone);
+                Assert.IsTrue(SaveData.AutoZoomOn);
+                Assert.AreEqual(SaveData.DefaultCameraZoom, SaveData.CameraZoom);
+                Assert.AreEqual(CountryScale.Default, SaveData.CountryScale);
+                Assert.AreEqual(SaveData.DefaultRoundSeconds, SaveData.RoundSeconds);
+                Assert.AreEqual(20, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent));
+                Assert.AreEqual(Tuning.SparkSpeedFactor, PowerSettings.GetValue(PowerIds.SparkSpeed, PowerIds.Factor), 1e-5);
+            }
+            finally
+            {
+                Object.DestroyImmediate(ui.gameObject);
+                EuropeProgress.StorageKey = previousKey;
+                PlayerPrefs.DeleteKey(testKey);
+            }
+        }
+
+        [Test]
         public void TraitsUi_PowersPageHasOneRowPerPowerAndItsButtonsWriteThroughPowerSettings()
         {
             UiRoot ui = UiRoot.Create(null);
@@ -270,7 +391,7 @@ namespace PainterIO.Tests
                 Assert.IsNull(bots.Switch, "no Auto mode: the difficulty is always a value");
                 Assert.AreEqual(1, bots.StepperCount);
                 Assert.IsTrue(bots.ValuesInteractable);
-                Assert.AreEqual(0.0, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), 1e-9);
+                Assert.AreEqual(20.0, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), 1e-9);
             }
             finally
             {

@@ -232,15 +232,50 @@ namespace PainterIO.Tests
             }
         }
 
-        [TestCase(1, 18f)]
-        [TestCase(2, 9f)]
-        [TestCase(3, 6f)]
-        public void Camera_ZoomMagnifiesTheGameplayView(int zoom, float expectedWidth)
+        [TestCase(1f, 18f / 0.605f)]
+        [TestCase(2f, 18f / 1.42f)]
+        [TestCase(3f, 18f / 2.63f)]
+        [TestCase(1.56f, 18f / 0.9438f)]
+        public void Camera_ZoomMagnifiesTheGameplayView(float zoom, float expectedWidth)
         {
             float scale = CameraRig.MagnifiedViewScale(1f, zoom);
             Assert.AreEqual(expectedWidth, CameraRig.ViewWidthFor(PortraitAspect, scale), 1e-5f);
+            Assert.AreEqual(zoom, CameraRig.ZoomForMagnification(CameraRig.MagnificationForZoom(zoom)), 1e-5f);
             float chase = CameraRig.MagnifiedViewScale(CameraRig.MaxChaseScale, zoom);
-            Assert.AreEqual(CameraRig.ChaseMaxWidth / zoom, CameraRig.ViewWidthFor(PortraitAspect, chase), 1e-5f);
+            Assert.AreEqual(CameraRig.ChaseMaxWidth / CameraRig.MagnificationForZoom(zoom), CameraRig.ViewWidthFor(PortraitAspect, chase), 1e-5f);
+        }
+
+        [Test]
+        public void Camera_PreviousZoomScaleMapsToNewScale()
+        {
+            Assert.AreEqual(2f, CameraRig.ZoomFromPreviousScale(1.21f), 1e-6f);
+            Assert.AreEqual(1.21f, CameraRig.ZoomFromPreviousScale(0.73205f), 1e-6f);
+            Assert.AreEqual(1.42f, CameraRig.MagnificationForZoom(2f), 1e-6f);
+            Assert.AreEqual(CameraRig.AttractZoom, CameraRig.MagnifiedViewScale(CameraRig.AttractZoom, CameraRig.ZoomFromPreviousScale(1f)), 1e-6f);
+        }
+
+        [Test]
+        public void Camera_AutoZoomFitsNearbyPlayersAtSupportedAspects()
+        {
+            foreach (float aspect in new[] { PortraitAspect, 16f / 9f })
+            {
+                Vector2 player = Vector2.zero;
+                foreach (Vector2 rival in new[] { Vector2.zero, new Vector2(6f, 0f), new Vector2(0f, 10f) })
+                {
+                    float zoom = CameraRig.AutoZoomForPlayers(player, rival, aspect);
+                    Assert.That(zoom, Is.InRange(SaveData.MinCameraZoom, 3f));
+                    float halfHeight = CameraRig.MagnifiedViewScale(CameraRig.BaseOrthoSize(aspect), zoom);
+                    Vector2 offset = rival - player;
+                    Assert.That(halfHeight * CameraRig.AutoZoomCenterFraction + 1e-4f, Is.GreaterThanOrEqualTo(Mathf.Abs(offset.y) + CameraRig.AutoZoomPadding));
+                    Assert.That(halfHeight * aspect * CameraRig.AutoZoomCenterFraction + 1e-4f, Is.GreaterThanOrEqualTo(Mathf.Abs(offset.x) + CameraRig.AutoZoomPadding));
+                }
+            }
+        }
+
+        [Test]
+        public void Camera_AutoZoomDoesNotZoomOutPastOneForDistantRival()
+        {
+            Assert.AreEqual(1f, CameraRig.AutoZoomForPlayers(Vector2.zero, new Vector2(32f, 0f), PortraitAspect), 1e-6f);
         }
 
         // ------------------------------------------------------------------------------------------------------------

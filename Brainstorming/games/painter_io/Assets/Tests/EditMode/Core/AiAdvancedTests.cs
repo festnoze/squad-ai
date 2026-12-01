@@ -159,6 +159,47 @@ namespace PainterIO.Tests
             Assert.AreEqual(0.3, ((AiController)BotFactory.Create(BotBrain.V2, 1, 5, true)).Traits.HumanAttackScale, 1e-12, "gentle first round");
         }
 
+        [TestCase(0.0)]
+        [TestCase(0.5)]
+        [TestCase(1.0)]
+        public void Ai_AvoidsLethalSelfCrossingsInRounds(double difficulty)
+        {
+            int deaths = 0;
+            int exits = 0;
+            for (ulong seed = 1; seed <= 5; seed++)
+            {
+                AiRun run = AiBenchKit.Run(new AiRunOptions
+                {
+                    Seed = seed,
+                    Seconds = 90,
+                    Lineup = Four,
+                    SelfCrossAllowed = false,
+                    BorderRide = BorderRideRule.On,
+                    OnTick = (sim, bots) =>
+                    {
+                        foreach (SimEvent e in sim.LastEvents)
+                            if (e.Type == SimEventType.Eliminated && e.Cause == EliminationCause.SelfCross)
+                                TestContext.WriteLine("seed " + seed + " player " + e.Player + " t " + sim.Time + " pos " + e.Point + " intent " + bots[e.Player].Intent + " border " + sim.Players[e.Player].BorderRiding);
+                    },
+                    MakeTraits = (i, botSeed) =>
+                    {
+                        AiTraits traits = AiTraits.Generate(Four[i], botSeed);
+                        traits.ApplyDifficulty(difficulty);
+                        return traits;
+                    },
+                });
+                for (int i = 0; i < run.Players; i++)
+                {
+                    exits += run.Exits[i];
+                    if (run.Sim.Players[i].Cause == EliminationCause.SelfCross) deaths++;
+                }
+            }
+            TestContext.WriteLine("difficulty " + difficulty + ": " + deaths + " self-cross deaths in " + exits + " exits");
+            Assert.Greater(exits, 10, "bots continue to leave their territory");
+            if (difficulty >= 0.5) Assert.AreEqual(0, deaths);
+            else Assert.LessOrEqual(deaths, 2, "mistakes remain rare");
+        }
+
         [TestCase(0.0, 1.2)]
         [TestCase(0.5, 0.3)]
         [TestCase(1.0, 0.0)]

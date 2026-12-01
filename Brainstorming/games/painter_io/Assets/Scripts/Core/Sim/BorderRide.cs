@@ -39,8 +39,11 @@ namespace PainterIO.Core
         /// </summary>
         internal static Vec2d Move(Simulation sim, PlayerState p, Vec2d a, double step, double hold, double t0, double dt)
         {
-            SimConfig cfg = sim.Config;
-            Arena arena = sim.Arena;
+            return Move(sim.Config, sim.Arena, p, a, step, hold, t0, dt);
+        }
+
+        internal static Vec2d Move(SimConfig cfg, Arena arena, PlayerState p, Vec2d a, double step, double hold, double t0, double dt)
+        {
             if (p.Spark != null)
             {
                 End(p);

@@ -10,6 +10,76 @@ public sealed class EuropeMenuTests
     private const string TestKey = "pio.europe.progress.playmode-test";
 
     [UnityTest]
+    public IEnumerator NeighboringPlayableCountriesUseDifferentColors()
+    {
+        var catalog = EuropeCatalog.Load();
+        var map = EuropeMapView.Create(null, catalog.countries);
+        try
+        {
+            var states = new CountryProgress[catalog.countries.Length];
+            for (int i = 0; i < states.Length; i++)
+                states[i] = i % 2 == 0 ? CountryProgress.Unlocked : CountryProgress.Won;
+            map.ApplyStates(states, Color.red);
+            var colors = new System.Collections.Generic.Dictionary<string, Color>();
+            var properties = new MaterialPropertyBlock();
+            foreach (var country in catalog.countries)
+            {
+                var land = map.transform.Find(country.code + " " + country.name).GetComponent<Renderer>();
+                land.GetPropertyBlock(properties);
+                colors.Add(country.code, properties.GetColor("_Tint"));
+            }
+            foreach (var code in EuropeProgress.Graph.Codes)
+                foreach (var neighbor in EuropeProgress.Graph.Neighbors(code))
+                    Assert.That(colors[code], Is.Not.EqualTo(colors[neighbor.Code]), code + " borders " + neighbor.Code);
+        }
+        finally { Object.Destroy(map.gameObject); }
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator MapGesturesSeparateTapDragAndPinch()
+    {
+        var root = new GameObject("Map gesture test", typeof(RectTransform));
+        var eventRoot = new GameObject("Gesture event system", typeof(UnityEngine.EventSystems.EventSystem));
+        try
+        {
+            var rect = (RectTransform)root.transform;
+            rect.sizeDelta = new Vector2(500, 500);
+            rect.position = new Vector3(Screen.width / 2f, Screen.height / 2f, 0f);
+            var gestures = root.AddComponent<EuropeMapGestures>();
+            int taps = 0;
+            gestures.Initialize(rect, () => null, _ => taps++);
+            var system = eventRoot.GetComponent<UnityEngine.EventSystems.EventSystem>();
+            var first = new UnityEngine.EventSystems.PointerEventData(system) { pointerId = 1, position = rect.position };
+            gestures.OnPointerDown(first);
+            gestures.OnPointerUp(first);
+            Assert.That(taps, Is.EqualTo(1), "A short tap selects a country.");
+
+            gestures.OnPointerDown(first);
+            first.position += new Vector2(40f, 0f);
+            gestures.OnDrag(first);
+            gestures.OnPointerUp(first);
+            Assert.That(taps, Is.EqualTo(1), "A drag must not select a country.");
+
+            first.position = rect.position;
+            var second = new UnityEngine.EventSystems.PointerEventData(system) { pointerId = 2, position = first.position + Vector2.right * 80f };
+            gestures.OnPointerDown(first);
+            gestures.OnPointerDown(second);
+            second.position += Vector2.right * 30f;
+            gestures.OnDrag(second);
+            gestures.OnPointerUp(second);
+            gestures.OnPointerUp(first);
+            Assert.That(taps, Is.EqualTo(1), "Neither finger of a pinch may select a country.");
+        }
+        finally
+        {
+            Object.Destroy(root);
+            Object.Destroy(eventRoot);
+        }
+        yield return null;
+    }
+
+    [UnityTest]
     public IEnumerator OpensMapAndStartsACountryRound()
     {
         if (GameDirector.Instance != null)
@@ -45,12 +115,21 @@ public sealed class EuropeMenuTests
             Assert.That(map, Is.Not.Null);
             var screen = EuropeScreen.Active;
             Assert.That(screen, Is.Not.Null);
+            var nextPower = System.Array.Find(screen.Canvas.GetComponentsInChildren<UnityEngine.UI.Text>(true),
+                text => text.name == "Next power reward");
+            Assert.That(nextPower.text, Does.Contain("Conduction"));
             Assert.That(map.Display, Is.Not.Null);
             if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
             {
                 Assert.That(map.Display.IsCreated(), Is.True);
                 Assert.That(MapHasLand(map.Display), Is.True, "The map camera must render land over the sea.");
             }
+            Assert.That(map.SetAspect(0.75f, 900f, 1200f), Is.True);
+            RenderTexture enlarged = map.Display;
+            Assert.That(enlarged.height, Is.EqualTo(Mathf.Min(2432, SystemInfo.maxTextureSize)));
+            Assert.That(map.SetAspect(0.75f, 900f, 1200f), Is.False, "A stable viewport must reuse its render texture.");
+            Assert.That(map.Display, Is.SameAs(enlarged));
+            Assert.That(map.SetAspect(0.75f, 450f, 600f), Is.True, "A same-aspect resize must update the resolution.");
 
             // A new campaign: France selected, its flag the only one standing.
             Assert.That(screen.SelectedCode, Is.EqualTo("FR"));
@@ -69,17 +148,37 @@ public sealed class EuropeMenuTests
             Assert.That(screen.PlaySelected(), Is.False);
             Assert.That(director.State, Is.EqualTo(GameState.Menu));
 
-            // A first win on France: two flags rise next time the map opens, France shows its medal.
+            // A first win on France: two flags rise next time the map opens, France keeps its flag and gains a crown.
             AssertCount(EuropeProgress.RecordWin("FR"), 2);
             ui.CloseEurope();
             yield return null;
             ui.OpenEurope();
             yield return null;
-            Assert.That(map.ActiveFlagCount, Is.EqualTo(2));
-            Assert.That(map.ActiveMedalCount, Is.EqualTo(1));
+            Assert.That(map.ActiveFlagCount, Is.EqualTo(3));
+            Assert.That(nextPower.text, Does.Contain("Coalescence"));
+            Assert.That(map.HasFlag(screen.IndexOf("FR")), Is.True);
+            Assert.That(map.transform.Find("Flags/Flag FR/Crown").gameObject.activeInHierarchy, Is.True);
+            Assert.That(map.transform.Find("Flags/Flag FR/Conquest glow").gameObject.activeInHierarchy, Is.True);
+            Assert.That(map.ActiveMedalCount, Is.EqualTo(0));
             Assert.That(map.IsRevealing, Is.True);
             Assert.That(EuropeProgress.Current.PendingReveal.Count, Is.EqualTo(0), "the reveal plays once");
             Assert.That(EuropeProgress.Current.StateOf(screen.SelectedCode), Is.EqualTo(CountryProgress.Unlocked));
+
+            var randomState = UnityEngine.Random.state;
+            var selectedCountries = new System.Collections.Generic.HashSet<string>();
+            try
+            {
+                UnityEngine.Random.InitState(12345);
+                for (int i = 0; i < 20; i++)
+                {
+                    ui.CloseEurope();
+                    ui.OpenEurope();
+                    Assert.That(EuropeProgress.Current.StateOf(screen.SelectedCode), Is.EqualTo(CountryProgress.Unlocked));
+                    selectedCountries.Add(screen.SelectedCode);
+                }
+                Assert.That(selectedCountries.Count, Is.EqualTo(2), "Both unconquered countries can be selected.");
+            }
+            finally { UnityEngine.Random.state = randomState; }
 
             // Hidden reset: five taps on the title show the button, which asks for a confirmation.
             var buttons = screen.Canvas.GetComponentsInChildren<UnityEngine.UI.Button>(true);
@@ -97,6 +196,13 @@ public sealed class EuropeMenuTests
             Assert.That(map.ActiveMedalCount, Is.EqualTo(0));
             Assert.That(reset.gameObject.activeSelf, Is.False);
 
+            foreach (var country in EuropeCatalog.Load().countries) EuropeProgress.Current.RecordWin(country.code);
+            ui.CloseEurope();
+            ui.OpenEurope();
+            Assert.That(EuropeProgress.Current.PlayablePool(), Is.Empty);
+            Assert.That(EuropeProgress.Current.StateOf(screen.SelectedCode), Is.EqualTo(CountryProgress.Won));
+            EuropeProgress.ResetProgress();
+
             Assert.That(screen.SelectCode("FR"), Is.True);
             Assert.That(screen.PlaySelected(), Is.True);
             Assert.That(director.State, Is.EqualTo(GameState.Playing));
@@ -106,29 +212,44 @@ public sealed class EuropeMenuTests
             Assert.That(director.Session.Sim.ConquestCellCount, Is.GreaterThan(0));
             Assert.That(map.gameObject.activeSelf, Is.False);
 
-            // Results: REJOUER replays the same country, PAYS SUIVANT goes on to the country screen.
+            // Failure highlights retry and keeps the map as the secondary action.
             director.ShowResults();
             Assert.That(director.State, Is.EqualTo(GameState.Results));
+            Strings.Language = Strings.French;
+            ui.Results.ShowOutcome(new HumanOutcome { Rank = 2, Reason = RoundEndReason.TimeUp });
             yield return new WaitForSecondsRealtime(ResultsScreen.InputGuardSeconds + 0.15f);
             var resultButtons = ui.Results.Canvas.GetComponentsInChildren<UnityEngine.UI.Button>(true);
             var replay = System.Array.Find(resultButtons, b => b.name == "Replay");
             var next = System.Array.Find(resultButtons, b => b.name == "Face" && b.transform.parent.name == "NextCountry");
             Assert.That(replay, Is.Not.Null);
             Assert.That(next, Is.Not.Null);
-            replay.onClick.Invoke();
+            Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("RÉESSAYER"));
+            Assert.That(replay.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("RETOUR À LA CARTE"));
+            next.onClick.Invoke();
             Assert.That(director.State, Is.EqualTo(GameState.Playing));
             Assert.That(director.Session.Sim.Arena.Polygon, Is.Not.Null, "REJOUER keeps the country");
             Assert.That(director.SelectedCountry.code, Is.EqualTo("FR"));
 
             director.ShowResults();
+            ui.Results.ShowOutcome(new HumanOutcome { Rank = 2, Reason = RoundEndReason.TimeUp });
             yield return new WaitForSecondsRealtime(ResultsScreen.InputGuardSeconds + 0.15f);
-            next.onClick.Invoke();
+            replay.onClick.Invoke();
             yield return null;
             Assert.That(director.State, Is.EqualTo(GameState.Menu));
             Assert.That(EuropeScreen.Active.Visible, Is.True, "PAYS SUIVANT shows the country screen");
             Assert.That(ui.Menu.Visible, Is.False);
             Assert.That(map.gameObject.activeSelf, Is.True);
             Assert.That(director.Session.IsAttract, Is.True, "the attract match runs behind the country screen");
+
+            // A victory still highlights progression to the map.
+            Assert.That(screen.PlaySelected(), Is.True);
+            director.ShowResults();
+            ui.Results.ShowOutcome(new HumanOutcome { Rank = 1, Reason = RoundEndReason.Conquest });
+            yield return new WaitForSecondsRealtime(ResultsScreen.InputGuardSeconds + 0.15f);
+            Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("PAYS SUIVANT"));
+            next.onClick.Invoke();
+            yield return null;
+            Assert.That(screen.Visible, Is.True);
 
             // Back from the country screen: the menu (whose JOUER brings the countries again).
             ui.CloseEurope();
@@ -146,6 +267,62 @@ public sealed class EuropeMenuTests
             PlayerPrefs.DeleteKey(TestKey);
             EuropeProgress.StorageKey = null;
             SaveData.MemoryOnly = false;
+        }
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator OptionsResetConfirmsAndBackCancels()
+    {
+        if (GameDirector.Instance != null)
+        {
+            Object.Destroy(GameDirector.Instance.gameObject);
+            yield return null;
+        }
+        string previousKey = EuropeProgress.StorageKey;
+        bool previousMemoryOnly = SaveData.MemoryOnly;
+        EuropeProgress.StorageKey = TestKey;
+        EuropeProgress.ResetProgress();
+        SaveData.MemoryOnly = true;
+        var root = new GameObject("Options reset test");
+        try
+        {
+            root.AddComponent<GameDirector>();
+            UiRoot ui = UiRoot.Instance;
+            EuropeProgress.RecordWin("FR");
+            SaveData.SoundOn = false;
+            PowerSettings.SetValue(PowerIds.BotDifficulty, PowerIds.Percent, 75);
+            ui.OpenOptions();
+            yield return null;
+            var buttons = ui.Settings.Canvas.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+            var reset = System.Array.Find(buttons, b => b.name == "Reset all");
+            var confirm = System.Array.Find(buttons, b => b.name == "Confirm" && b.transform.parent.name == "Reset confirmation");
+            Assert.That(reset, Is.Not.Null);
+            Assert.That(confirm, Is.Not.Null);
+            reset.onClick.Invoke();
+            Assert.That(ui.Settings.ResetConfirmationOpen, Is.True);
+            Assert.That(reset.GetComponentInParent<CanvasGroup>().interactable, Is.False);
+            yield return null;
+            Assert.That(ui.HandleBack(), Is.True);
+            Assert.That(ui.Settings.ResetConfirmationOpen, Is.False);
+            Assert.That(ui.Settings.Visible, Is.True);
+            Assert.That(EuropeProgress.Current.WonCount, Is.EqualTo(1));
+            Assert.That(SaveData.SoundOn, Is.False);
+
+            reset.onClick.Invoke();
+            confirm.onClick.Invoke();
+            Assert.That(ui.Settings.ResetConfirmationOpen, Is.False);
+            Assert.That(reset.GetComponentInParent<CanvasGroup>().interactable, Is.True);
+            Assert.That(EuropeProgress.Current.WonCount, Is.EqualTo(0));
+            Assert.That(SaveData.SoundOn, Is.True);
+            Assert.That(PowerSettings.BotDifficulty(), Is.EqualTo(0.2).Within(1e-6));
+        }
+        finally
+        {
+            Object.Destroy(root);
+            EuropeProgress.StorageKey = previousKey;
+            PlayerPrefs.DeleteKey(TestKey);
+            SaveData.MemoryOnly = previousMemoryOnly;
         }
         yield return null;
     }

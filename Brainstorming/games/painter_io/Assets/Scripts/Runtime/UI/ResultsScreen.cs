@@ -32,7 +32,7 @@ namespace PainterIO.Runtime
         public const float LineGap = 40f;
         public const float TagGap = 30f;
         public const float TagHeight = 64f;
-        /// <summary>The main button (PAYS SUIVANT since rule v1.7): center above the safe bottom and size (its light rim adds 6 units around it).</summary>
+        /// <summary>Main button center above the safe bottom and size (its light rim adds 6 units around it).</summary>
         public const float ReplayY = 440f;
         public static readonly Vector2 ReplaySize = new Vector2(640f, 170f);
 
@@ -42,6 +42,7 @@ namespace PainterIO.Runtime
         private readonly Image tagBg;
         private readonly Text replayLabel, menuLabel;
         private readonly Image replayBg;
+        private readonly RectTransform secondaryButton;
         private readonly RectTransform panel;
         private HumanOutcome outcome;
         private float shownAt = -10f;
@@ -73,6 +74,7 @@ namespace PainterIO.Runtime
             whyLine = UiKit.Paragraph(panel, "Why", 44, Saffron, TextAnchor.MiddleCenter, ParagraphWidth);
             UiKit.Place(whyLine.rectTransform, UiKit.TopCenter, new Vector2(0f, -1020f), new Vector2(ParagraphWidth, 130f));
             statsLine = UiKit.Paragraph(panel, "Stats", 38, UiKit.WithAlpha(UiKit.Light, 0.85f), TextAnchor.MiddleCenter, 980f);
+            statsLine.supportRichText = true;
             UiKit.Place(statsLine.rectTransform, UiKit.TopCenter, new Vector2(0f, -1150f), new Vector2(980f, 110f));
 
             tagBg = UiKit.Rounded(panel, "TuningTag", UiKit.WithAlpha(Saffron, 0.22f), 32f);
@@ -80,13 +82,13 @@ namespace PainterIO.Runtime
             tagText = UiKit.Label(tagBg.transform, "Text", 32, Saffron, TextAnchor.MiddleCenter, false);
             UiKit.Stretch(tagText.rectTransform);
 
-            // Rule v1.7: the main button goes on to the country screen ("PAYS SUIVANT", where a win plays the reveal of the
-            // newly unlocked flags); the second one replays the same country ("REJOUER").
-            RectTransform next = UiKit.PrimaryButton(Safe, "NextCountry", ReplaySize, Palette.ColorOf(0), 72, OnNextCountry,
+            // The main action retries on failure and opens the country screen on success.
+            RectTransform next = UiKit.PrimaryButton(Safe, "NextCountry", ReplaySize, Palette.ColorOf(0), 72, OnPrimary,
                                                      out replayBg, out replayLabel);
             UiKit.Place(next, UiKit.BottomCenter, new Vector2(0f, ReplayY), ReplaySize);
-            Button replay = UiKit.Btn(Safe, "Replay", new Vector2(440f, 124f), UiKit.WithAlpha(UiKit.NavyLight, 0.95f), 62f, 52, UiKit.Light, OnReplay, out menuLabel);
-            UiKit.Place((RectTransform)replay.transform, UiKit.BottomCenter, new Vector2(0f, 250f), new Vector2(440f, 124f));
+            Button replay = UiKit.Btn(Safe, "Replay", new Vector2(440f, 124f), UiKit.WithAlpha(UiKit.NavyLight, 0.95f), 62f, 52, UiKit.Light, OnSecondary, out menuLabel);
+            secondaryButton = (RectTransform)replay.transform;
+            UiKit.Place(secondaryButton, UiKit.BottomCenter, new Vector2(0f, 250f), new Vector2(440f, 124f));
         }
 
         /// <summary>Buttons ignore input for 0.5 s after the panel appears.</summary>
@@ -133,8 +135,10 @@ namespace PainterIO.Runtime
         private void Fill()
         {
             HumanOutcome o = outcome;
-            replayLabel.text = Strings.Get("results.next_country");
-            menuLabel.text = Strings.Get("results.replay");
+            bool failed = o != null && o.Rank != 1;
+            replayLabel.text = Strings.Get(failed ? "results.retry" : "results.next_country");
+            menuLabel.text = Strings.Get(failed ? "results.return_map" : "results.replay");
+            secondaryButton.sizeDelta = new Vector2(failed ? 600f : 440f, 124f);
             int human = Session != null && Session.HumanIndex >= 0 ? Session.HumanIndex : 0;
             Color hc = Palette.ColorOf(human);
             replayBg.color = hc;
@@ -169,6 +173,12 @@ namespace PainterIO.Runtime
             causeLine.text = cause;
             SetWhy(why);
             statsLine.text = StatsLine(o, rewards, Strings.Language);
+            ConquestPowerReward? reward = Director?.LastCampaignPowerReward;
+            if (reward.HasValue)
+            {
+                string key = reward.Value.IsUnlock ? "power.campaign.unlocked" : "power.campaign.upgraded";
+                statsLine.text += "\n<color=#F5B731>" + Strings.Format(key, reward.Value.DisplayName()) + "</color>";
+            }
             Layout();
         }
 
@@ -274,6 +284,7 @@ namespace PainterIO.Runtime
                     }
                     else cause = hasDistance ? Strings.Format("results.caught_unknown", dist) : Strings.Format("results.caught_unknown", "?");
                 }
+                else if (o.Cause == EliminationCause.SelfCross) cause = Strings.Get("results.self_cross");
                 else cause = Strings.Get("results.territory_lost");
                 if (o.Reason == RoundEndReason.AllEliminated) why = Strings.Get("results.all_eliminated");
                 return;
@@ -319,6 +330,18 @@ namespace PainterIO.Runtime
             if (!AcceptsInput) return;
             GameDirector d = Director;
             if (d != null) d.StartRound();
+        }
+
+        private void OnPrimary()
+        {
+            if (outcome != null && outcome.Rank != 1) OnReplay();
+            else OnNextCountry();
+        }
+
+        private void OnSecondary()
+        {
+            if (outcome != null && outcome.Rank != 1) OnNextCountry();
+            else OnReplay();
         }
 
         /// <summary>Rule v1.7: "PAYS SUIVANT" goes on to the country screen, whatever the outcome.</summary>

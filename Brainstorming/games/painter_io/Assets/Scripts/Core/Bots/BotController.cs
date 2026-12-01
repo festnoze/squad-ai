@@ -165,10 +165,13 @@ namespace PainterIO.Core
             public bool LethalDrawn, DenialDrawn;
         }
 
-        public BotController(BotPersonality personality, ulong seed)
+        private readonly SelfCrossGuard selfCrossGuard;
+
+        public BotController(BotPersonality personality, ulong seed, double difficulty = 1.0)
         {
             this.personality = personality ?? throw new ArgumentNullException(nameof(personality));
             this.seed = seed;
+            selfCrossGuard = new SelfCrossGuard(seed, difficulty);
             rng = new Rng(seed);
         }
 
@@ -227,7 +230,7 @@ namespace PainterIO.Core
                 DecisionCount++;
                 Decide(me, t);
             }
-            return Steer(me);
+            return selfCrossGuard.Steer(view, playerIndex, Steer(me));
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -235,6 +238,7 @@ namespace PainterIO.Core
 
         private void Bind(SimView v, int playerIndex, PlayerState me)
         {
+            selfCrossGuard.Reset();
             view = v;
             self = playerIndex;
             myId = me.Id;

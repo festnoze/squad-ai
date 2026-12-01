@@ -66,6 +66,7 @@ namespace PainterIO.Core
         public double? DangerSafetyMargin;
         public double DangerSenseRadius = double.PositiveInfinity;
         public double ExcursionDepthFactor = 1.0;
+        public double Difficulty = 1.0;
 
         public const double SlowReaction = 0.35;
         public const double ExtraAimNoise = 0.10;
@@ -154,6 +155,7 @@ namespace PainterIO.Core
         public void ApplyDifficulty(double difficulty)
         {
             double d = Clamp(difficulty, 0.0, 1.0);
+            Difficulty = d;
             DepartureSafetyFactor = d;
             CutReactionDelay = 1.2 * (1.0 - d) * (1.0 - d);
             DangerSenseRadius = Lerp(6.0, 16.0, d);
@@ -188,6 +190,7 @@ namespace PainterIO.Core
             DangerSafetyMargin = o.DangerSafetyMargin;
             DangerSenseRadius = o.DangerSenseRadius;
             ExcursionDepthFactor = o.ExcursionDepthFactor;
+            Difficulty = o.Difficulty;
         }
 
         private static double DifficultyReactionDelay(double difficulty)

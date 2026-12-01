@@ -224,7 +224,8 @@ namespace PainterIO.Runtime
         /// </summary>
         public static GameSession CreateRound(ulong seed, bool lassoEnabled, EuropeCatalog.Country country = null)
         {
-            SimConfig config = RoundConfig(seed, lassoEnabled);
+            int? conquests = country == null ? (int?)null : EuropeProgress.Current.WonCount;
+            SimConfig config = RoundConfigFor(seed, lassoEnabled, conquests);
             var controllers = new IController[Tuning.PlayerCount];
             controllers[0] = new ExternalController();
             bool gentle = !SaveData.TutExitDone;
@@ -262,7 +263,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Bot difficulty of a round (docs/BOT_AI_V2.md M3-6 remapped by rule v2.0, 0..1): the command line "-aidiff 0.8" wins,
-        /// else the saved value of the PowerSettings row BotDifficulty (0 percent by default). There is no automatic mode and
+        /// else the saved value of the PowerSettings row BotDifficulty (20 percent by default). There is no automatic mode and
         /// the value does not depend on the campaign or on the country.
         /// </summary>
         public static double RoundDifficulty(EuropeCatalog.Country country)
@@ -297,13 +298,17 @@ namespace PainterIO.Runtime
         /// the lasso of the resolved powers. Always built from scratch (never from a previous Simulation.Config, which carries
         /// applied config traits).
         /// </summary>
-        public static SimConfig RoundConfig(ulong seed, bool lassoEnabled)
+        public static SimConfig RoundConfig(ulong seed, bool lassoEnabled) => RoundConfigFor(seed, lassoEnabled, null);
+
+        private static SimConfig RoundConfigFor(ulong seed, bool lassoEnabled, int? conquests)
         {
             var config = new SimConfig { Seed = seed };
-            PowerSettings.Resolve().ApplyTo(config);
+            var powers = PowerSettings.Resolve(conqueredCountries: conquests);
+            powers.ApplyTo(config);
             config.RoundDuration = FromSetting(SaveData.RoundSeconds);
             if (LaunchArgs.RoundDuration.HasValue) config.RoundDuration = LaunchArgs.RoundDuration.Value;
-            config.LassoEnabled = lassoEnabled;
+            config.LassoEnabled = lassoEnabled && config.SelfCrossAllowed &&
+                (!conquests.HasValue || powers.LassoOn || LaunchArgs.Lasso == true);
             config.LassoMode = LassoMode.PerExit;
             return config;
         }
@@ -356,7 +361,7 @@ namespace PainterIO.Runtime
         {
             var config = new SimConfig { Seed = seed };
             PowerSettings.Resolve().ApplyTo(config);   // the menu preview plays the saved powers (round time and country size stay default)
-            config.LassoEnabled = LaunchArgs.Lasso ?? SaveData.LassoOn;
+            config.LassoEnabled = (LaunchArgs.Lasso ?? SaveData.LassoOn) && config.SelfCrossAllowed;
             return config;
         }
 

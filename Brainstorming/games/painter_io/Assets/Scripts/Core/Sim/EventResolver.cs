@@ -426,7 +426,7 @@ namespace PainterIO.Core
         {
             Trail trail = players[i].Trail;
             if (trail.Count < 2) return;
-            double minArc = cfg.LassoMinArc;
+            double minArc = cfg.SelfCrossAllowed ? cfg.LassoMinArc : 0.0;
             int count = trail.SelfCrossings(p0[i], p1[i], uCur, TrailLength(i, uEnd) - minArc, crossings);
             if (count == 0) return;
             IReadOnlyList<double> arc = trail.Arc;
@@ -437,7 +437,8 @@ namespace PainterIO.Core
                 if (x.U > uEnd) break;          // sorted by U ascending
                 if (x.U <= uCur) continue;      // SelfCrossings already uses u > uMin; kept as a guard
                 if (!(arc[x.Segment + 1] <= TrailLength(i, x.U) - minArc)) continue;
-                if (!LoopValid(i, version, x, out List<Vec2d> loop)) continue;
+                List<Vec2d> loop = null;
+                if (cfg.SelfCrossAllowed && !LoopValid(i, version, x, out loop)) continue;
                 candidates.Add(new Candidate
                 {
                     Kind = Kind.Lasso, U = x.U, Player = i, Attacker = -1, Point = x.Point, Segment = x.Segment,
@@ -1470,6 +1471,11 @@ namespace PainterIO.Core
                 int i = cand.Player;
                 PlayerState p = players[i];
                 if (!p.Alive || p.Home || p.Trail.Version != cand.TrailVersion) continue;
+                if (!cfg.SelfCrossAllowed)
+                {
+                    Eliminate(i, EliminationCause.SelfCross, -1, t, cand.U);
+                    continue;
+                }
                 if (p.Charged)
                 {
                     pocketScratch.Clear();

@@ -7,5 +7,5 @@ rem   tools\play.cmd -lasso 1        lasso rings on for this run
 setlocal
 set "EXE=%~dp0..\Build\Play\PainterIO.exe"
 if not exist "%EXE%" ( echo Build\Play\PainterIO.exe is missing. & pause & exit /b 1 )
-start "Painter IO" "%EXE%" -screen-width 540 -screen-height 960 -screen-fullscreen 0 %*
+start "Painter IO" "%EXE%" -screen-width 505 -screen-height 804 -screen-fullscreen 0 %*
 endlocal

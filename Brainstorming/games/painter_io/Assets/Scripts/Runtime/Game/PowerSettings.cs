@@ -27,6 +27,7 @@ namespace PainterIO.Runtime
         public const string BoostBonus = "BoostBonus";
         public const string ShieldBonus = "ShieldBonus";
         public const string Lasso = "Lasso";
+        public const string SelfCross = "SelfCross";
         // Base rules.
         public const string SparkSpeed = "SparkSpeed";
         public const string BorderRide = "BorderRide";
@@ -193,6 +194,7 @@ namespace PainterIO.Runtime
     {
         public RuleTraits Traits = RuleTraits.Classic;
         public bool LassoOn;
+        public bool SelfCrossOn = true;
         public BonusSpec Boost, Shield;
         public double SparkSpeedFactor = Tuning.SparkSpeedFactor;
         public double BridgeBandHalfWidth = TraitDefaults.KillInheritanceBandHalfWidth;
@@ -214,7 +216,8 @@ namespace PainterIO.Runtime
             config.BorderRide = BorderRideOn ? BorderRideRule.On : BorderRideRule.Off;
             config.BorderRideFactor = BorderRideFactor;
             config.BorderRideDelay = BorderRideDelay;
-            config.LassoEnabled = LassoOn;
+            config.SelfCrossAllowed = SelfCrossOn;
+            config.LassoEnabled = LassoOn && SelfCrossOn;
             config.LassoMode = LassoMode.PerExit;
             config.BoostBonus = Boost;
             config.ShieldBonus = Shield;
@@ -227,6 +230,7 @@ namespace PainterIO.Runtime
             {
                 var sb = new StringBuilder();
                 sb.Append(Traits != null ? Traits.ToString() : "classic");
+                if (!SelfCrossOn) sb.Append(" self-cross-lethal");
                 if (LassoOn) sb.Append(" lasso");
                 if (Boost.Enabled) sb.Append(" boost(").Append(Num(Boost.SpawnInterval)).Append(',').Append(Num(Boost.Duration)).Append(')');
                 if (Shield.Enabled) sb.Append(" shield(").Append(Num(Shield.SpawnInterval)).Append(',').Append(Num(Shield.Duration)).Append(')');
@@ -241,7 +245,8 @@ namespace PainterIO.Runtime
             if (applied == null) return false;
             RuleTraits want = Traits ?? RuleTraits.Classic;
             if (!want.Equals(applied.Traits ?? RuleTraits.Classic)) return false;
-            if (applied.LassoEnabled != LassoOn || applied.LassoMode != LassoMode.PerExit) return false;
+            if (applied.SelfCrossAllowed != SelfCrossOn) return false;
+            if (applied.LassoEnabled != (LassoOn && SelfCrossOn) || applied.LassoMode != LassoMode.PerExit) return false;
             if (!SameBonus(applied.BoostBonus, Boost) || !SameBonus(applied.ShieldBonus, Shield)) return false;
             if (applied.BorderRide != (BorderRideOn ? BorderRideRule.On : BorderRideRule.Off)) return false;
             if (BorderRideOn && (applied.BorderRideFactor != BorderRideFactor || applied.BorderRideDelay != BorderRideDelay)) return false;
@@ -317,6 +322,7 @@ namespace PainterIO.Runtime
         public static bool IsOn(string id)
         {
             PowerDef d = Get(id);
+            if (id == PowerIds.Lasso && !IsOn(PowerIds.SelfCross)) return false;
             return d.HasSwitch ? SaveData.GetPowerBool(id + ".On", d.DefaultOn) : true;
         }
 
@@ -324,7 +330,14 @@ namespace PainterIO.Runtime
         public static void SetOn(string id, bool on)
         {
             PowerDef d = Get(id);
-            if (d.HasSwitch) SaveData.SetPowerBool(id + ".On", d.DefaultOn, on);
+            if (id == PowerIds.Lasso && on && !IsOn(PowerIds.SelfCross)) return;
+            if (!d.HasSwitch) return;
+            SaveData.Batch(() =>
+            {
+                if (id == PowerIds.SelfCross && !on)
+                    SaveData.SetPowerBool(PowerIds.Lasso + ".On", Get(PowerIds.Lasso).DefaultOn, false);
+                SaveData.SetPowerBool(id + ".On", d.DefaultOn, on);
+            });
         }
 
         /// <summary>A value of a row, snapped to its step (the default when never set).</summary>
@@ -406,6 +419,7 @@ namespace PainterIO.Runtime
                     ResetRow(d);
                     SetOn(d.Id, Array.IndexOf(ToArray(preset.On), d.Id) >= 0);
                 }
+                CampaignPowers.ResetValues();
                 SetValue(PowerIds.SparkSpeed, PowerIds.Factor, preset.SparkFactor);
             });
             return true;
@@ -429,7 +443,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Every power, base rule and the bot difficulty back to its default (every biome power, both bonuses and the lasso on,
-        /// border ride and conquest goal on, bot difficulty 0 percent, spark factor 1.8, ...). The round time and the country size (SaveData) are not
+        /// border ride and conquest goal on, bot difficulty 20 percent, spark factor 1.8, ...). The round time and the country size (SaveData) are not
         /// touched. One SaveData.Changed.
         /// </summary>
         public static void ResetToDefaults()
@@ -440,6 +454,7 @@ namespace PainterIO.Runtime
                 {
                     if (!all[k].External) ResetRow(all[k]);
                 }
+                CampaignPowers.ResetValues();
             });
         }
 
@@ -452,27 +467,36 @@ namespace PainterIO.Runtime
         /// the saved one), -trait Id=0|1 (adds with the TraitDefaults parameters or removes one trait, in order), -sparkFactor.
         /// -lasso is applied by the caller (GameSession.CreateRound takes it as a parameter).
         /// </summary>
-        public static ResolvedPowers Resolve(bool commandLine = true)
+        public static ResolvedPowers Resolve(bool commandLine = true, int? conqueredCountries = null)
         {
+            bool On(string id) => conqueredCountries.HasValue ? CampaignPowers.IsOn(id, conqueredCountries.Value) : IsOn(id);
+            double Value(string id, PowerValue value) => conqueredCountries.HasValue
+                ? CampaignPowers.GetValue(id, value, conqueredCountries.Value) : GetValue(id, value.Id);
+            BonusSpec Bonus(string id)
+            {
+                PowerDef power = Get(id);
+                return new BonusSpec(On(id), Value(id, power.Value(PowerIds.SpawnInterval)), Value(id, power.Value(PowerIds.Duration)));
+            }
             var r = new ResolvedPowers();
             var specs = new List<TraitSpec>();
             for (int k = 0; k < all.Length; k++)
             {
                 PowerDef d = all[k];
-                if (!d.Trait.HasValue || !IsOn(d.Id)) continue;
+                if (!d.Trait.HasValue || !On(d.Id)) continue;
                 double p1 = double.NaN, p2 = double.NaN;
                 for (int v = 0; v < d.Values.Count; v++)
                 {
-                    double value = GetValue(d.Id, d.Values[v].Id);
+                    double value = Value(d.Id, d.Values[v]);
                     if (d.Values[v].TraitParam == 1) p1 = value;
                     else if (d.Values[v].TraitParam == 2) p2 = value;
                 }
                 specs.Add(new TraitSpec(d.Trait.Value, p1, p2));
             }
             r.Traits = new RuleTraits(specs);
-            r.LassoOn = IsOn(PowerIds.Lasso);
-            r.Boost = ReadBonus(PowerIds.BoostBonus);
-            r.Shield = ReadBonus(PowerIds.ShieldBonus);
+            r.SelfCrossOn = IsOn(PowerIds.SelfCross);
+            r.LassoOn = On(PowerIds.Lasso);
+            r.Boost = Bonus(PowerIds.BoostBonus);
+            r.Shield = Bonus(PowerIds.ShieldBonus);
             r.SparkSpeedFactor = GetValue(PowerIds.SparkSpeed, PowerIds.Factor);
             r.BridgeBandHalfWidth = GetValue(PowerIds.BridgeBand, PowerIds.HalfWidth);
             r.BorderRideOn = IsOn(PowerIds.BorderRide);
@@ -504,7 +528,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Bot difficulty of a round (0..1, AiTraits.ApplyDifficulty): the command line "-aidiff x" wins, else the saved value of
-        /// the BotDifficulty row (a percentage, default 0 percent). There is no automatic mode: the value is the same in every
+        /// the BotDifficulty row (a percentage, default 20 percent). There is no automatic mode: the value is the same in every
         /// round, country or not.
         /// </summary>
         public static double BotDifficulty()
@@ -518,11 +542,6 @@ namespace PainterIO.Runtime
 
         // ------------------------------------------------------------------------------------------------------------
         // Internals.
-
-        private static BonusSpec ReadBonus(string id)
-        {
-            return new BonusSpec(IsOn(id), GetValue(id, PowerIds.SpawnInterval), GetValue(id, PowerIds.Duration));
-        }
 
         private static SeveredTerritoryRule SeveredOf(int choice)
         {
@@ -553,7 +572,7 @@ namespace PainterIO.Runtime
 
         private static bool IsPresetRow(PowerDef d)
         {
-            return d.Group == PowerGroup.BiomePower || d.Group == PowerGroup.FieldBonus || d.Group == PowerGroup.Lasso;
+            return d.Id != PowerIds.SelfCross && (d.Group == PowerGroup.BiomePower || d.Group == PowerGroup.FieldBonus || d.Group == PowerGroup.Lasso);
         }
 
         private static void ResetRow(PowerDef d)
@@ -648,7 +667,7 @@ namespace PainterIO.Runtime
             Text("power.preset.Fire", "Feu", "Fire");
             Text("power.preset.Electric", "Électricité", "Electric");
             Text("power.presets", "Préréglages", "Presets");
-            Text("power.reset", "Tout réinitialiser", "Reset everything");
+            Text("power.reset", "Valeurs par défaut", "Set to default");
 
             const PowerKind sw = PowerKind.SwitchWithValues;
             var rows = new List<PowerDef>
@@ -688,6 +707,8 @@ namespace PainterIO.Runtime
                     V(PowerIds.Duration, "Durée", "Duration", 2, 15, 1, TraitDefaults.ShieldBonusDuration, PowerUnit.Seconds, 0)),
 
                 // Lasso.
+                Row(PowerIds.SelfCross, PowerKind.Switch, PowerGroup.Lasso, true, null,
+                    "Croisement libre", "Safe self-crossing", "Recroise ton fil sans être éliminé", "Cross your own trail without being eliminated"),
                 Row(PowerIds.Lasso, PowerKind.Switch, PowerGroup.Lasso, true, null,
                     "Lasso", "Lasso", "À chaque sortie de ton terrain, recroise ton fil pour enfermer une poche",
                     "Each time you leave your land, cross your own trail to lock a pocket"),
@@ -722,7 +743,7 @@ namespace PainterIO.Runtime
                     new[] { "×1", "×2", "×3", "×5" }, new[] { "×1", "×2", "×3", "×5" }),
                 Row(PowerIds.BotDifficulty, PowerKind.ValueOnly, PowerGroup.Bots, false, null,
                     "Difficulté des bots", "Bot difficulty", "Plus c’est haut, plus les bots sont forts", "The higher it is, the stronger the bots",
-                    V(PowerIds.Percent, "Difficulté", "Difficulty", 0, 100, 5, 0, PowerUnit.PercentPoints, 0)),
+                    V(PowerIds.Percent, "Difficulté", "Difficulty", 0, 100, 5, 20, PowerUnit.PercentPoints, 0)),
             };
             return rows.ToArray();
         }

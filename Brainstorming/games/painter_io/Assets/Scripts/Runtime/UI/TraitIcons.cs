@@ -153,6 +153,7 @@ namespace PainterIO.Runtime
                 case PowerIds.SparkSpeed: return SparkSpeed;
                 case PowerIds.RoundDuration: return RingInterval;
                 case PowerIds.Lasso: return LassoIcon;
+                case PowerIds.SelfCross: return SelfCrossIcon;
                 case PowerIds.BorderRide: return BorderRideIcon;
                 case PowerIds.SeveredTerritory: return SeveredIcon;
                 case PowerIds.BridgeBand: return BridgeIcon;
@@ -164,6 +165,12 @@ namespace PainterIO.Runtime
         }
 
         private static float Dot(Vector2 p) => Circle(p, new Vector2(0.5f, 0.5f), 0.22f);
+
+        private static float SelfCrossIcon(Vector2 p)
+        {
+            return Mathf.Min(Segment(p, new Vector2(0.18f, 0.18f), new Vector2(0.82f, 0.82f), 0.08f),
+                             Segment(p, new Vector2(0.18f, 0.82f), new Vector2(0.82f, 0.18f), 0.08f));
+        }
 
         /// <summary>A loop of rope with a tail and a knot at its end.</summary>
         private static float LassoIcon(Vector2 p)

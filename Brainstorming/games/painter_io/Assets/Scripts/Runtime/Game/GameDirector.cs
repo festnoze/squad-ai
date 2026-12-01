@@ -74,6 +74,7 @@ namespace PainterIO.Runtime
 
         /// <summary>Set before ShowResults.</summary>
         public HumanOutcome LastOutcome { get; private set; }
+        public ConquestPowerReward? LastCampaignPowerReward { get; private set; }
 
         /// <summary>When true, focus loss and application pause do not pause the round (DevShot, probe, tests).</summary>
         public bool SuppressAutoPause { get; set; }
@@ -113,6 +114,11 @@ namespace PainterIO.Runtime
 
         private void Awake()
         {
+            if (LaunchArgs.Has("-powerdemocapture"))
+            {
+                SaveData.MemoryOnly = true;
+                EuropeProgress.StorageKey = "pio.europe.progress.powerdemocapture";
+            }
             if (Instance != null && Instance != this)
             {
                 Debug.LogWarning("[PainterIO] a second GameDirector was created; it is destroyed");
@@ -134,6 +140,7 @@ namespace PainterIO.Runtime
             Build("BiomeFx", () => BiomeFx.Create(this));
             Build("PlayerProbe", () => PlayerProbe.TryCreate(this));
             Build("DevShot", () => DevShot.TryCreate(this));
+            Build("PowerDemoCapture", () => PowerDemoCapture.TryCreate(this));
             Build("EuropeShot", () => EuropeShot.TryCreate(this));
             Guard("Menu", ToMenu);
             SaveData.Changed += OnSaveDataChanged;
@@ -211,7 +218,8 @@ namespace PainterIO.Runtime
                 bool lasso = LaunchArgs.Lasso ?? SaveData.LassoOn;
                 GameSession round = GameSession.CreateRound(seed, lasso, selectedCountry);
                 Debug.Log("[PainterIO] round biome=" + BiomeTheme.CommandNameOf(GameSession.ActiveBiome()) + " traits=" + round.Traits
-                          + " powers=" + PowerSettings.Resolve().Key
+                          + " powers=" + PowerSettings.Resolve(conqueredCountries:
+                              selectedCountry == null ? (int?)null : EuropeProgress.Current.WonCount).Key
                           + " arena=" + round.Sim.Config.ArenaHalfSize.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
                           + " grid=" + round.Sim.Grid.Size);
                 SetSession(round, GameState.Playing);
@@ -315,9 +323,9 @@ namespace PainterIO.Runtime
             if (LastOutcome == null) LastOutcome = BuildOutcome(s, !s.HumanAlive);
             resultsShown = true;
             ForceUnpause();
-            SetState(GameState.Results);
             Guard("RecordStats", () => RecordStats(s, LastOutcome));
-            Guard("EuropeProgress", () => EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
+            Guard("EuropeProgress", () => LastCampaignPowerReward = EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
+            SetState(GameState.Results);
             SaveData.Flush();
         }
 
@@ -381,6 +389,7 @@ namespace PainterIO.Runtime
             caughtAttacker = -1;
             caughtDistance = -1;
             LastOutcome = null;
+            LastCampaignPowerReward = null;
             updateErrorLogged = false;
             gateTimer = 0f;
             gateDelay = SaveData.RoundsPlayed < 3 ? AutoStartDelayFirstRounds : AutoStartDelay;

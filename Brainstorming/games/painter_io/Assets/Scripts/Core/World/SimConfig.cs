@@ -111,6 +111,8 @@ namespace PainterIO.Core
 
         // Le Lasso (R15 to R17).
         public bool LassoEnabled = Tuning.LassoEnabled;
+        /// <summary>Whether crossing one's own exposed trail is safe.</summary>
+        public bool SelfCrossAllowed = true;
         public double LassoFirstSpawn = Tuning.LassoFirstSpawn;
         public double LassoRespawn = Tuning.LassoRespawn;
         public double RingRadius = Tuning.RingRadius;

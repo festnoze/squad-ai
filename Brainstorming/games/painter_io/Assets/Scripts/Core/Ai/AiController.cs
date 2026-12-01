@@ -152,12 +152,14 @@ namespace PainterIO.Core
 
         // Steering gestures (M3-3).
         private bool gestureInit;
+        private readonly SelfCrossGuard selfCrossGuard;
         private double gestureHeld, gestureBias, gestureStart, gestureK;
 
         public AiController(AiTraits traits, ulong seed)
         {
             this.traits = traits ?? throw new ArgumentNullException(nameof(traits));
             this.seed = seed;
+            selfCrossGuard = new SelfCrossGuard(seed, traits.Difficulty);
             eff = new AiTraits();
             eff.CopyKnobsFrom(traits);
             rng = new Rng(seed);
@@ -248,7 +250,7 @@ namespace PainterIO.Core
                 cutReactionUntil = t + traits.CutReactionDelay;
                 cutHeading = me.Heading;
             }
-            if (cutObserved && t < cutReactionUntil) return cutHeading;
+            if (cutObserved && t < cutReactionUntil) return selfCrossGuard.Steer(view, playerIndex, cutHeading);
 
             // Decision clock from the integer tick (exact at every tick rate); bots are staggered by 0.025 s per index.
             int rate = view.Config.TickRate;
@@ -260,7 +262,7 @@ namespace PainterIO.Core
                 Decisions++;
                 Decide(me, t);
             }
-            return Steer(me);
+            return selfCrossGuard.Steer(view, playerIndex, Steer(me));
         }
 
         private void Bind(SimView v, int playerIndex, PlayerState me)
@@ -269,6 +271,7 @@ namespace PainterIO.Core
             self = playerIndex;
             myId = me.Id;
             rng = new Rng(seed);
+            selfCrossGuard.Reset();
             lastDecision = long.MinValue;
             Decisions = 0;
             SimConfig c = v.Config;

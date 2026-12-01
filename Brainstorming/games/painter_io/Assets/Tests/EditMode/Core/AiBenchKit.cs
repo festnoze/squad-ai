@@ -32,6 +32,8 @@ namespace PainterIO.Tests
         public Func<int, ulong, AiTraits> MakeTraits;       // null = the exact preset of the lineup entry
         public RuleTraits Traits;                            // null = classic
         public bool Lasso;
+        public bool SelfCrossAllowed = true;
+        public BorderRideRule BorderRide = BorderRideRule.Off;
         public int HumanIndex = -1;                          // the player flagged IsHuman (its controller is still an AiController)
         public int TickRate = 60;
         public bool Measure;                                 // time and allocation of every decision
@@ -102,7 +104,8 @@ namespace PainterIO.Tests
             var config = new SimConfig
             {
                 Seed = o.Seed, RoundDuration = o.Seconds, TickRate = o.TickRate, LassoEnabled = o.Lasso,
-                Traits = o.Traits ?? RuleTraits.Classic, ArenaBoundary = o.Polygon,
+                Traits = o.Traits ?? RuleTraits.Classic, ArenaBoundary = o.Polygon, SelfCrossAllowed = o.SelfCrossAllowed,
+                BorderRide = o.BorderRide,
             };
             var sim = new Simulation(config, controllers, new SimSetup { PlayerCount = n, HumanIndex = o.HumanIndex });
             run.Sim = sim;

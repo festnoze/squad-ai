@@ -15,12 +15,16 @@ namespace PainterIO.Runtime
         public const float RowHeight = 112f;
 
         private readonly RectTransform panel;
-        private readonly Text title, versionText, closeLabel;
+        private readonly Text title, versionText, closeLabel, resetLabel, resetTitle, resetWarning, resetConfirmLabel, resetCancelLabel;
         private Text zoomLabel;
+        private static readonly float[] ZoomChoices = { 1f, 2f, 3f };
         private readonly List<KeyValuePair<Text, string>> rowLabels = new List<KeyValuePair<Text, string>>();
-        private readonly UiSwitch sound, haptics;
+        private readonly UiSwitch sound, haptics, autoZoom, characters;
         private readonly UiSegments language, quality, zoom;
         private readonly RectTransform closeRect;
+        private readonly CanvasGroup panelGroup;
+        private readonly GameObject resetOverlay;
+        private readonly RectTransform resetDialog;
 
         public SettingsPanel(UiRoot root) : base(root, "Options", UiRoot.OptionsOrder)
         {
@@ -28,6 +32,7 @@ namespace PainterIO.Runtime
             dim.rectTransform.SetAsFirstSibling();
 
             panel = UiKit.Rect("Panel", Safe);
+            panelGroup = panel.gameObject.AddComponent<CanvasGroup>();
             UiKit.Place(panel, UiKit.Center, Vector2.zero, new Vector2(PanelWidth, 1000f));
             Image shadow = UiKit.Rounded(panel, "Shadow", UiKit.WithAlpha(UiKit.Navy, 0.7f), 60f);
             UiKit.Stretch(shadow.rectTransform);
@@ -47,6 +52,7 @@ namespace PainterIO.Runtime
 
             sound = Switch(panel, "options.sound", ref y, v => SaveData.SoundOn = v);
             haptics = Switch(panel, "options.haptics", ref y, v => SaveData.HapticsOn = v);
+            characters = Switch(panel, "options.characters", ref y, v => SaveData.CharactersOn = v);
             language = Segments(panel, "options.language", ref y, new[] { "options.lang_fr", "options.lang_en" }, 110f,
                                 i => Strings.Language = i);
             Text qLabel = RowLabel(panel, "options.quality", y);
@@ -55,9 +61,15 @@ namespace PainterIO.Runtime
             quality = new UiSegments(panel, new Vector2(0f, y), new[] { "options.quality_auto", "options.quality_high", "options.quality_medium", "options.quality_low" },
                                      196f, 92f, i => SaveData.Quality = i);
             y -= RowHeight;
+            autoZoom = Switch(panel, "options.auto_zoom", ref y, v => SaveData.AutoZoomOn = v);
             zoom = Segments(panel, "options.zoom", ref y, new[] { "options.country_size_1", "options.country_size_2", "options.country_size_3" }, 100f,
-                            i => SaveData.CameraZoom = i + 1);
+                            i => { SaveData.AutoZoomOn = false; autoZoom.Set(false); SaveData.CameraZoom = ZoomChoices[i]; });
             zoomLabel = rowLabels[rowLabels.Count - 1].Key;
+
+            y -= 68f;
+            Button reset = UiKit.Btn(panel, "Reset all", new Vector2(450f, 88f), UiKit.NavyLight, 44f, 40, UiKit.Light, OpenReset, out resetLabel);
+            UiKit.Place((RectTransform)reset.transform, UiKit.TopCenter, new Vector2(0f, y), new Vector2(450f, 88f));
+            y -= 110f;
 
             // Version label (plain text, no hidden gesture any more).
             versionText = UiKit.Label(panel, "Version", 34, UiKit.WithAlpha(UiKit.Light, 0.55f), TextAnchor.MiddleCenter);
@@ -72,6 +84,25 @@ namespace PainterIO.Runtime
 
             // The panel is as tall as its rows (down to the version label) plus the close button.
             panel.sizeDelta = new Vector2(PanelWidth, -(y + 10f) + 50f + 210f);
+
+            Image backdrop = UiKit.FullScreen(Safe, "Reset backdrop", UiKit.WithAlpha(UiKit.Navy, 0.82f), true);
+            Button backdropButton = backdrop.gameObject.AddComponent<Button>();
+            backdropButton.targetGraphic = backdrop;
+            UiKit.Wire(backdropButton, "Cancel reset", CancelReset);
+            resetOverlay = backdrop.gameObject;
+            resetDialog = UiKit.Rect("Reset confirmation", backdrop.transform);
+            UiKit.Place(resetDialog, UiKit.Center, Vector2.zero, new Vector2(880f, 580f));
+            Image dialogBg = UiKit.Rounded(resetDialog, "Background", new Color32(0x22, 0x2F, 0x57, 0xFF), 48f);
+            UiKit.Stretch(dialogBg.rectTransform);
+            resetTitle = UiKit.Label(resetDialog, "Title", 58, UiKit.Light, TextAnchor.MiddleCenter, true, true);
+            UiKit.Place(resetTitle.rectTransform, UiKit.TopCenter, new Vector2(0f, -82f), new Vector2(800f, 100f));
+            resetWarning = UiKit.Paragraph(resetDialog, "Warning", 40, UiKit.Light, TextAnchor.MiddleCenter, 760f);
+            UiKit.Place(resetWarning.rectTransform, UiKit.Center, new Vector2(0f, 35f), new Vector2(760f, 230f));
+            Button cancel = UiKit.Btn(resetDialog, "Cancel", new Vector2(350f, 104f), UiKit.NavyLight, 52f, 40, UiKit.Light, CancelReset, out resetCancelLabel);
+            UiKit.Place((RectTransform)cancel.transform, UiKit.BottomCenter, new Vector2(-195f, 90f), new Vector2(350f, 104f));
+            Button confirm = UiKit.Btn(resetDialog, "Confirm", new Vector2(350f, 104f), new Color32(150, 52, 52, 255), 52f, 40, UiKit.Light, ConfirmReset, out resetConfirmLabel);
+            UiKit.Place((RectTransform)confirm.transform, UiKit.BottomCenter, new Vector2(195f, 90f), new Vector2(350f, 104f));
+            resetOverlay.SetActive(false);
         }
 
         public void OnOpened()
@@ -85,6 +116,11 @@ namespace PainterIO.Runtime
             foreach (KeyValuePair<Text, string> kv in rowLabels) kv.Key.text = Strings.Get(kv.Value);
             versionText.text = Strings.Format("options.version", Application.version);
             closeLabel.text = Strings.Get("options.close");
+            resetLabel.text = Strings.Get("options.reset_all");
+            resetTitle.text = Strings.Get("options.reset_title");
+            resetWarning.text = Strings.Get("options.reset_warning");
+            resetConfirmLabel.text = Strings.Get("options.reset_confirm");
+            resetCancelLabel.text = Strings.Get("options.reset_cancel");
             language.Relabel();
             quality.Relabel();
             zoom.Relabel();
@@ -100,9 +136,12 @@ namespace PainterIO.Runtime
             if (h > 0f && availH > 0f) s = Mathf.Min(s, availH / h);
             if (w > 0f && availW > 0f) s = Mathf.Min(s, availW / w);
             panel.localScale = new Vector3(s, s, 1f);
+            resetDialog.localScale = new Vector3(s, s, 1f);
             ((Image)closeRect.GetComponent<Button>().targetGraphic).color = Palette.ColorAt(Palette.HumanColor);
             sound.Tick(dt);
             haptics.Tick(dt);
+            characters.Tick(dt);
+            autoZoom.Tick(dt);
             RefreshZoom();
         }
 
@@ -112,6 +151,8 @@ namespace PainterIO.Runtime
         {
             sound.Set(SaveData.SoundOn);
             haptics.Set(SaveData.HapticsOn);
+            characters.Set(SaveData.CharactersOn);
+            autoZoom.Set(SaveData.AutoZoomOn);
             language.Select(Strings.Language);
             quality.Select(SaveData.Quality);
             RefreshZoom();
@@ -121,14 +162,43 @@ namespace PainterIO.Runtime
         {
             float value = SaveData.CameraZoom;
             zoomLabel.text = Strings.Get("options.zoom") + " ×" + Strings.Decimal(value, 2);
-            int nearest = Mathf.RoundToInt(value);
-            zoom.Select(Mathf.Abs(value - nearest) < 0.005f ? nearest - 1 : -1);
+            int selected = -1;
+            for (int i = 0; i < ZoomChoices.Length; i++)
+                if (Mathf.Abs(value - ZoomChoices[i]) < 0.005f) { selected = i; break; }
+            zoom.Select(selected);
         }
 
         private void OnClose()
         {
             if (Root != null) Root.CloseOptions();
         }
+
+        public bool ResetConfirmationOpen => resetOverlay.activeSelf;
+
+        private void OpenReset()
+        {
+            panelGroup.interactable = false;
+            resetOverlay.SetActive(true);
+            UiKit.Deselect();
+        }
+
+        public void CancelReset()
+        {
+            resetOverlay.SetActive(false);
+            panelGroup.interactable = true;
+            UiKit.Deselect();
+        }
+
+        private void ConfirmReset()
+        {
+            SaveData.ResetOptionsAndPowers();
+            EuropeProgress.ResetProgress();
+            SaveData.Flush();
+            CancelReset();
+            Relabel();
+        }
+
+        protected override void OnHide() => CancelReset();
 
         /// <summary>Rule v1.7: the round time limit in minutes ("15 min"). Public static for tests.</summary>
         public static string RoundValueText(float seconds, int language)

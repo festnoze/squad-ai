@@ -93,6 +93,16 @@ namespace PainterIO.Runtime
 
         private float scale = 1f;
         private float displayScale = 1f;
+        private float automaticZoom = 2f;
+        private float automaticZoomVelocity;
+        private bool wasAutoZoom;
+        public const float AutoZoomRadius = 32f;
+        public const float AutoZoomPadding = 1.5f;
+        public const float AutoZoomCenterFraction = 0.7f;
+        public const float AutoZoomHalfLife = 0.9f;
+        public const float AutoZoomFollowHalfLife = 0.4f;
+        /// <summary>Maximum player offset as a fraction of the camera's half-width or half-height.</summary>
+        public const float AutoPlayerCenterTolerance = 0.2f;
         private bool wasChased, returning;
         private float returnFrom, returnTime;
 
@@ -116,6 +126,7 @@ namespace PainterIO.Runtime
 
         /// <summary>The current view scale (1 = 18 u wide in portrait, 20 u high in landscape).</summary>
         public float ViewScale => displayScale;
+        public float AutomaticZoom => automaticZoom;
 
         /// <summary>What the rig did during the last LateUpdate.</summary>
         public CameraMode Mode { get; private set; } = CameraMode.Attract;
@@ -211,7 +222,32 @@ namespace PainterIO.Runtime
         /// <summary>Applies the player's magnification to a camera view scale.</summary>
         public static float MagnifiedViewScale(float viewScale, float zoom)
         {
-            return viewScale / Mathf.Max(1, zoom);
+            return viewScale / MagnificationForZoom(zoom);
+        }
+
+        public static float MagnificationForZoom(float zoom)
+        {
+            float previousZoom = Mathf.Max(SaveData.MinCameraZoom, zoom) * 1.21f / 2f;
+            return previousZoom < 1f ? previousZoom : 2f * previousZoom - 1f;
+        }
+
+        public static float ZoomForMagnification(float magnification)
+        {
+            float previousZoom = magnification < 1f ? magnification : (magnification + 1f) * 0.5f;
+            return ZoomFromPreviousScale(previousZoom);
+        }
+
+        public static float ZoomFromPreviousScale(float previousZoom) => previousZoom * 2f / 1.21f;
+
+        /// <summary>Closest view that fits the rival while the player is at the center.</summary>
+        public static float AutoZoomForPlayers(Vector2 player, Vector2 rival, float aspect)
+        {
+            if (!(aspect > 0f)) aspect = 9f / 16f;
+            Vector2 offset = rival - player;
+            float neededOrtho = Mathf.Max((Mathf.Abs(offset.y) + AutoZoomPadding) / AutoZoomCenterFraction,
+                                          (Mathf.Abs(offset.x) + AutoZoomPadding) / (aspect * AutoZoomCenterFraction));
+            float magnification = BaseOrthoSize(aspect) / neededOrtho;
+            return Mathf.Clamp(ZoomForMagnification(magnification), SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
         }
 
         /// <summary>Smoothstep from `from` to `to` over duration seconds; t is the time since the start.</summary>
@@ -373,12 +409,22 @@ namespace PainterIO.Runtime
             GameSession s = director != null ? director.Session : null;
             if (s != null && s.IsClosed) s = null;
             float arenaHalf = ArenaHalfOf(s);   // contract 34: the clamp follows the round's arena
-            float zoom = s != null && !s.IsAttract && s.HumanIndex >= 0 ? SaveData.CameraZoom : 1f;
+            float zoom = s != null && !s.IsAttract && s.HumanIndex >= 0 ? SaveData.CameraZoom : ZoomFromPreviousScale(1f);
+            bool useAutoZoom = s != null && !s.IsAttract && s.HumanIndex >= 0 && SaveData.AutoZoomOn;
+            if (useAutoZoom && (!wasAutoZoom || snapPending))
+            {
+                automaticZoom = 2f;
+                automaticZoomVelocity = 0f;
+            }
+            wasAutoZoom = useAutoZoom;
+            if (useAutoZoom) zoom = automaticZoom;
 
             Vector2 target = followTarget;
             float halfLife = HoldHalfLife;
             float zoomBase = 1f;
             bool chased = false;
+            bool centerOnPlayer = false;
+            Vector2 playerCenter = Vector2.zero;
             hasFront = false;
             chaseScaleTarget = 1f;
 
@@ -428,8 +474,40 @@ namespace PainterIO.Runtime
                     }
                     else CriticalSpring(ref lookahead, ref lookaheadVelocity, lookTarget, LookaheadHalfLife, dt);
                     target = head + lookahead;
+                    if (useAutoZoom)
+                    {
+                        centerOnPlayer = true;
+                        playerCenter = head;
+                        target = head;
+                        float desiredZoom = ZoomFromPreviousScale(1f);
+                        float nearestDistance = AutoZoomRadius * AutoZoomRadius;
+                        Vector2 rival = head;
+                        bool found = false;
+                        for (int i = 0; i < s.Sim.Players.Count; i++)
+                        {
+                            if (i == h || !s.Sim.Players[i].Alive) continue;
+                            Vector2 candidate = s.RenderPos(i);
+                            float distance = (candidate - head).sqrMagnitude;
+                            if (distance > nearestDistance) continue;
+                            nearestDistance = distance;
+                            rival = candidate;
+                            found = true;
+                        }
+                        if (s.Sim.Time < 1.0) desiredZoom = 2f;
+                        else if (found)
+                        {
+                            desiredZoom = AutoZoomForPlayers(head, rival, aspect);
+                        }
+                        CriticalSpring(ref automaticZoom, ref automaticZoomVelocity, desiredZoom, AutoZoomHalfLife, dt);
+                        if (automaticZoom < SaveData.MinCameraZoom || automaticZoom > SaveData.MaxCameraZoom)
+                        {
+                            automaticZoom = Mathf.Clamp(automaticZoom, SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+                            automaticZoomVelocity = 0f;
+                        }
+                        zoom = automaticZoom;
+                    }
                     followTarget = target;
-                    halfLife = FollowHalfLife;
+                    halfLife = useAutoZoom ? AutoZoomFollowHalfLife : FollowHalfLife;
                     if (p.Spark != null)
                     {
                         chased = true;
@@ -456,7 +534,8 @@ namespace PainterIO.Runtime
                 returning = false;
                 velocity = Vector2.zero;
                 float o = OrthoSizeFor(aspect, MagnifiedViewScale(scale, zoom));
-                position = ClampCenter(target, o * aspect, o, arenaHalf, ArenaOverscan);
+                float overscan = useAutoZoom ? Mathf.Max(ArenaOverscan, Mathf.Max(o * aspect, o) * (1f - AutoZoomCenterFraction)) : ArenaOverscan;
+                position = centerOnPlayer ? playerCenter : ClampCenter(target, o * aspect, o, arenaHalf, overscan);
             }
             else UpdateZoom(dt, chased, chaseScaleTarget, zoomBase);
 
@@ -465,9 +544,13 @@ namespace PainterIO.Runtime
             float halfH = ortho, halfW = ortho * aspect;
             cam.orthographicSize = ortho;
 
-            Vector2 goal = ClampCenter(target, halfW, halfH, arenaHalf, ArenaOverscan);
+            float cameraOverscan = useAutoZoom ? Mathf.Max(ArenaOverscan, Mathf.Max(halfW, halfH) * (1f - AutoZoomCenterFraction)) : ArenaOverscan;
+            Vector2 goal = centerOnPlayer ? playerCenter : ClampCenter(target, halfW, halfH, arenaHalf, cameraOverscan);
             CriticalSpring(ref position, ref velocity, goal, halfLife, dt);
-            Vector2 clamped = ClampCenter(position, halfW, halfH, arenaHalf, ArenaOverscan);
+            Vector2 clamped = centerOnPlayer
+                ? new Vector2(Mathf.Clamp(position.x, playerCenter.x - halfW * AutoPlayerCenterTolerance, playerCenter.x + halfW * AutoPlayerCenterTolerance),
+                              Mathf.Clamp(position.y, playerCenter.y - halfH * AutoPlayerCenterTolerance, playerCenter.y + halfH * AutoPlayerCenterTolerance))
+                : ClampCenter(position, halfW, halfH, arenaHalf, cameraOverscan);
             if (clamped.x != position.x) velocity.x = 0f;
             if (clamped.y != position.y) velocity.y = 0f;
             position = clamped;

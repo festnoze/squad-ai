@@ -94,6 +94,101 @@ public sealed class EuropeProgressTests
         Assert.That(Walk(out _), Is.EqualTo(first), "same history, same map");
     }
 
+    [Test]
+    public void CampaignPowers_EachCountryHasARewardAndEachUpgradeIsEarned()
+    {
+        var acquired = new HashSet<string>();
+        for (int n = 1; n <= Graph.Count; n++)
+        {
+            var reward = CampaignPowers.AtConquest(n);
+            Assert.That(reward.HasValue, Is.True, "Conquest " + n);
+            ConquestPowerReward item = reward.Value;
+            if (item.IsUnlock)
+            {
+                Assert.That(acquired.Add(item.PowerId), Is.True);
+                Assert.That(CampaignPowers.IsUnlocked(item.PowerId, n - 1), Is.False);
+                Assert.That(CampaignPowers.IsUnlocked(item.PowerId, n), Is.True);
+            }
+            else
+            {
+                Assert.That(acquired, Does.Contain(item.PowerId));
+                PowerValue v = PowerSettings.Get(item.PowerId).Values[item.Parameter];
+                Assert.That(v.Snap(item.Value), Is.EqualTo(item.Value));
+                Assert.That(CampaignPowers.Range(item.PowerId, v, n - 1).earned, Is.Not.EqualTo(item.Value));
+                Assert.That(CampaignPowers.Range(item.PowerId, v, n).earned, Is.EqualTo(item.Value));
+            }
+        }
+        Assert.That(acquired.Count, Is.EqualTo(9));
+        Assert.That(CampaignPowers.AtConquest(0).HasValue, Is.False);
+        Assert.That(CampaignPowers.AtConquest(Graph.Count + 1).HasValue, Is.False);
+    }
+
+    [Test]
+    public void CampaignPowers_LoadedConquestsAndPreferencesResolveWithoutBypassingEarnedValues()
+    {
+        bool memoryOnly = SaveData.MemoryOnly;
+        SaveData.MemoryOnly = true;
+        try
+        {
+            var progress = EuropeProgress.FromJson("{\"version\":1,\"won\":[\"FR\",\"ES\",\"CH\",\"BE\"]}");
+            PowerValue speed = PowerSettings.Get(PowerIds.Conduction).Value(PowerIds.HomeSpeedFactor);
+            PowerSettings.SetValue(PowerIds.Conduction, speed.Id, speed.Max);
+            var empty = PowerSettings.Resolve(false, 0);
+            Assert.That(empty.Traits.Get(TraitId.Conduction), Is.Null);
+            Assert.That(empty.LassoOn, Is.False);
+            Assert.That(empty.Boost.Enabled, Is.False);
+            var early = PowerSettings.Resolve(false, progress.WonCount);
+            Assert.That(early.Traits.Get(TraitId.Conduction).P1, Is.EqualTo(1.20));
+            Assert.That(early.Boost.Enabled, Is.True);
+            Assert.That(early.LassoOn, Is.False);
+            progress.RecordWin("BE");
+            Assert.That(progress.WonCount, Is.EqualTo(4));
+            progress.RecordWin("PT");
+            Assert.That(PowerSettings.Resolve(false, progress.WonCount).LassoOn, Is.True);
+            CampaignPowers.SetValue(PowerIds.Conduction, speed, progress.WonCount, 1.15);
+            Assert.That(CampaignPowers.GetValue(PowerIds.Conduction, speed, progress.WonCount), Is.EqualTo(1.15));
+            Assert.That(CampaignPowers.GetValue(PowerIds.Conduction, speed, 11), Is.EqualTo(1.20));
+            PowerSettings.ResetToDefaults();
+            Assert.That(CampaignPowers.GetValue(PowerIds.Conduction, speed, 11), Is.EqualTo(1.25));
+            var late = PowerSettings.Resolve(false, 30);
+            Assert.That(late.Traits.Get(TraitId.Propagation).P1, Is.EqualTo(5));
+            Assert.That(late.Traits.Get(TraitId.Propagation).P2, Is.EqualTo(2));
+            Assert.That(late.Traits.Get(TraitId.KillInheritance).P1, Is.EqualTo(0.40));
+        }
+        finally
+        {
+            SaveData.MemoryOnly = memoryOnly;
+        }
+    }
+
+    [Test]
+    public void CampaignPowers_OnlyTheFirstCountedWinGrantsARewardForTheNextRound()
+    {
+        bool memoryOnly = SaveData.MemoryOnly;
+        SaveData.MemoryOnly = true;
+        EuropeProgress.StorageKey = TestKey;
+        EuropeProgress.ResetProgress();
+        try
+        {
+            var france = EuropeCatalog.Load().countries.Single(c => c.code == "FR");
+            var first = GameSession.CreateRound(1, true, france);
+            try
+            {
+                Assert.That(first.Traits.Get(TraitId.Conduction), Is.Null);
+                Assert.That(first.Sim.Config.LassoEnabled, Is.False);
+                Assert.That(EuropeProgress.OnRoundResults(first, new HumanOutcome { Rank = 2 }, france), Is.Null);
+                var won = new HumanOutcome { Rank = 1 };
+                Assert.That(EuropeProgress.OnRoundResults(first, won, france)?.PowerId, Is.EqualTo(PowerIds.Conduction));
+                Assert.That(EuropeProgress.OnRoundResults(first, won, france), Is.Null);
+            }
+            finally { first.Close(); }
+            var next = GameSession.CreateRound(2, true, france);
+            try { Assert.That(next.Traits.Get(TraitId.Conduction).P1, Is.EqualTo(1.15)); }
+            finally { next.Close(); }
+        }
+        finally { SaveData.MemoryOnly = memoryOnly; }
+    }
+
     private static string Walk(out int steps)
     {
         var p = new EuropeProgression(Graph);

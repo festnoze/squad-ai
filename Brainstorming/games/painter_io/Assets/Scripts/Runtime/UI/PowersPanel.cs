@@ -43,6 +43,11 @@ namespace PainterIO.Runtime
         private readonly List<RectTransform> boxes = new List<RectTransform>();
         private readonly List<PowerRowView> rows = new List<PowerRowView>();
         private readonly List<KeyValuePair<Text, PowerGroup>> groupTitles = new List<KeyValuePair<Text, PowerGroup>>();
+        private readonly GameObject helpOverlay;
+        private readonly RectTransform helpDialog;
+        private readonly Text helpTitle, helpDescription, helpCloseLabel;
+        private readonly PowerDemoPlayer helpDemo;
+        private PowerDef helpPower;
         private float widthSeen = -1f;
 
         public PowersPanel(UiRoot root) : base(root, "Powers", UiRoot.MenuOrder + 2)
@@ -132,10 +137,52 @@ namespace PainterIO.Runtime
                 }
                 float rowHeight = PowerRowView.HeightOf(def);
                 RectTransform rowBox = Box("Row" + def.Id, y, rowHeight);
-                rows.Add(new PowerRowView(rowBox, def));
+                rows.Add(new PowerRowView(rowBox, def, () => OpenHelp(def)));
                 y += rowHeight + RowGap;
             }
             content.sizeDelta = new Vector2(0f, y + EndPadding);
+
+            // One reusable modal. It is a later sibling than the list, so its backdrop captures all underlying taps.
+            Image backdrop = UiKit.FullScreen(Safe, "Power help backdrop", UiKit.WithAlpha(UiKit.Navy, 0.86f), true);
+            Button backdropButton = backdrop.gameObject.AddComponent<Button>();
+            backdropButton.targetGraphic = backdrop;
+            UiKit.Wire(backdropButton, "Close power help", CloseHelp);
+            helpOverlay = backdrop.gameObject;
+            helpDialog = UiKit.Rect("Power help dialog", backdrop.transform);
+            UiKit.Place(helpDialog, UiKit.Center, Vector2.zero, new Vector2(880f, 1050f));
+            Image dialogBg = UiKit.Rounded(helpDialog, "Background", new Color32(0x22, 0x2F, 0x57, 0xFF), 48f, true);
+            UiKit.Stretch(dialogBg.rectTransform);
+            // Consume clicks on the dialog itself instead of letting them close the backdrop.
+            Button dialogBlocker = dialogBg.gameObject.AddComponent<Button>();
+            dialogBlocker.targetGraphic = dialogBg;
+            dialogBlocker.transition = Selectable.Transition.None;
+            dialogBlocker.navigation = new Navigation { mode = Navigation.Mode.None };
+            helpTitle = UiKit.Label(helpDialog, "Title", 56, UiKit.Light, TextAnchor.MiddleCenter, true, true);
+            helpTitle.resizeTextForBestFit = true;
+            helpTitle.resizeTextMinSize = 34;
+            helpTitle.resizeTextMaxSize = 56;
+            UiKit.Place(helpTitle.rectTransform, UiKit.TopCenter, new Vector2(0f, -72f), new Vector2(760f, 100f));
+
+            Image videoBg = UiKit.Rounded(helpDialog, "Video background", UiKit.Navy, 24f);
+            UiKit.Place(videoBg.rectTransform, UiKit.TopCenter, new Vector2(0f, -328f), new Vector2(768f, 432f));
+            RectTransform videoRect = UiKit.Rect("Power demo", videoBg.transform);
+            UiKit.Stretch(videoRect);
+            videoRect.offsetMin = new Vector2(6f, 6f);
+            videoRect.offsetMax = new Vector2(-6f, -6f);
+            var video = videoRect.gameObject.AddComponent<RawImage>();
+            video.raycastTarget = false;
+            helpDemo = PowerDemoPlayer.Attach(video);
+
+            helpDescription = UiKit.Paragraph(helpDialog, "Description", 36, UiKit.Light, TextAnchor.MiddleCenter, 760f);
+            helpDescription.verticalOverflow = VerticalWrapMode.Truncate;
+            helpDescription.resizeTextForBestFit = true;
+            helpDescription.resizeTextMinSize = 24;
+            helpDescription.resizeTextMaxSize = 36;
+            UiKit.Place(helpDescription.rectTransform, UiKit.Center, new Vector2(0f, -155f), new Vector2(760f, 245f));
+            Button closeHelp = UiKit.Btn(helpDialog, "Close", new Vector2(360f, 104f), UiKit.NavyLight, 52f, 40,
+                                         UiKit.Light, CloseHelp, out helpCloseLabel);
+            UiKit.Place((RectTransform)closeHelp.transform, UiKit.BottomCenter, new Vector2(0f, 80f), new Vector2(360f, 104f));
+            helpOverlay.SetActive(false);
         }
 
         /// <summary>The rows of the list, in table order (tests).</summary>
@@ -179,6 +226,36 @@ namespace PainterIO.Runtime
             widthSeen = -1f;   // refit the rows to the safe area on the first tick
         }
 
+        protected override void OnHide() => CloseHelp();
+
+        /// <summary>Whether an explanation modal is currently displayed.</summary>
+        public bool HelpOpen => helpOverlay.activeSelf;
+
+        private void OpenHelp(PowerDef def)
+        {
+            helpPower = def;
+            RelabelHelp();
+            helpOverlay.SetActive(true);
+            helpDemo.Show(def.Id);
+            UiKit.Deselect();
+        }
+
+        public void CloseHelp()
+        {
+            helpDemo.Stop();
+            helpOverlay.SetActive(false);
+            helpPower = null;
+            UiKit.Deselect();
+        }
+
+        private void RelabelHelp()
+        {
+            helpCloseLabel.text = Strings.Get("options.close");
+            if (helpPower == null) return;
+            helpTitle.text = Strings.Get(helpPower.NameKey);
+            helpDescription.text = PowerHelpContent.Description(helpPower.Id);
+        }
+
         public override void Relabel()
         {
             title.text = Strings.Get("powers.title");
@@ -189,12 +266,16 @@ namespace PainterIO.Runtime
             for (int g = 0; g < groupTitles.Count; g++) groupTitles[g].Key.text = Strings.Get(GroupKey(groupTitles[g].Value));
             for (int r = 0; r < rows.Count; r++) rows[r].Relabel();
             RefreshPresets();
+            RelabelHelp();
         }
 
         public override void Tick(float dt)
         {
             FitWidth();
             if (!Visible) return;
+            float scale = Mathf.Min(1f, Mathf.Max(0.01f, (Safe.rect.width - 40f) / 880f),
+                                    Mathf.Max(0.01f, (Safe.rect.height - 40f) / 1050f));
+            helpDialog.localScale = new Vector3(scale, scale, 1f);
             for (int r = 0; r < rows.Count; r++) rows[r].Tick(dt);
         }
 
@@ -226,6 +307,7 @@ namespace PainterIO.Runtime
 
         private void OnBack()
         {
+            if (HelpOpen) { CloseHelp(); return; }
             if (Root != null) Root.ClosePowers();
         }
 
@@ -326,7 +408,7 @@ namespace PainterIO.Runtime
             return HeaderHeight + count * ValueLineHeight + (count > 0 ? BottomPad : 0f);
         }
 
-        public PowerRowView(RectTransform root, PowerDef def)
+        public PowerRowView(RectTransform root, PowerDef def, UnityEngine.Events.UnityAction showHelp = null)
         {
             Def = def;
             string id = def.Id;
@@ -340,13 +422,20 @@ namespace PainterIO.Runtime
             UiKit.Place(icon.rectTransform, UiKit.Center, Vector2.zero, new Vector2(58f, 58f));
 
             // Name and description between the icon and the switch.
-            float rightSpace = def.HasSwitch ? Inset + UiSwitch.Width + 16f : Inset;
+            float rightSpace = (def.HasSwitch ? Inset + UiSwitch.Width + 16f : Inset) + 90f;
             nameText = UiKit.Label(root, "Name", 44, UiKit.Light, TextAnchor.MiddleLeft, false);
             FitText(nameText, 28, 44);
             Fill(nameText.rectTransform, TextLeft, rightSpace, 14f, 70f);
             descText = UiKit.Label(root, "Desc", 28, UiKit.WithAlpha(UiKit.Light, 0.72f), TextAnchor.UpperLeft, false);
             FitText(descText, 20, 28);
             Fill(descText.rectTransform, TextLeft, rightSpace, 74f, 142f);
+
+            Button help = UiKit.Btn(root, "Info", new Vector2(74f, 74f), UiKit.NavyLight, 37f, 46,
+                                     UiKit.Light, showHelp, out Text helpLabel);
+            helpLabel.text = "i";
+            float helpRight = def.HasSwitch ? Inset + UiSwitch.Width + 16f : Inset;
+            UiKit.Place((RectTransform)help.transform, UiKit.TopRight,
+                        new Vector2(-(helpRight + 37f), -75f), new Vector2(74f, 74f));
 
             if (def.HasSwitch)
             {
@@ -443,8 +532,16 @@ namespace PainterIO.Runtime
         /// <summary>Redraws the row from PowerSettings: switch, dimming, numbers, enabled steppers, selected option.</summary>
         public void Refresh()
         {
-            bool on = Def.HasSwitch ? PowerSettings.IsOn(Def.Id) : true;
+            int wins = EuropeProgress.Current.WonCount;
+            int unlockAt = CampaignPowers.UnlockAt(Def.Id);
+            bool unlocked = wins >= unlockAt;
+            bool needsSelfCross = Def.Id == PowerIds.Lasso && !PowerSettings.IsOn(PowerIds.SelfCross);
+            bool on = unlocked && (!Def.HasSwitch || PowerSettings.IsOn(Def.Id));
+            descText.text = unlocked
+                ? Strings.Get(needsSelfCross ? "power.lasso_requires_selfcross" : Def.DescKey)
+                : Strings.Format("power.campaign.locked", unlockAt);
             if (sw != null) sw.Set(on);
+            if (sw != null) sw.Rect.GetComponent<UnityEngine.UI.Button>().interactable = unlocked && !needsSelfCross;
             bool plainSwitch = Def.Kind == PowerKind.Switch || Def.Kind == PowerKind.SwitchWithValues;
             icon.color = UiKit.WithAlpha(UiKit.Light, plainSwitch && !on ? 0.5f : 1f);
             if (valuesGroup != null)
@@ -452,23 +549,25 @@ namespace PainterIO.Runtime
                 // A switched-off power keeps its values readable (dimmed) and editable.
                 bool active = Def.Kind != PowerKind.SwitchWithValues || on;
                 valuesGroup.alpha = active ? 1f : DimmedAlpha;
-                valuesGroup.interactable = true;
+                valuesGroup.interactable = unlocked;
             }
             for (int k = 0; k < lines.Count; k++)
             {
                 Line line = lines[k];
-                double v = PowerSettings.GetValue(Def.Id, line.Value.Id);
-                line.Number.text = PowerSettings.FormatValue(line.Value, v);
-                line.Minus.interactable = v > line.Value.Min + 1e-6;
-                line.Plus.interactable = v < line.Value.Max - 1e-6;
+                var (min, max, _) = CampaignPowers.Range(Def.Id, line.Value, wins);
+                double v = CampaignPowers.GetValue(Def.Id, line.Value, wins);
+                line.Number.text = unlocked ? PowerSettings.FormatValue(line.Value, v) : "—";
+                line.Minus.interactable = unlocked && v > min + 1e-6;
+                line.Plus.interactable = unlocked && v < max - 1e-6;
             }
             if (segments != null) segments.Select(PowerSettings.GetChoice(Def.Id));
         }
 
         private void Step(PowerValue value, int direction)
         {
-            double current = PowerSettings.GetValue(Def.Id, value.Id);
-            PowerSettings.SetValue(Def.Id, value.Id, current + direction * value.Step);
+            int wins = EuropeProgress.Current.WonCount;
+            double current = CampaignPowers.GetValue(Def.Id, value, wins);
+            CampaignPowers.SetValue(Def.Id, value, wins, current + direction * value.Step);
         }
 
         private static Button MakeStep(RectTransform parent, string name, string glyph, Vector2 pos, UnityEngine.Events.UnityAction onClick)

@@ -27,6 +27,8 @@ namespace PainterIO.Tests
         public IEnumerator SetUpGame()
         {
             savedMemoryOnly = SaveData.MemoryOnly;
+            SaveData.MemoryOnly = true;
+            SaveData.AutoZoomOn = false;
             ownErrors.Clear();
             if (GameDirector.Instance != null)
             {
@@ -97,6 +99,132 @@ namespace PainterIO.Tests
         // ------------------------------------------------------------------------------------------------------------
 
         [UnityTest]
+        public IEnumerator Camera_AutoZoomStartsAtTwoAndManualInputTakesOver()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            SaveData.MemoryOnly = true;
+            SaveData.AutoZoomOn = true;
+            GameDirector d = Boot();
+            yield return StartRealRound(d);
+            yield return null;
+            CameraRig rig = CameraRig.Current;
+            Assert.AreEqual(2f, rig.AutomaticZoom, 0.01f);
+            Assert.AreEqual(CameraRig.MagnifiedViewScale(CameraRig.BaseOrthoSize(rig.Camera.aspect), 2f),
+                            rig.Camera.orthographicSize, 0.02f);
+            Press(keyboard.downArrowKey);
+            yield return null;
+            Assert.IsFalse(SaveData.AutoZoomOn, "manual zoom switches automatic mode off");
+            Assert.LessOrEqual(SaveData.CameraZoom, 2f);
+            Release(keyboard.downArrowKey);
+            Assert.IsEmpty(ownErrors, string.Join("\n", ownErrors));
+        }
+
+        [UnityTest]
+        public IEnumerator Camera_AutoZoomTracksNearbyRivalAndWidensWhenAlone()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            SaveData.AutoZoomOn = true;
+            GameDirector d = Boot();
+            yield return StartRealRound(d);
+            var sim = d.Session.Sim;
+            for (int i = 0; i < 65 && !sim.Ended; i++) sim.Step();
+            Assert.GreaterOrEqual(sim.Time, 1.0);
+            var player = sim.Players[d.Session.HumanIndex];
+            player.Pos = player.PrevPos = new PainterIO.Core.Vec2d(0, 0);
+            int rivalIndex = -1;
+            for (int i = 0; i < sim.Players.Count; i++)
+            {
+                if (i == d.Session.HumanIndex) continue;
+                sim.Players[i].Pos = sim.Players[i].PrevPos = new PainterIO.Core.Vec2d(25, 25);
+                if (sim.Players[i].Alive) rivalIndex = i;
+            }
+            Assert.GreaterOrEqual(rivalIndex, 0);
+            CameraRig rig = CameraRig.Current;
+            var step = typeof(CameraRig).GetMethod("Step", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            for (int i = 0; i < 100; i++) step.Invoke(rig, new object[] { 0.05f });
+            Assert.AreEqual(CameraRig.ZoomFromPreviousScale(1f), rig.AutomaticZoom, 0.01f, "no nearby rival widens to the previous x1 view");
+
+            sim.Players[rivalIndex].Pos = sim.Players[rivalIndex].PrevPos = new PainterIO.Core.Vec2d(1, 0);
+            for (int i = 0; i < 100; i++) step.Invoke(rig, new object[] { 0.05f });
+            Assert.Greater(rig.AutomaticZoom, 2f, "a nearby rival permits a closer view");
+            Vector3 rival = rig.Camera.WorldToViewportPoint(new Vector3(1, 0, 0));
+            Assert.That(rival.x, Is.InRange(0f, 1f));
+            Assert.That(rival.y, Is.InRange(0f, 1f));
+            sim.Players[rivalIndex].Pos = sim.Players[rivalIndex].PrevPos = new PainterIO.Core.Vec2d(24, 0);
+            for (int i = 0; i < 160; i++) step.Invoke(rig, new object[] { 0.05f });
+            Assert.Less(rig.AutomaticZoom, CameraRig.ZoomFromPreviousScale(1f), "a rival beyond the old radius is anticipated");
+            Assert.GreaterOrEqual(rig.AutomaticZoom, 1f);
+            Vector3 playerOnScreen = rig.Camera.WorldToViewportPoint(Vector3.zero);
+            rival = rig.Camera.WorldToViewportPoint(new Vector3(24, 0, 0));
+            Assert.That(playerOnScreen.x, Is.InRange(0.4f, 0.6f));
+            player.Pos = player.PrevPos = new PainterIO.Core.Vec2d(31, 0);
+            for (int i = 0; i < sim.Players.Count; i++)
+                if (i != d.Session.HumanIndex && i != rivalIndex)
+                    sim.Players[i].Pos = sim.Players[i].PrevPos = new PainterIO.Core.Vec2d(-25, -25);
+            sim.Players[rivalIndex].Pos = sim.Players[rivalIndex].PrevPos = new PainterIO.Core.Vec2d(7, 0);
+            for (int i = 0; i < 160; i++)
+            {
+                step.Invoke(rig, new object[] { 0.05f });
+                Vector3 current = rig.Camera.WorldToViewportPoint(new Vector3(31, 0, 0));
+                Assert.That(current.x, Is.InRange(0.4f, 0.6f), "player remains centered through the transition");
+                Assert.That(current.y, Is.InRange(0.4f, 0.6f));
+            }
+            playerOnScreen = rig.Camera.WorldToViewportPoint(new Vector3(31, 0, 0));
+            rival = rig.Camera.WorldToViewportPoint(new Vector3(7, 0, 0));
+            Assert.That(playerOnScreen.x, Is.InRange(0.4f, 0.6f), "player stays central near the arena boundary");
+            Assert.IsEmpty(ownErrors, string.Join("\n", ownErrors));
+        }
+
+        [UnityTest]
+        public IEnumerator Keyboard_VerticalArrowsAdjustZoomWithoutSteering()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            GameDirector d = Boot();
+            yield return StartRealRound(d);
+            SaveData.MemoryOnly = true;
+            SaveData.CameraZoom = 1.5f;
+            double? heading = d.Session.HumanController.Desired;
+
+            Press(keyboard.upArrowKey);
+            float until = Time.realtimeSinceStartup + 0.15f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            Release(keyboard.upArrowKey);
+            yield return null;
+            float zoomed = SaveData.CameraZoom;
+            Assert.Greater(zoomed, 1.5f);
+            Assert.AreEqual(heading, d.Session.HumanController.Desired, "zoom does not change heading");
+
+            Press(keyboard.downArrowKey);
+            until = Time.realtimeSinceStartup + 0.15f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            Release(keyboard.downArrowKey);
+            yield return null;
+            Assert.Less(SaveData.CameraZoom, zoomed);
+
+            SaveData.CameraZoom = SaveData.MaxCameraZoom;
+            Press(keyboard.upArrowKey);
+            yield return null;
+            Assert.AreEqual(SaveData.MaxCameraZoom, SaveData.CameraZoom);
+            Release(keyboard.upArrowKey);
+            yield return null;
+            SaveData.CameraZoom = SaveData.MinCameraZoom;
+            Press(keyboard.downArrowKey);
+            yield return null;
+            Assert.AreEqual(SaveData.MinCameraZoom, SaveData.CameraZoom);
+            Release(keyboard.downArrowKey);
+            yield return null;
+            Press(keyboard.upArrowKey);
+            d.SetPaused(true);
+            SaveData.CameraZoom = 1.5f;
+            yield return null;
+            Assert.AreEqual(1.5f, SaveData.CameraZoom, "zoom is unchanged while paused");
+            Release(keyboard.upArrowKey);
+            Assert.IsEmpty(ownErrors, string.Join("\n", ownErrors));
+        }
+
+        [UnityTest]
         public IEnumerator Keyboard_EightDirectionsReleaseTheGateAndEscapeTogglesThePause()
         {
             LogAssert.ignoreFailingMessages = true;
@@ -121,17 +249,20 @@ namespace PainterIO.Tests
             AssertHeading(Math.PI * 0.25, s.HumanController.Desired, "right + W");
 
             Release(keyboard.rightArrowKey);
+            yield return null;
             Release(keyboard.wKey);
             yield return null;
             yield return null;
-            AssertHeading(Math.PI * 0.25, s.HumanController.Desired, "released keys keep the course");
+            AssertHeading(Math.PI * 0.5, s.HumanController.Desired, "released keys keep the last course");
             Assert.IsNull(SteeringInput.Current.LastWrittenHeading, "nothing written without input");
 
-            Press(keyboard.downArrowKey);
+            Press(keyboard.sKey);
+            yield return null;
             Press(keyboard.leftArrowKey);
             yield return null;
             AssertHeading(-Math.PI * 0.75, s.HumanController.Desired, "down-left");
-            Release(keyboard.downArrowKey);
+            Release(keyboard.sKey);
+            yield return null;
             Release(keyboard.leftArrowKey);
             yield return null;
 
@@ -278,14 +409,17 @@ namespace PainterIO.Tests
             yield return null;
             Assert.AreEqual(1.56f, SaveData.CameraZoom, 0.01f);
             yield return null;
-            Assert.AreEqual(CameraRig.BaseOrthoSize(CameraRig.Current.Camera.aspect) / 1.56f,
+            Assert.AreEqual(CameraRig.MagnifiedViewScale(CameraRig.BaseOrthoSize(CameraRig.Current.Camera.aspect), 1.56f),
                             CameraRig.Current.Camera.orthographicSize, 0.02f, "camera follows the precise zoom");
             AssertHeading(-Math.PI * 0.5, s.HumanController.Desired, "pinching keeps the course");
             MoveTouch(2, p0 + new Vector2(180f, 20f));
             yield return null;
             Assert.AreEqual(1.2f, SaveData.CameraZoom, 0.01f, "pinching inward zooms out");
+            MoveTouch(2, p0 + new Vector2(75f, -50f));
+            yield return null;
+            Assert.AreEqual(1f, SaveData.CameraZoom, 0.01f, "pinching stops at x1");
 
-            EndTouch(2, p0 + new Vector2(180f, 20f));
+            EndTouch(2, p0 + new Vector2(75f, -50f));
             yield return null;
             MoveTouch(1, p0 + new Vector2(100f, -100f));
             yield return null;
@@ -320,14 +454,14 @@ namespace PainterIO.Tests
             Assert.IsTrue(cam.orthographic);
             Assert.AreEqual(-50f, cam.transform.position.z, 1e-4f);
             Assert.AreEqual(0, cam.cullingMask & (1 << LiquidLayers.Field), "the field layer is never drawn by the main camera");
-            Assert.AreEqual(CameraRig.BaseOrthoSize(cam.aspect) / SaveData.CameraZoom, cam.orthographicSize, 1e-3f, "configured view at rest");
+            Assert.AreEqual(CameraRig.MagnifiedViewScale(CameraRig.BaseOrthoSize(cam.aspect), SaveData.CameraZoom), cam.orthographicSize, 1e-3f, "configured view at rest");
             Vector2 human = s.RenderPos(s.HumanIndex);
             Assert.IsTrue(rig.ViewRect.Contains(human), "the human is in view at the round start");
 
-            Press(keyboard.upArrowKey);
+            Press(keyboard.wKey);
             float t0 = Time.realtimeSinceStartup;
             while (s.Sim.Time < 1.5 && Time.realtimeSinceStartup - t0 < 10f) yield return null;
-            Release(keyboard.upArrowKey);
+            Release(keyboard.wKey);
             yield return null;
             human = s.RenderPos(s.HumanIndex);
             Rect view = rig.ViewRect;

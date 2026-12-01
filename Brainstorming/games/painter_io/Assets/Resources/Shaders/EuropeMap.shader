@@ -52,12 +52,13 @@ Shader "PainterIO/EuropeMap"
             {
                 Varyings output;
                 float3 position = input.positionOS.xyz;
-                float phase = input.uv.x * 10.0 - _Time.y * 4.0 + input.uv.y + _Phase;
-                position.z += _Wave * 0.23 * input.uv.x * sin(phase);
-                position.y += _Wave * 0.09 * input.uv.x * cos(phase);
+                float phase = input.uv.x * 8.0 - _Time.y * 2.6 + input.uv.y * 0.7 + _Phase;
+                float flutter = sin(phase * 1.8 + input.uv.y * 2.0) * 0.035;
+                position.z += _Wave * input.uv.x * (0.17 * sin(phase) + flutter);
+                position.y += _Wave * 0.045 * input.uv.x * cos(phase);
                 output.positionCS = TransformObjectToHClip(position);
                 output.uv = input.uv;
-                output.color = lerp(input.color.rgb, (0.88 + 0.12 * cos(phase)).xxx, _Wave) * _Tint.rgb;
+                output.color = lerp(input.color.rgb, (0.91 + 0.09 * cos(phase) + 0.025 * sin(phase * 1.8)).xxx, _Wave) * _Tint.rgb;
                 return output;
             }
 

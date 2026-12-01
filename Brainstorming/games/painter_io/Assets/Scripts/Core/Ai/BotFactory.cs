@@ -40,7 +40,7 @@ namespace PainterIO.Core
             BotStyle style = attract ? demo[slot % demo.Length] : real[(slot - 1 + real.Length) % real.Length];
             BotPersonality personality = BotPersonality.Preset(style);
             if (gentle) personality.HumanAttackScale = 0.3;
-            return new BotController(personality, seed);
+            return new BotController(personality, seed, difficulty);
         }
 
         /// <summary>Rule v2.0: below this difficulty the line-up has no hunter (Auto stays under it for the first 18 won countries).</summary>

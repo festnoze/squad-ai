@@ -1,5 +1,14 @@
 # Europe country progression
 
+## Current map presentation
+
+The country data and playable outlines are unchanged. The map is rendered on a curved local globe surface, with a
+matching curved ocean; this is a regional approximation, not a full spherical Earth. Drag the map with the mouse or one
+finger, pinch with two fingers, and hold Up/Down on the keyboard to zoom. A tap selects a country; drags and pinches do
+not. The smaller Back button sits beside Play this country. Unlocked countries show their national flag; conquered
+countries keep the same flag and gain a gold crown and a subtle gold glow at the pole's base. Locked countries have no
+flag. This presentation supersedes the older medal descriptions below.
+
 Designer request: "once a win on a country unlocks the right to select 2 new countries, adjacent to the won country when
 possible; the other countries stay disabled; for unlocked countries not yet won, make a 3D animated flag float, printed
 with the colors of that country's flag."
@@ -46,6 +55,19 @@ first) at the 15 min limit. The default round time (15 min) is not a "modified t
 **Invariant**: the playable pool (unlocked, not won) never becomes empty before all 46 countries are won. Each first win
 removes one country from the pool and adds `min(2, locked)`; the full campaign walk test wins the first pool country 46
 times in a row.
+
+### Power rewards
+
+Each first counted win awards the next entry of `CampaignPowers`, regardless of the path through Europe. The map shows
+the next reward and the results show the power unlocked or upgraded. The first 30 conquests introduce nine powers with
+smaller upgrades between the larger milestones. Conquests 31–46 continue to improve those powers. The campaign uses the
+won-country count already present in the save, so older campaigns receive the tiers they have reached and replays cannot
+repeat rewards.
+
+Country rounds resolve their powers at the start of the round. The existing match-wide rules apply once a power is
+unlocked. The player can switch off unlocked powers and adjust their parameters within the earned range. Ordinary game
+rules and options remain available. Campaign power values default to the strongest earned setting. Presets and default
+settings can restore that value, and cannot change the campaign's unlocks.
 
 ## Code
 

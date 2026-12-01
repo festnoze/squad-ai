@@ -20,6 +20,7 @@ namespace PainterIO.Runtime
     public static class SaveData
     {
         public const string Prefix = "pio.";
+        public const bool DefaultAutoZoomOn = true;
         public const float DefaultCameraZoom = 2f;
         public const float MinCameraZoom = 1f, MaxCameraZoom = 3f;
 
@@ -39,6 +40,8 @@ namespace PainterIO.Runtime
 
         private static readonly BoolPref soundOn = new BoolPref("SoundOn", true);
         private static readonly BoolPref hapticsOn = new BoolPref("HapticsOn", true);
+        private static readonly BoolPref autoZoomOn = new BoolPref("AutoZoomOn", DefaultAutoZoomOn);
+        private static readonly BoolPref charactersOn = new BoolPref("CharactersOn", true);
         private static readonly IntPref language = new IntPref("Language", 0, 0, 1);
         private static readonly IntPref quality = new IntPref("Quality", 0, 0, 3);
         private static readonly IntPref colorIndex = new IntPref("ColorIndex", 0, 0, 3);
@@ -56,7 +59,7 @@ namespace PainterIO.Runtime
         private static readonly BoolPref biomeRulesOn = new BoolPref("BiomeRulesOn", true);
         private static readonly StringPref traitMatrix = new StringPref("TraitMatrix", "", BiomeTraitTable.CanonicalMatrix);
         private static readonly IntPref countryScale = new IntPref("CountryScale", global::PainterIO.Runtime.CountryScale.Default, 1, 8);
-        private static readonly FloatPref cameraZoom = new FloatPref("CameraZoomPrecise", DefaultCameraZoom, MinCameraZoom, MaxCameraZoom);
+        private static readonly FloatPref cameraZoom = new FloatPref("CameraZoomV3", DefaultCameraZoom, MinCameraZoom, MaxCameraZoom);
         private static bool cameraZoomMigrated;
 
         /// <summary>
@@ -69,7 +72,7 @@ namespace PainterIO.Runtime
             set => Set(countryScale, global::PainterIO.Runtime.CountryScale.Snap(value));
         }
 
-        /// <summary>Gameplay camera magnification, from 1 to 3.</summary>
+        /// <summary>Gameplay zoom, from 1 to 3.</summary>
         public static float CameraZoom
         {
             get
@@ -79,8 +82,15 @@ namespace PainterIO.Runtime
                     cameraZoomMigrated = true;
                     try
                     {
-                        if (!PlayerPrefs.HasKey(Prefix + "CameraZoomPrecise") && PlayerPrefs.HasKey(Prefix + "CameraZoom"))
-                            cameraZoom.Set(PlayerPrefs.GetInt(Prefix + "CameraZoom", (int)DefaultCameraZoom));
+                        if (!PlayerPrefs.HasKey(Prefix + "CameraZoomV3"))
+                        {
+                            if (PlayerPrefs.HasKey(Prefix + "CameraZoomRescaled"))
+                                cameraZoom.Set(CameraRig.ZoomFromPreviousScale(PlayerPrefs.GetFloat(Prefix + "CameraZoomRescaled")));
+                            else if (PlayerPrefs.HasKey(Prefix + "CameraZoomPrecise"))
+                                cameraZoom.Set(CameraRig.ZoomForMagnification(PlayerPrefs.GetFloat(Prefix + "CameraZoomPrecise")));
+                            else if (PlayerPrefs.HasKey(Prefix + "CameraZoom"))
+                                cameraZoom.Set(CameraRig.ZoomForMagnification(PlayerPrefs.GetInt(Prefix + "CameraZoom")));
+                        }
                     }
                     catch (Exception) { }
                 }
@@ -88,6 +98,9 @@ namespace PainterIO.Runtime
             }
             set { cameraZoomMigrated = true; Set(cameraZoom, value); }
         }
+
+        public static bool AutoZoomOn { get => autoZoomOn.Get(); set => Set(autoZoomOn, value); }
+        public static bool CharactersOn { get => charactersOn.Get(); set => Set(charactersOn, value); }
 
         /// <summary>Default true.</summary>
         public static bool SoundOn { get => soundOn.Get(); set => Set(soundOn, value); }
@@ -220,6 +233,29 @@ namespace PainterIO.Runtime
             RaiseChanged();
         }
 
+        /// <summary>Restore game options and powers to their defaults.</summary>
+        public static void ResetOptionsAndPowers()
+        {
+            Batch(() =>
+            {
+                SoundOn = true;
+                HapticsOn = true;
+                AutoZoomOn = DefaultAutoZoomOn;
+                CharactersOn = true;
+                CameraZoom = DefaultCameraZoom;
+                Strings.Language = Strings.French;
+                Quality = 0;
+                ColorIndex = 0;
+                Biome = 0;
+                RoundSeconds = DefaultRoundSeconds;
+                RingDelay = (float)Tuning.LassoFirstSpawn;
+                CountryScale = global::PainterIO.Runtime.CountryScale.Default;
+                BiomeRulesOn = true;
+                TraitMatrix = "";
+                PowerSettings.ResetToDefaults();
+            });
+        }
+
         /// <summary>PlayerPrefs.Save: when Options close, when Results appear, on OnApplicationPause(true).</summary>
         public static void Flush()
         {
@@ -240,11 +276,11 @@ namespace PainterIO.Runtime
         /// </summary>
         public static void ReloadCache()
         {
-            soundOn.Invalidate(); hapticsOn.Invalidate(); language.Invalidate();
+            soundOn.Invalidate(); hapticsOn.Invalidate(); autoZoomOn.Invalidate(); language.Invalidate();
             quality.Invalidate(); colorIndex.Invalidate(); biome.Invalidate(); bestArea.Invalidate(); wins.Invalidate();
             roundsPlayed.Invalidate(); tutExitDone.Invalidate(); tutCutDone.Invalidate(); tutLassoDone.Invalidate();
             tutSelfCrossDone.Invalidate(); roundSeconds.Invalidate(); ringDelay.Invalidate();
-            biomeRulesOn.Invalidate(); traitMatrix.Invalidate(); countryScale.Invalidate(); cameraZoom.Invalidate();
+            biomeRulesOn.Invalidate(); traitMatrix.Invalidate(); countryScale.Invalidate(); cameraZoom.Invalidate(); charactersOn.Invalidate();
             cameraZoomMigrated = false;
             foreach (BoolPref p in powerBools.Values) p.Invalidate();
             foreach (FloatPref p in powerFloats.Values) p.Invalidate();

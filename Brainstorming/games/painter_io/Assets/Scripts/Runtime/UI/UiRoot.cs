@@ -138,8 +138,10 @@ namespace PainterIO.Runtime
             if (director == null || director.State != GameState.Menu) return false;
             if (backFrame == Time.frameCount) return true;
             backFrame = Time.frameCount;
-            if (powersOpen) ClosePowers();
+            if (powersOpen && Powers != null && Powers.HelpOpen) Powers.CloseHelp();
+            else if (powersOpen) ClosePowers();
             else if (europeOpen) CloseEurope();
+            else if (optionsOpen && Settings != null && Settings.ResetConfirmationOpen) Settings.CancelReset();
             else if (optionsOpen) CloseOptions();
             else if (quitOpen) HideQuitPanel();
             else

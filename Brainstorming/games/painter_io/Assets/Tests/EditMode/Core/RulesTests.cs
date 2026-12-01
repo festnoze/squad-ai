@@ -757,8 +757,46 @@ namespace PainterIO.Tests
             Assert.AreEqual(pocket.Cells.Length, sim.Players[0].Pocket.Count);
         }
 
+        [Test]
+        public void SelfCrossEliminatesEvenForTinyInvalidLassoLoop()
+        {
+            var b = new SimBuilder(60);
+            b.Config.SelfCrossAllowed = false;
+            b.AddDisc(V(-16, -16), 3.5, V(-16, -16), East, new ConstantHeadingController(East));
+            b.AddIdle(IdleCorners[1]);
+            Simulation sim = b.Build();
+            double y = H, x1 = 1.95, x2 = 2.0;
+            sim.DebugSetTrail(0, new[]
+            {
+                V(x2, 3 + H), V(x2, -3 + H), V(-3, -3 + H), V(-3, y + 0.2), V(x1, y + 0.2), V(x1, y - 0.2),
+                V(1.42, y - 0.2), V(1.42, y),
+            });
+            var log = new EventLog(sim);
+            RunUntilTime(sim, 0.5);
+            SimEvent eliminated = log.Single(SimEventType.Eliminated, 0);
+            Assert.AreEqual(EliminationCause.SelfCross, eliminated.Cause);
+            Assert.That(eliminated.Point.X, Is.EqualTo(x1).Within(1e-8));
+        }
+
         // ------------------------------------------------------------------------------------------------------------
         // R17 pending pocket (SimTestKit.PocketScenario, the S5 path)
+
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(144)]
+        public void SelfCrossEliminatesWhenDisabledAndDisablesLasso(int rate)
+        {
+            Simulation sim = PocketScenario(rate, false, out _, out _, false, false);
+            var log = new EventLog(sim);
+            Assert.IsFalse(sim.Config.LassoEnabled);
+            RunUntilTime(sim, 3.55);
+            Assert.IsFalse(sim.Players[0].Alive);
+            Assert.AreEqual(EliminationCause.SelfCross, sim.Players[0].Cause);
+            SimEvent eliminated = log.Single(SimEventType.Eliminated, 0);
+            Assert.That(eliminated.Time, Is.EqualTo(3.5).Within(1e-6));
+            Assert.AreEqual(EliminationCause.SelfCross, eliminated.Cause);
+            Assert.AreEqual(0, log.Count(SimEventType.LassoPocket));
+        }
 
         [Test]
         public void R17b_PendingPocketKeepsOwnersGivesNoSafetyAndItsContourIsExposed()

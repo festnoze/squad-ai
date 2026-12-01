@@ -24,6 +24,18 @@ namespace PainterIO.Runtime
 
         private readonly int player;
         private readonly FieldBlobDrawer neck;
+        private readonly GameObject portrait;
+        private readonly SpriteRenderer portraitRenderer;
+        private readonly Mesh faceMesh;
+        private readonly MeshRenderer faceRenderer;
+        private readonly MaterialPropertyBlock faceProperties = new MaterialPropertyBlock();
+        private const int FaceSegments = 12;
+        private readonly Vector3[] faceVertices = new Vector3[(FaceSegments + 1) * (FaceSegments + 1)];
+        private readonly Color[] faceColors = new Color[(FaceSegments + 1) * (FaceSegments + 1)];
+        private static readonly Sprite[] portraits = new Sprite[3];
+        private static readonly Texture2D[] faces = new Texture2D[3];
+        private static readonly string[] portraitNames = { "Liquid", "Fire", "Electric" };
+        private static readonly float[] faceCenterY = { .09f, -.015f, .075f };
 
         private bool detachShown;
         private float popStart = -100f;
@@ -37,6 +49,91 @@ namespace PainterIO.Runtime
         {
             this.player = player;
             neck = new FieldBlobDrawer("PearlNeck" + player, parent, blobMaterial);
+            portrait = new GameObject("PearlPortrait" + player);
+            portrait.transform.SetParent(parent, false);
+            portraitRenderer = portrait.AddComponent<SpriteRenderer>();
+            portraitRenderer.sortingOrder = 31;
+            portraitRenderer.enabled = false;
+
+            var face = new GameObject("PearlFace" + player);
+            face.transform.SetParent(portrait.transform, false);
+            face.transform.localPosition = new Vector3(0, 0, -.001f);
+            faceMesh = new Mesh { name = "PearlFaceMesh" + player };
+            faceMesh.MarkDynamic();
+            var uv = new Vector2[faceVertices.Length];
+            var triangles = new int[FaceSegments * FaceSegments * 6];
+            for (int y = 0; y <= FaceSegments; y++)
+                for (int x = 0; x <= FaceSegments; x++)
+                    uv[y * (FaceSegments + 1) + x] = new Vector2((float)x / FaceSegments, (float)y / FaceSegments);
+            int t = 0;
+            for (int y = 0; y < FaceSegments; y++)
+                for (int x = 0; x < FaceSegments; x++)
+                {
+                    int i = y * (FaceSegments + 1) + x;
+                    triangles[t++] = i; triangles[t++] = i + FaceSegments + 1; triangles[t++] = i + 1;
+                    triangles[t++] = i + 1; triangles[t++] = i + FaceSegments + 1; triangles[t++] = i + FaceSegments + 2;
+                }
+            faceMesh.vertices = faceVertices;
+            faceMesh.uv = uv;
+            faceMesh.triangles = triangles;
+            face.AddComponent<MeshFilter>().sharedMesh = faceMesh;
+            faceRenderer = face.AddComponent<MeshRenderer>();
+            faceRenderer.sharedMaterial = portraitRenderer.sharedMaterial;
+            faceRenderer.sortingOrder = 32;
+            faceRenderer.enabled = false;
+        }
+
+        private static Sprite Portrait(BiomeId biome)
+        {
+            int index = (int)biome;
+            if (index < 0 || index >= portraitNames.Length) return null;
+            if (portraits[index] == null)
+            {
+                Texture2D texture = Resources.Load<Texture2D>("BiomeCharacters/" + portraitNames[index] + "/Body");
+                if (texture != null)
+                    portraits[index] = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+                        new Vector2(.5f, .5f), texture.width);
+            }
+            return portraits[index];
+        }
+
+        private static Texture2D Face(BiomeId biome)
+        {
+            int index = (int)biome;
+            if (index < 0 || index >= portraitNames.Length) return null;
+            if (faces[index] == null)
+                faces[index] = Resources.Load<Texture2D>("BiomeCharacters/" + portraitNames[index] + "/Face");
+            return faces[index];
+        }
+
+        private void UpdateFace(Texture2D texture, BiomeId biome, Vector2 direction, Color tint)
+        {
+            // Narrow the leading side in both axes; blend continuously with the front view.
+            float aspect = (float)texture.height / texture.width;
+            // The fire character's flames and hands occupy more of its image than its round body.
+            bool fire = biome == BiomeId.Fire;
+            float size = fire ? .52f : .60f;
+            float travelX = fire ? .08f : .12f;
+            float travelY = fire ? .07f : .10f;
+            float sideways = Mathf.Abs(direction.x);
+            for (int y = 0; y <= FaceSegments; y++)
+                for (int x = 0; x <= FaceSegments; x++)
+                {
+                    int i = y * (FaceSegments + 1) + x;
+                    float u = (float)x / FaceSegments - .5f;
+                    float v = ((float)y / FaceSegments - .5f) * aspect;
+                    float perspective = 1f - 1.1f * direction.x * u;
+                    float projectedX = u - .8f * direction.x * u * u;
+                    faceVertices[i] = new Vector3(travelX * direction.x + size * projectedX * (1f - .12f * sideways),
+                        faceCenterY[(int)biome] + travelY * direction.y - .035f * sideways
+                        + .10f * direction.x * u + size * v * perspective * (1f - .22f * sideways), 0f);
+                    faceColors[i] = tint;
+                }
+            faceMesh.vertices = faceVertices;
+            faceMesh.colors = faceColors;
+            faceMesh.RecalculateBounds();
+            faceProperties.SetTexture("_MainTex", texture);
+            faceRenderer.SetPropertyBlock(faceProperties);
         }
 
         /// <summary>The bead was drawn in the last frame.</summary>
@@ -58,18 +155,26 @@ namespace PainterIO.Runtime
             spring = springVelocity = 0f;
             hasHeading = false;
             WasVisible = false;
+            portraitRenderer.enabled = false;
+            faceRenderer.enabled = false;
             neck.Hide();
         }
 
         public void Hide()
         {
             WasVisible = false;
+            portraitRenderer.enabled = false;
+            faceRenderer.enabled = false;
             neck.Hide();
         }
 
         public void Destroy()
         {
             neck.Destroy();
+            if (Application.isPlaying) UnityEngine.Object.Destroy(faceMesh);
+            else UnityEngine.Object.DestroyImmediate(faceMesh);
+            if (Application.isPlaying) UnityEngine.Object.Destroy(portrait);
+            else UnityEngine.Object.DestroyImmediate(portrait);
         }
 
         public void OnExit(SimEvent e)
@@ -88,6 +193,8 @@ namespace PainterIO.Runtime
         public void OnEliminated()
         {
             WasVisible = false;
+            portraitRenderer.enabled = false;
+            faceRenderer.enabled = false;
             neck.Hide();
         }
 
@@ -141,7 +248,21 @@ namespace PainterIO.Runtime
             float radius = (float)sim.Config.HeadRadius * scale;
             var dir = new Vector2(Mathf.Cos(heading), Mathf.Sin(heading));
             Color color = ctx.LinearColor(player);
-            ctx.Pearls?.AddBead(pos, radius, dir, stretch, color, 1f, ShadowStrength, ctx.Lobes, HighlightBoost);
+            BiomeId biome = BiomeTheme.Current.Id;
+            Texture2D faceTexture = SaveData.CharactersOn ? Face(biome) : null;
+            Sprite sprite = faceTexture != null ? Portrait(biome) : null;
+            portraitRenderer.sprite = sprite;
+            portraitRenderer.enabled = sprite != null;
+            faceRenderer.enabled = sprite != null;
+            if (sprite != null)
+            {
+                portrait.transform.position = new Vector3(pos.x, pos.y, -0.02f);
+                portrait.transform.rotation = Quaternion.identity;
+                portrait.transform.localScale = Vector3.one * (radius * 5.2f);
+                portraitRenderer.color = Palette.ColorIndexOf(player) == 0 ? Color.white : Color.Lerp(Color.white, Palette.ColorOf(player), .55f);
+                UpdateFace(faceTexture, biome, dir, portraitRenderer.color);
+            }
+            else ctx.Pearls?.AddBead(pos, radius, dir, stretch, color, 1f, ShadowStrength, ctx.Lobes, HighlightBoost);
 
             float neckAmplitude = 1f + 0.45f * pop + 0.6f * merge;
             neck.Show(player, pos, radius * NeckRadiusFactor, neckAmplitude, stretch, heading);

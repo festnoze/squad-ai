@@ -547,14 +547,14 @@ namespace PainterIO.Editor
             PlayerSettings.SplashScreen.show = false;
             PlayerSettings.SplashScreen.showUnityLogo = false;
 
-            // Windows: windowed portrait 540 x 960, resizable. Wave C (robust-09): the player no longer runs in the
+            // Windows: windowed portrait 505 x 804, resizable. Wave C (robust-09): the player no longer runs in the
             // background, so a minimized or unfocused window stops simulating and rendering the attract match (a round
             // auto-pauses on focus loss in GameDirector); PlayerProbe, DevShot and RenderLab turn
             // Application.runInBackground on at runtime, so the verify runs and the tools keep running unfocused.
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultIsNativeResolution = false;
-            PlayerSettings.defaultScreenWidth = 540;
-            PlayerSettings.defaultScreenHeight = 960;
+            PlayerSettings.defaultScreenWidth = 505;
+            PlayerSettings.defaultScreenHeight = 804;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = false;
             PlayerSettings.visibleInBackground = true;

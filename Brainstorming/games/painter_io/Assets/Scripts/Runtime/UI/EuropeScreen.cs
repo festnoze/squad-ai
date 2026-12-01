@@ -23,8 +23,9 @@ namespace PainterIO.Runtime
         private static readonly Color StatusLocked = new Color32(0xF5, 0xB7, 0x31, 0xFF);
 
         private readonly EuropeCatalog.Country[] entries;
-        private readonly UnityEngine.UI.Text title, progress, name, status, back, play, resetLabel;
+        private readonly UnityEngine.UI.Text title, progress, nextReward, name, status, back, play, resetLabel;
         private readonly UnityEngine.UI.RawImage mapImage, flagImage;
+        private readonly EuropeMapGestures gestures;
         private readonly RectTransform viewport;
         private readonly CanvasGroup launchGroup;
         private readonly GameObject resetButton;
@@ -41,7 +42,7 @@ namespace PainterIO.Runtime
             entries = (EuropeCatalog.Country[])EuropeCatalog.Load().countries.Clone();
             Array.Sort(entries, (a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName));
             selected = Mathf.Max(0, IndexOf(EuropeProgression.StartCountry));
-            UiKit.FullScreen(CanvasRect, "Ocean", new Color32(13, 25, 45, 255), true).rectTransform.SetAsFirstSibling();
+            UiKit.FullScreen(CanvasRect, "Ocean", EuropeMapView.OceanBackground, true).rectTransform.SetAsFirstSibling();
             title = UiKit.Label(Safe, "Heading", 82, UiKit.Light, TextAnchor.MiddleCenter, false, true);
             UiKit.Place(title.rectTransform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(900, 120));
             // Invisible tap target over the title (hidden reset).
@@ -50,22 +51,21 @@ namespace PainterIO.Runtime
             UiKit.Place((RectTransform)titleTapTarget.transform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(420, 110));
             progress = UiKit.Label(Safe, "Progress", 34, StatusOpen, TextAnchor.MiddleCenter, false);
             UiKit.Place(progress.rectTransform, new Vector2(0.5f, 0.897f), Vector2.zero, new Vector2(900, 50));
-            var previousScreen = UiKit.Btn(Safe, "Back", new Vector2(190, 78), UiKit.PanelNavy, 30, 33,
-                UiKit.Light, root.CloseEurope, out back);
-            UiKit.Place((RectTransform)previousScreen.transform, new Vector2(0.13f, 0.94f), Vector2.zero, new Vector2(190, 78));
-
+            nextReward = UiKit.Label(Safe, "Next power reward", 32, StatusLocked, TextAnchor.MiddleCenter, false);
+            nextReward.resizeTextForBestFit = true;
+            nextReward.resizeTextMinSize = 23;
+            nextReward.resizeTextMaxSize = 32;
+            UiKit.Place(nextReward.rectTransform, new Vector2(0.5f, 0.868f), Vector2.zero, new Vector2(900, 49));
             viewport = UiKit.Rect("Map viewport", Safe);
             viewport.anchorMin = new Vector2(0.02f, 0.28f);
-            viewport.anchorMax = new Vector2(0.98f, 0.87f);
+            viewport.anchorMax = new Vector2(0.98f, 0.847f);
             viewport.offsetMin = viewport.offsetMax = Vector2.zero;
             // The render texture follows the viewport's aspect (MatchViewport), so the image simply fills it.
             var imageRect = UiKit.Rect("Map render", viewport);
             UiKit.Stretch(imageRect);
             mapImage = imageRect.gameObject.AddComponent<UnityEngine.UI.RawImage>();
-            var trigger = imageRect.gameObject.AddComponent<EventTrigger>();
-            var click = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
-            click.callback.AddListener(data => SelectAt((PointerEventData)data));
-            trigger.triggers.Add(click);
+            gestures = imageRect.gameObject.AddComponent<EuropeMapGestures>();
+            gestures.Initialize(imageRect, () => map, SelectAt);
 
             var reset = UiKit.Btn(Safe, "Reset progress", new Vector2(700, 92), new Color32(150, 52, 52, 235), 46, 34,
                 UiKit.Light, OnResetTap, out resetLabel);
@@ -92,9 +92,13 @@ namespace PainterIO.Runtime
             AddArrow(countryBar.rectTransform, -1, "‹");
             AddArrow(countryBar.rectTransform, 1, "›");
 
+            // Keep the secondary action beside the primary one as the safe area changes size.
+            var previousScreen = UiKit.Btn(Safe, "Back", new Vector2(190, 100), UiKit.PanelNavy, 40, 33,
+                UiKit.Light, root.CloseEurope, out back);
+            UiKit.Place((RectTransform)previousScreen.transform, new Vector2(0.5f, 0.095f), new Vector2(-282, 0), new Vector2(190, 100));
             var launch = UiKit.PrimaryButton(Safe, "PlayCountry", new Vector2(540, 144),
                 new Color32(34, 154, 148, 255), 56, () => PlaySelected(), out _, out play);
-            UiKit.Place(launch, new Vector2(0.5f, 0.095f), Vector2.zero, new Vector2(540, 144));
+            UiKit.Place(launch, new Vector2(0.5f, 0.095f), new Vector2(107, 0), new Vector2(540, 144));
             launchGroup = launch.gameObject.AddComponent<CanvasGroup>();
             EuropeProgress.Changed += () => progressDirty = true;
             Relabel();
@@ -170,6 +174,9 @@ namespace PainterIO.Runtime
             EuropeProgression campaign = EuropeProgress.Current;
             title.text = "Europe";
             progress.text = fr ? $"{campaign.WonCount} / {entries.Length} pays conquis" : $"{campaign.WonCount} / {entries.Length} countries conquered";
+            ConquestPowerReward? reward = CampaignPowers.AtConquest(campaign.WonCount + 1);
+            nextReward.enabled = reward.HasValue;
+            nextReward.text = reward.HasValue ? Strings.Format("power.campaign.next", reward.Value.DisplayName()) : string.Empty;
             back.text = fr ? "Retour" : "Back";
             play.text = fr ? "Jouer ce pays" : "Play this country";
             name.text = entries[selected].DisplayName;
@@ -206,7 +213,7 @@ namespace PainterIO.Runtime
             map.ShowOverview();
             ApplyStates();
 
-            // Countries unlocked since the last visit: select the first one and raise their flags.
+            // Countries unlocked since the last visit have their flags raised.
             var reveal = new List<int>();
             justRevealed.Clear();
             foreach (string code in EuropeProgress.Current.PendingReveal)
@@ -216,8 +223,7 @@ namespace PainterIO.Runtime
                 reveal.Add(index);
                 justRevealed.Add(code);
             }
-            if (reveal.Count > 0) selected = reveal[0];
-            else if (StateAt(selected) == CountryProgress.Locked) selected = DefaultSelection();
+            selected = DefaultSelection();
             Select(selected);
             if (reveal.Count > 0)
             {
@@ -229,6 +235,7 @@ namespace PainterIO.Runtime
 
         protected override void OnHide()
         {
+            gestures.ResetPointers();
             if (map != null)
             {
                 map.SetCloseUp(false);
@@ -240,6 +247,7 @@ namespace PainterIO.Runtime
         public override void Tick(float dt)
         {
             if (!Visible || map == null) return;
+            gestures.Tick(dt);
             if (MatchViewport()) mapImage.texture = map.Display;
             if (progressDirty)
             {
@@ -251,11 +259,12 @@ namespace PainterIO.Runtime
             if (resetButton.activeSelf && Time.unscaledTime - resetShownAt > ResetVisibleSeconds) HideReset();
         }
 
-        /// <summary>Keeps the map render texture at the viewport's aspect (portrait phones, tablets, resized windows).</summary>
+        /// <summary>Matches the map render texture to the viewport's aspect and pixel size.</summary>
         private bool MatchViewport()
         {
             Rect rect = viewport.rect;
-            return rect.width > 1f && rect.height > 1f && map.SetAspect(rect.width / rect.height);
+            return rect.width > 1f && rect.height > 1f
+                && map.SetAspect(rect.width / rect.height, rect.width * Canvas.scaleFactor, rect.height * Canvas.scaleFactor);
         }
 
         private void ApplyStates()
@@ -265,13 +274,12 @@ namespace PainterIO.Runtime
             map.ApplyStates(states, Palette.ColorOf(0));
         }
 
-        /// <summary>The first unlocked, not won country in list order, else the start country.</summary>
+        /// <summary>A random playable country that has not been won, or a playable fallback when none remain.</summary>
         private int DefaultSelection()
         {
-            for (int i = 0; i < entries.Length; i++)
-            {
-                if (StateAt(i) == CountryProgress.Unlocked) return i;
-            }
+            List<string> pool = EuropeProgress.Current.PlayablePool();
+            if (pool.Count > 0) return IndexOf(pool[UnityEngine.Random.Range(0, pool.Count)]);
+            if (StateAt(selected) == CountryProgress.Won) return selected;
             return Mathf.Max(0, IndexOf(EuropeProgression.StartCountry));
         }
 
