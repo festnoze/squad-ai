@@ -42,7 +42,6 @@ keys, `BiomeTraitTable` or `RuleTraits` directly.
 | `Inertia` | SwitchWithValues | BiomePower | on | `TurnRateDeg`: 200..540 step 20, 420 |
 | `Coalescence` | SwitchWithValues | BiomePower | on | `MaxHoleArea`: 0.5..8 step 0.5, 2.0 |
 | `Propagation` | SwitchWithValues | BiomePower | on | `Interval`: 2..10 step 1, 4 s; `Rings`: 1..3 step 1, 1 |
-| `ScorchedEarth` | SwitchWithValues | BiomePower | on | `Duration`: 5..30 step 5, 15 s |
 | `Conduction` | SwitchWithValues | BiomePower | on | `HomeSpeedFactor`: 1.1..1.5 step 0.05, 1.30 |
 | `ArcReach` | SwitchWithValues | BiomePower | on | `ContactScale`: 1.1..2.0 step 0.1, 1.4 |
 | `KillInheritance` | SwitchWithValues | BiomePower | on | `Share`: 0.1..1.0 step 0.1, 1.0 (a fraction, unit Percent) |
@@ -58,7 +57,9 @@ keys, `BiomeTraitTable` or `RuleTraits` directly.
 | `CountryScale` | Choice (external) | Round | x5 | options 1 / 2 / 3 / 5 (index 0..3), stored in `SaveData.CountryScale` |
 | `BotDifficulty` | ValueOnly | Bots | always | `Percent`: 0..100 step 5, 15 (no Auto mode) |
 
-Single domain is not an option (always on, no row). Boost speed factor (1.3), the bonus field lifetime (25 s) and the pickup
+Single domain is not an option (always on, no row). ScorchedEarth is no longer a power (row removed on 2026-12-01): the Core
+trait stays and can still be forced with `-traits` / `-trait ScorchedEarth=1`, but no round enables it from the page. Powers do
+not depend on the conquered countries (no campaign unlocks or upgrades). Boost speed factor (1.3), the bonus field lifetime (25 s) and the pickup
 radius are Core constants (`TraitDefaults.BoostSpeedFactor`, `TraitDefaults.BonusLifetime`, `SimConfig.BonusRadius`), not in the page.
 
 ## Read and write
@@ -88,7 +89,7 @@ Data: `PowerSettings.Presets` (`PowerPreset`: `Id`, `NameKey`, `On`, `SparkFacto
 |---|---|---|
 | `Classic` | none | 1.8 |
 | `Liquid` | Inertia, Coalescence, ShieldBonus | 1.8 |
-| `Fire` | Propagation, ScorchedEarth, KillInheritance | 2.1 |
+| `Fire` | Propagation, KillInheritance | 2.1 |
 | `Electric` | Conduction, ArcReach, BoostBonus | 1.5 |
 
 `PowerSettings.ApplyPreset("Fire")` (case-insensitive, returns false for an unknown name) puts every BiomePower, FieldBonus and Lasso

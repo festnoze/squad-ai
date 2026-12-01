@@ -224,8 +224,7 @@ namespace PainterIO.Runtime
         /// </summary>
         public static GameSession CreateRound(ulong seed, bool lassoEnabled, EuropeCatalog.Country country = null)
         {
-            int? conquests = country == null ? (int?)null : EuropeProgress.Current.WonCount;
-            SimConfig config = RoundConfigFor(seed, lassoEnabled, conquests);
+            SimConfig config = RoundConfig(seed, lassoEnabled);
             var controllers = new IController[Tuning.PlayerCount];
             controllers[0] = new ExternalController();
             bool gentle = !SaveData.TutExitDone;
@@ -298,17 +297,13 @@ namespace PainterIO.Runtime
         /// the lasso of the resolved powers. Always built from scratch (never from a previous Simulation.Config, which carries
         /// applied config traits).
         /// </summary>
-        public static SimConfig RoundConfig(ulong seed, bool lassoEnabled) => RoundConfigFor(seed, lassoEnabled, null);
-
-        private static SimConfig RoundConfigFor(ulong seed, bool lassoEnabled, int? conquests)
+        public static SimConfig RoundConfig(ulong seed, bool lassoEnabled)
         {
             var config = new SimConfig { Seed = seed };
-            var powers = PowerSettings.Resolve(conqueredCountries: conquests);
-            powers.ApplyTo(config);
+            PowerSettings.Resolve().ApplyTo(config);
             config.RoundDuration = FromSetting(SaveData.RoundSeconds);
             if (LaunchArgs.RoundDuration.HasValue) config.RoundDuration = LaunchArgs.RoundDuration.Value;
-            config.LassoEnabled = lassoEnabled && config.SelfCrossAllowed &&
-                (!conquests.HasValue || powers.LassoOn || LaunchArgs.Lasso == true);
+            config.LassoEnabled = lassoEnabled && config.SelfCrossAllowed;
             config.LassoMode = LassoMode.PerExit;
             return config;
         }

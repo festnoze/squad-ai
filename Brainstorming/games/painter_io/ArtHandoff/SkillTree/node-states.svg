@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="576" height="192" viewBox="0 0 576 192">
+  <defs>
+    <linearGradient id="locked" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#26394f"/><stop offset="1" stop-color="#111a29"/></linearGradient>
+    <linearGradient id="available" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#345d7b"/><stop offset="1" stop-color="#172b40"/></linearGradient>
+    <linearGradient id="owned" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#735a1c"/><stop offset="1" stop-color="#2f230d"/></linearGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <g id="locked"><circle cx="96" cy="96" r="74" fill="url(#locked)" stroke="#536275" stroke-width="8"/><circle cx="96" cy="96" r="56" fill="none" stroke="#A7B3C3" opacity=".28" stroke-width="2"/><path d="M76 93v-13a20 20 0 0 1 40 0v13M69 93h54v42H69z" fill="#A7B3C3" opacity=".7"/><circle cx="96" cy="114" r="5" fill="#142033"/></g>
+  <g id="available" transform="translate(192)"><circle cx="96" cy="96" r="78" fill="#B9F6FF" opacity=".45" filter="url(#glow)"/><circle cx="96" cy="96" r="74" fill="url(#available)" stroke="#FFFFFF" stroke-width="8"/><circle cx="96" cy="96" r="56" fill="none" stroke="#71E8FF" stroke-width="3"/><path d="M96 50l12 31 33 2-25 21 8 34-28-18-28 18 8-34-25-21 33-2z" fill="#DFFBFF"/></g>
+  <g id="owned" transform="translate(384)"><circle cx="96" cy="96" r="78" fill="#FFD45C" opacity=".42" filter="url(#glow)"/><circle cx="96" cy="96" r="74" fill="url(#owned)" stroke="#FFD45C" stroke-width="8"/><circle cx="96" cy="96" r="56" fill="none" stroke="#FFF0AE" stroke-width="3"/><path d="M64 99l20 20 44-45" fill="none" stroke="#FFF0AE" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>

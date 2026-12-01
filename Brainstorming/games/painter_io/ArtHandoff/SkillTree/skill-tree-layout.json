@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "coordinateSpace": "normalized portrait canvas, origin upper-left",
+  "root": { "id": "bubble-core", "asset": "Icons/core.png", "x": 0.5, "y": 0.5, "radius": 0.085 },
+  "branches": [
+    {
+      "id": "mobilite", "color": "#42C9FF", "nodes": [
+        { "id": "conduction-1", "icon": "conduction", "x": 0.35, "y": 0.43 },
+        { "id": "conduction-2", "x": 0.25, "y": 0.34 },
+        { "id": "conduction-3", "x": 0.17, "y": 0.25 },
+        { "id": "conduction-4", "x": 0.11, "y": 0.16 },
+        { "id": "boost-1", "icon": "boost", "x": 0.42, "y": 0.36 },
+        { "id": "boost-duree-2", "x": 0.34, "y": 0.26 },
+        { "id": "boost-frequence-2", "x": 0.43, "y": 0.21 },
+        { "id": "boost-duree-3", "x": 0.34, "y": 0.13 }
+      ]
+    },
+    {
+      "id": "expansion", "color": "#44E7AE", "nodes": [
+        { "id": "coalescence-1", "icon": "coalescence", "x": 0.57, "y": 0.42 },
+        { "id": "coalescence-2", "x": 0.66, "y": 0.33 },
+        { "id": "coalescence-3", "x": 0.74, "y": 0.24 },
+        { "id": "coalescence-4", "x": 0.82, "y": 0.16 },
+        { "id": "propagation-1", "icon": "propagation", "x": 0.60, "y": 0.35 },
+        { "id": "propagation-cadence-2", "x": 0.69, "y": 0.28 },
+        { "id": "propagation-anneaux-2", "x": 0.77, "y": 0.33 },
+        { "id": "propagation-cadence-3", "x": 0.85, "y": 0.24 },
+        { "id": "lasso-1", "icon": "lasso", "x": 0.88, "y": 0.42 }
+      ]
+    },
+    {
+      "id": "affrontement", "color": "#FFC64B", "nodes": [
+        { "id": "arc-1", "icon": "arc-reach", "x": 0.59, "y": 0.57 },
+        { "id": "arc-2", "x": 0.68, "y": 0.64 },
+        { "id": "arc-3", "x": 0.76, "y": 0.72 },
+        { "id": "arc-4", "x": 0.85, "y": 0.80 },
+        { "id": "heritage-1", "icon": "inheritance", "x": 0.66, "y": 0.58 },
+        { "id": "heritage-2", "x": 0.76, "y": 0.61 },
+        { "id": "heritage-3", "x": 0.84, "y": 0.69 },
+        { "id": "heritage-4", "x": 0.89, "y": 0.78 }
+      ]
+    },
+    {
+      "id": "protection", "color": "#7F8CFF", "nodes": [
+        { "id": "bouclier-1", "icon": "shield", "x": 0.41, "y": 0.58 },
+        { "id": "bouclier-duree-2", "x": 0.32, "y": 0.66 },
+        { "id": "bouclier-frequence-2", "x": 0.24, "y": 0.74 },
+        { "id": "bouclier-frequence-3", "x": 0.16, "y": 0.82 }
+      ]
+    }
+  ],
+  "nodeStyle": {
+    "diameter": 0.066,
+    "locked": { "fill": "#142033", "ring": "#536275", "iconOpacity": 0.38 },
+    "available": { "fill": "#22364C", "ring": "#FFFFFF", "iconOpacity": 1.0, "pulse": true },
+    "owned": { "fill": "#49340F", "ring": "#FFD45C", "iconOpacity": 1.0 },
+    "connector": { "lockedAlpha": 0.24, "availableAlpha": 0.75, "ownedAlpha": 1.0 }
+  }
+}

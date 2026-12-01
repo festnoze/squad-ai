@@ -8,8 +8,10 @@ namespace PainterIO.Runtime
     /// <summary>
     /// The 3D Europe map of the Pays screen, rendered by its own camera into a texture (docs/europe/PROGRESSION.md).
     /// Extruded country meshes are tinted by campaign state: locked = dimmed slate, unlocked = map palette with a floating
-    /// flag on a pole, won = the human's color with a gold medal. The selected country is lifted and framed by an easing
-    /// camera; a selected micro-state also gets a pulsing ring; newly unlocked flags rise in a short reveal.
+    /// flag on a pole, won = the human's color with a gold medal. The selected country rises (LiftRiseSeconds, small
+    /// overshoot; the lift is done in the vertex shader so its walls stretch up from the sea and turn gold toward the top),
+    /// its contour gets a glowing golden ribbon (EuropeSelectionGlow) and it is framed by an easing camera; the previous one
+    /// sinks back (LiftFallSeconds). A selected micro-state also gets a pulsing ring; newly unlocked flags rise in a short reveal.
     /// Every flag shares one cloth mesh, one pole mesh and one material: the cloth waves in the vertex shader
     /// (EuropeMap.shader) and each flag gets its texture and wave phase through a MaterialPropertyBlock, so nothing is
     /// rebuilt on the CPU per frame.
@@ -22,12 +24,24 @@ namespace PainterIO.Runtime
         // A broad spherical cap keeps Europe recognisable while giving the horizon depth.
         private const float CurvatureRadius = 110f;
         private const float SelectedLift = 0.42f;
+        /// <summary>Selection lift animation: rise (with a small overshoot) and fall times, in seconds.</summary>
+        public const float LiftRiseSeconds = 0.55f;
+        public const float LiftFallSeconds = 0.3f;
+        /// <summary>Half width of the golden contour glow, as a fraction of the view's half height (constant on screen).</summary>
+        private const float GlowWidthPerViewSize = 0.017f;
+        /// <summary>Strength of the gold tint of the raised walls and outline of the selected country.</summary>
+        private const float RimStrength = 0.8f;
+        private static readonly Color RimColor = new Color(1f, 0.80f, 0.32f);
         private const int MapLayer = 30;
         private static readonly int MainTexture = Shader.PropertyToID("_MainTex");
         private static readonly int Tint = Shader.PropertyToID("_Tint");
         private static readonly int Wave = Shader.PropertyToID("_Wave");
         private static readonly int Phase = Shader.PropertyToID("_Phase");
         private static readonly int Cutout = Shader.PropertyToID("_Cutout");
+        private static readonly int Lift = Shader.PropertyToID("_Lift");
+        private static readonly int Rim = Shader.PropertyToID("_Rim");
+        private static readonly int GlowWidth = Shader.PropertyToID("_Width");
+        private static readonly int GlowIntensity = Shader.PropertyToID("_Intensity");
 
         /// <summary>Colors assigned to playable countries.</summary>
         private static readonly Color[] LandColors =
@@ -99,6 +113,10 @@ namespace PainterIO.Runtime
         private Mesh clothMesh, poleMesh, medalMesh;
         private Texture2D medalTexture;
         private Transform ring;
+        private float[] liftNow, liftFrom, liftStart;   // per country: current lift, lift when its animation started, start time (-1 = idle)
+        private Material glowMaterial;
+        private MeshRenderer glow;
+        private Mesh glowMesh;
         private int selected = -1;
         private bool closeUp;
         private float revealFrameUntil = -1f;
@@ -169,6 +187,10 @@ namespace PainterIO.Runtime
             micro = new bool[entries.Length];
             pins = new Pin[entries.Length];
             medals = new MeshRenderer[entries.Length];
+            liftNow = new float[entries.Length];
+            liftFrom = new float[entries.Length];
+            liftStart = new float[entries.Length];
+            for (int i = 0; i < entries.Length; i++) liftStart[i] = -1f;
             var bounds = new Bounds();
             for (int i = 0; i < entries.Length; i++)
             {
@@ -201,6 +223,7 @@ namespace PainterIO.Runtime
             flagRoot.SetParent(transform, false);
             BuildSharedMeshes();
             BuildRing();
+            BuildGlowRenderer();
             for (int i = 0; i < entries.Length; i++) RefreshCountry(i);
             focusCenter = viewCenter = overview.center;
             focusSize = viewSize = HalfHeight(overview, 1.10f, 1.0f);
@@ -319,10 +342,11 @@ namespace PainterIO.Runtime
 
         private void RefreshCountry(int i)
         {
-            bool isSelected = i == selected;
-            Vector3 lift = isSelected ? Vector3.up * SelectedLift : Vector3.zero;
-            countries[i].transform.localPosition = lift;
+            // The lift is applied in the vertex shader (the walls stretch up from the sea), never by moving the mesh.
+            Vector3 lift = Vector3.up * liftNow[i];
+            countries[i].transform.localPosition = Vector3.zero;
             TintMesh(countries[i], ColorFor(i));
+            ApplyLift(i);
 
             if (states[i] != CountryProgress.Locked)
             {
@@ -353,12 +377,161 @@ namespace PainterIO.Runtime
         {
             int previous = selected;
             selected = index;
-            if (previous >= 0 && previous != index) RefreshCountry(previous);
+            if (previous >= 0 && previous != index)
+            {
+                StartLift(previous);
+                RefreshCountry(previous);
+            }
+            if (previous != index)
+            {
+                StartLift(index);
+                BuildSelectionGlow(index);
+            }
             RefreshCountry(index);
             Focus(index);
             ring.gameObject.SetActive(micro[index]);
-            ring.localPosition = Position(entry.label, LandHeight + SelectedLift + 0.04f);
+            ring.localPosition = Position(entry.label, LandHeight + liftNow[index] + 0.04f);
             return FlagTexture(index);
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Selection lift and golden contour.
+
+        /// <summary>Starts the country's lift animation toward its target (SelectedLift when selected, else 0).</summary>
+        private void StartLift(int i)
+        {
+            liftFrom[i] = liftNow[i];
+            liftStart[i] = Time.unscaledTime;
+        }
+
+        /// <summary>Advances the running lift animations (rise with a small overshoot, plain ease-out fall).</summary>
+        private void AnimateLift()
+        {
+            float now = Time.unscaledTime;
+            for (int i = 0; i < liftStart.Length; i++)
+            {
+                if (liftStart[i] < 0f) continue;
+                bool rising = i == selected;
+                float target = rising ? SelectedLift : 0f;
+                float t = (now - liftStart[i]) / (rising ? LiftRiseSeconds : LiftFallSeconds);
+                if (t >= 1f)
+                {
+                    liftNow[i] = target;
+                    liftStart[i] = -1f;
+                }
+                else
+                {
+                    float e = rising ? EaseOutBack(Mathf.Max(0f, t)) : 1f - Mathf.Pow(1f - Mathf.Max(0f, t), 3f);
+                    liftNow[i] = Mathf.LerpUnclamped(liftFrom[i], target, e);
+                }
+                ApplyLift(i);
+                if (pins[i] != null && pins[i].Root.gameObject.activeSelf)
+                    pins[i].Root.localPosition = Position(entries[i].label, LandHeight) + Vector3.up * liftNow[i];
+                if (i == selected && ring.gameObject.activeSelf)
+                    ring.localPosition = Position(entries[i].label, LandHeight + liftNow[i] + 0.04f);
+            }
+        }
+
+        /// <summary>Pushes the country's lift to its shader, with the gold rim of the walls fading in as it rises.</summary>
+        private void ApplyLift(int i)
+        {
+            var properties = new MaterialPropertyBlock();
+            countries[i].GetPropertyBlock(properties);
+            properties.SetFloat(Lift, liftNow[i]);
+            float rim = i == selected ? RimStrength * Mathf.Clamp01(liftNow[i] / SelectedLift) : 0f;
+            properties.SetColor(Rim, new Color(RimColor.r, RimColor.g, RimColor.b, rim));
+            countries[i].SetPropertyBlock(properties);
+        }
+
+        /// <summary>Follows the selected country's lift with the glow; constant on-screen width and a soft shimmer.</summary>
+        private void UpdateGlow()
+        {
+            if (glow == null) return;
+            bool show = selected >= 0 && glowMesh != null;
+            if (glow.gameObject.activeSelf != show) glow.gameObject.SetActive(show);
+            if (!show) return;
+            glow.transform.localPosition = Vector3.up * liftNow[selected];
+            float progress = Mathf.Clamp01(liftNow[selected] / SelectedLift);
+            float shimmer = 0.88f + 0.12f * Mathf.Sin(Time.unscaledTime * 3.2f);
+            glowMaterial.SetFloat(GlowWidth, viewSize * GlowWidthPerViewSize);
+            glowMaterial.SetFloat(GlowIntensity, progress * shimmer);
+        }
+
+        private void BuildGlowRenderer()
+        {
+            var shader = Resources.Load<Shader>("Shaders/EuropeSelectionGlow");
+            if (shader == null) return;   // no glow rather than a broken map
+            glowMaterial = new Material(shader) { name = "Selection glow" };
+            var go = new GameObject("Selection glow") { layer = MapLayer };
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>();
+            glow = go.AddComponent<MeshRenderer>();
+            glow.sharedMaterial = glowMaterial;
+            glow.shadowCastingMode = ShadowCastingMode.Off;
+            glow.receiveShadows = false;
+            glow.lightProbeUsage = LightProbeUsage.Off;
+            go.SetActive(false);
+        }
+
+        /// <summary>
+        /// The glow ribbon along every outer ring of the country, on its top face: three vertices per contour point (inner
+        /// halo edge, contour, outer halo edge), all at the point itself, with the mitered outward direction as NORMAL and the
+        /// side (-1, 0, +1) in uv.x; EuropeSelectionGlow pushes them apart by _Width.
+        /// </summary>
+        private void BuildSelectionGlow(int index)
+        {
+            if (glow == null) return;
+            if (glowMesh != null) Destroy(glowMesh);
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var indices = new List<int>();
+            var points = new List<Vector2>();
+            foreach (var part in entries[index].parts)
+            {
+                points.Clear();
+                foreach (var p in part.outer)
+                {
+                    var q = new Vector2(p.x * MapScale, p.y * MapScale);
+                    if (points.Count == 0 || (q - points[points.Count - 1]).sqrMagnitude > 1e-10f) points.Add(q);
+                }
+                if (points.Count > 1 && (points[0] - points[points.Count - 1]).sqrMagnitude <= 1e-10f) points.RemoveAt(points.Count - 1);
+                int n = points.Count;
+                if (n < 3) continue;
+                int first = vertices.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector2 prev = points[(i + n - 1) % n], here = points[i], next = points[(i + 1) % n];
+                    Vector2 e0 = (here - prev).normalized, e1 = (next - here).normalized;
+                    Vector2 n0 = new Vector2(e0.y, -e0.x), n1 = new Vector2(e1.y, -e1.x);
+                    Vector2 m = n0 + n1;
+                    m = m.sqrMagnitude < 1e-6f ? n0 : m.normalized;
+                    float miter = 1f / Mathf.Max(Vector2.Dot(m, n0), 0.4f);   // capped at 2.5x on sharp corners
+                    var normal = new Vector3(m.x * miter, 0f, m.y * miter);
+                    var center = new Vector3(here.x, SurfaceHeight(here.x, here.y) + LandHeight + 0.006f, here.y);
+                    for (int s = -1; s <= 1; s++)
+                    {
+                        vertices.Add(center);
+                        normals.Add(normal);
+                        uvs.Add(new Vector2(s, 0f));
+                    }
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    int a = first + i * 3, b = first + ((i + 1) % n) * 3;
+                    Quad(indices, a, b, b + 1, a + 1);
+                    Quad(indices, a + 1, b + 1, b + 2, a + 2);
+                }
+            }
+            glowMesh = new Mesh { name = "Selection glow " + entries[index].code, indexFormat = vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            glowMesh.SetVertices(vertices);
+            glowMesh.SetNormals(normals);
+            glowMesh.SetUVs(0, uvs);
+            glowMesh.SetTriangles(indices, 0);
+            Bounds b0 = glowMesh.bounds;
+            b0.Expand(new Vector3(2f, SelectedLift * 2f, 2f));   // the shader widens the ribbon and the transform lifts it
+            glowMesh.bounds = b0;
+            glow.GetComponent<MeshFilter>().sharedMesh = glowMesh;
         }
 
         private Texture2D FlagTexture(int index)
@@ -480,6 +653,8 @@ namespace PainterIO.Runtime
                 ring.localScale = new Vector3(size, 1, size);
             }
             AnimateReveal();
+            AnimateLift();
+            UpdateGlow();
             if (revealFrameUntil > 0f && Time.unscaledTime > revealFrameUntil && selected >= 0) Focus(selected);
         }
 
@@ -610,6 +785,7 @@ namespace PainterIO.Runtime
             var indices = new List<int>();
             var outlines = new List<int>();
             var colors = new List<Color32>();
+            var lifts = new List<Vector2>();   // (lift weight, rim weight), see EuropeMap.shader
             foreach (var part in country.parts)
             {
                 int top = positions.Count;
@@ -617,22 +793,28 @@ namespace PainterIO.Runtime
                 {
                     positions.Add(Position(point, LandHeight));
                     colors.Add(new Color32(255, 255, 255, 255));
+                    lifts.Add(new Vector2(1f, 0f));
                 }
                 foreach (int index in part.triangles) indices.Add(top + index);
-                AddWall(part.outer, positions, colors, indices, outlines);
-                foreach (var hole in part.holes) AddWall(hole.points, positions, colors, indices, outlines);
+                AddWall(part.outer, positions, colors, lifts, indices, outlines);
+                foreach (var hole in part.holes) AddWall(hole.points, positions, colors, lifts, indices, outlines);
             }
             var mesh = new Mesh { name = country.code, indexFormat = positions.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions);
             mesh.SetColors(colors);
+            mesh.SetUVs(1, lifts);
             mesh.subMeshCount = 2;
             mesh.SetTriangles(indices, 0);
             mesh.SetIndices(outlines, MeshTopology.Lines, 1);
+            // Room for the selection lift (applied in the vertex shader) so a raised country is never culled.
+            Bounds bounds = mesh.bounds;
+            bounds.Encapsulate(bounds.max + Vector3.up * (SelectedLift * 1.2f));
+            mesh.bounds = bounds;
             return mesh;
         }
 
         private static void AddWall(EuropeCatalog.Point[] points, List<Vector3> vertices, List<Color32> colors,
-            List<int> indices, List<int> outlines)
+            List<Vector2> lifts, List<int> indices, List<int> outlines)
         {
             for (int i = 0; i < points.Length; i++)
             {
@@ -647,6 +829,11 @@ namespace PainterIO.Runtime
                 vertices.Add(new Vector3(a.x, SurfaceHeight(a.x, a.z), a.z));
                 byte shade = (byte)(120 + 45 * Mathf.Abs((b.x - a.x) / length));
                 for (int j = 0; j < 4; j++) colors.Add(new Color32(shade, shade, shade, 255));
+                // Top edge rises with the land, the foot stays on the sea: the wall stretches up.
+                lifts.Add(new Vector2(1f, 1f));
+                lifts.Add(new Vector2(1f, 1f));
+                lifts.Add(new Vector2(0f, 1f));
+                lifts.Add(new Vector2(0f, 1f));
                 Quad(indices, first, first + 1, first + 2, first + 3);
                 outlines.Add(vertices.Count);
                 vertices.Add(a + Vector3.up * 0.004f);
@@ -654,6 +841,8 @@ namespace PainterIO.Runtime
                 vertices.Add(b + Vector3.up * 0.004f);
                 colors.Add(new Color32(92, 108, 118, 255));
                 colors.Add(new Color32(92, 108, 118, 255));
+                lifts.Add(new Vector2(1f, 1f));
+                lifts.Add(new Vector2(1f, 1f));
             }
         }
 
@@ -876,6 +1065,8 @@ namespace PainterIO.Runtime
             }
             if (material != null) Destroy(material);
             if (medalTexture != null) Destroy(medalTexture);
+            if (glowMaterial != null) Destroy(glowMaterial);
+            if (glowMesh != null) Destroy(glowMesh);
             foreach (Mesh mesh in meshes) Destroy(mesh);
         }
     }

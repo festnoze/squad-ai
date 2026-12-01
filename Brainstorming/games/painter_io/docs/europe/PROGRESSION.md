@@ -58,16 +58,10 @@ times in a row.
 
 ### Power rewards
 
-Each first counted win awards the next entry of `CampaignPowers`, regardless of the path through Europe. The map shows
-the next reward and the results show the power unlocked or upgraded. The first 30 conquests introduce nine powers with
-smaller upgrades between the larger milestones. Conquests 31–46 continue to improve those powers. The campaign uses the
-won-country count already present in the save, so older campaigns receive the tiers they have reached and replays cannot
-repeat rewards.
-
-Country rounds resolve their powers at the start of the round. The existing match-wide rules apply once a power is
-unlocked. The player can switch off unlocked powers and adjust their parameters within the earned range. Ordinary game
-rules and options remain available. Campaign power values default to the strongest earned setting. Presets and default
-settings can restore that value, and cannot change the campaign's unlocks.
+None for now. The automatic unlock and upgrade of powers at each conquest (`CampaignPowers`) was removed on 2026-12-01:
+every round, country or not, plays the powers saved in the Powers page (`PowerSettings.Resolve()`), whatever the number of
+conquered countries. A skill tree chosen by the player will replace it later. `EuropeProgress.OnRoundResults` only
+records the win and returns true when it conquered a country for the first time.
 
 ## Code
 

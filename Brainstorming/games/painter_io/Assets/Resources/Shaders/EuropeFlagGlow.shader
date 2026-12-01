@@ -1,5 +1,10 @@
 Shader "PainterIO/EuropeFlagGlow"
 {
+    Properties
+    {
+        // ShaderCheck marker: the error shader has no such property.
+        [HideInInspector] _PIO_ShaderId ("id", Float) = 1
+    }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }

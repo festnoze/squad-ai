@@ -1,0 +1,52 @@
+# Arbre de compétences — handoff d’implémentation
+
+Ce dossier est le kit visuel et de mise en page de l’écran d’arbre de compétences. La source de vérité des règles de progression est [`docs/europe/skill-tree.json`](../../docs/europe/skill-tree.json). Elle est au statut `proposition` : elle doit être lue au démarrage de l’implémentation, sans recopier ses coûts ou prérequis dans le code.
+
+## Arbre retenu
+
+L’arbre part de l’emblème `bubble-core` au centre et se sépare en quatre branches. Il contient **29 nœuds** pour **100 crédits** au total. À 3 crédits par première victoire, l’ensemble se débloque en 34 victoires, donc dans la cible fixée de 30 à 40.
+
+| Branche | Pouvoirs | Couleur de ligne | Nœuds |
+|---|---|---|---:|
+| Mobilité | Conduction, Boost | cyan | 8 |
+| Expansion | Coalescence, Propagation, Lasso | vert-aqua | 9 |
+| Affrontement | Arc électrique, Héritage | or électrique | 8 |
+| Protection | Bouclier | indigo | 4 |
+
+Terre brûlée n’existe plus dans le JSON ni dans les assets de l’arbre.
+
+## Assets
+
+| Fichier | Rôle d’intégration |
+|---|---|
+| `background-portrait.png` | Fond plein écran portrait. Recouvrir la zone utile, avec assombrissement UI optionnel. |
+| `skill-tree-reference-v2.png` | Maquette de direction artistique retenue : fond aqua lumineux, branches colorées et nœuds lisibles. Ne pas y lire de texte ni de positions exactes. |
+| `skill-tree-reference.png` | Première maquette, conservée seulement comme historique. |
+| `Icons/core-four-biomes.png` | Emblème désormais retenu au nœud racine `bubble-core` : eau haut-gauche, feu haut-droite, électricité bas-gauche, air/bulle de savon bas-droite. Le sprite inclut les yeux et la bouche. |
+| `Icons/core.png` | Ancien emblème central, conservé comme historique. |
+| `Icons/conduction.png` | Icône de la piste Conduction. |
+| `Icons/boost.png` | Icône de la piste Boost. |
+| `Icons/coalescence.png` | Icône de la piste Coalescence. |
+| `Icons/propagation.png` | Icône de la piste Propagation. |
+| `Icons/lasso.png` | Icône du nœud Lasso. |
+| `Icons/arc-reach.png` | Icône de la piste Arc électrique. |
+| `Icons/inheritance.png` | Icône de la piste Héritage. |
+| `Icons/shield.png` | Icône de la piste Bouclier. |
+| `node-states.svg` | Trois références prêtes à importer : verrouillé, achetable, acquis, de gauche à droite. |
+| `skill-tree-layout.json` | Placement normalisé et états visuels. Associe les IDs de nœuds aux coordonnées et aux icônes. |
+
+Les icônes sont décoratives et doivent être rendues dans un masque circulaire : conserver leur ratio, avec `aspect fit`, puis appliquer la teinte de la branche aux anneaux et connecteurs plutôt qu’aux pixels de l’icône.
+
+## Règles d’écran
+
+1. Charger `docs/europe/skill-tree.json`, puis `skill-tree-layout.json`.
+2. Afficher un nœud pour chaque entrée `nodes` du JSON de compétences ; l’ID est la clé de jointure.
+3. Un nœud est verrouillé si un `requires` manque, ou si aucun `requiresAny` n’est satisfait. Il est achetable si tous les prérequis sont remplis et que les crédits disponibles couvrent `cost`. Il est acquis s’il est dans la sauvegarde.
+4. Le clic ouvre une fiche : label, description, effet (`changes`), coût et raison. L’achat ne modifie que les clés `changes` du nœud.
+5. Les niveaux d’une même piste sont cumulatifs selon les prérequis : ne pas additionner les valeurs d’un même paramètre. Le dernier nœud acquis définit la valeur active du paramètre.
+6. Mettre à jour immédiatement les connecteurs après un achat. Une ligne est lumineuse si son nœud parent est acquis, dorée si son enfant est acquis, et faible si elle est verrouillée.
+7. L’écran est prévu pour panoramique + pincement ; la maquette est une référence portrait, les coordonnées restent proportionnelles et fonctionnent sur tous les formats.
+
+## Notes de production
+
+Le fond et les icônes ont été générés avec l’outil d’images intégré en mode transparent pour les icônes. La maquette retenue fixe le ton visuel : fond aqua-ivoire lumineux, ramifications organiques colorées, nœuds circulaires et états clairement séparés. Les libellés, coûts et détails doivent rester du texte Unity localisable ; ils ne doivent jamais être intégrés dans les bitmaps.

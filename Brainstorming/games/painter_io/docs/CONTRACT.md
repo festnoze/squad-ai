@@ -2355,8 +2355,9 @@ docs/powers_api.md. Report: docs/powers_core.json.
   `PowerSettings.Resolve()` gives the `RuleTraits` and the `SimConfig` tweaks of a round, whatever the biome
   (`BiomeTraitTable.Resolve(biome)` is a shim that ignores the biome). Defaults: every biome power on, both bonuses on, lasso on,
   border ride on, conquest goal 100 %, bot difficulty 15 %. Presets Classic, Liquid, Fire, Electric are data. Biome powers kept: Inertia, Coalescence,
-  Propagation, ScorchedEarth, Conduction, ArcReach, KillInheritance. Removed as powers: KillSpeedBoost, KillShield, RingInterval
-  (the Core traits stay, command line only); SparkSpeed became the base value `SparkSpeedFactor` (default 1.8, 1.4 to 3.0).
+  Propagation, Conduction, ArcReach, KillInheritance. Removed as powers: KillSpeedBoost, KillShield, RingInterval, ScorchedEarth
+  (the Core traits stay, command line only); powers never depend on the conquered countries (the campaign unlocks and
+  upgrades were removed on 2026-12-01, a player-chosen skill tree will replace them); SparkSpeed became the base value `SparkSpeedFactor` (default 1.8, 1.4 to 3.0).
   Statistics rule: a round always counts for the stats and the country wins whatever the powers (`SaveData.TuningModified` is
   always false); only a command-line test override marks a round as modified.
 - Field bonuses (Core, `SimConfig.BoostBonus` / `ShieldBonus` = `BonusSpec { Enabled, SpawnInterval, Duration }`, Enabled false by

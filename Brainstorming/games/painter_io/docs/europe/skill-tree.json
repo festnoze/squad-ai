@@ -3,7 +3,7 @@
   "status": "proposition",
   "locale": "fr-FR",
   "design": {
-    "scope": "Les neuf pouvoirs de la campagne Europe. Les réglages de manche et les règles de base sont hors de l’arbre.",
+    "scope": "Les huit pouvoirs de la campagne Europe. Les réglages de manche et les règles de base sont hors de l’arbre.",
     "purchase": "Un nœud s’achète une seule fois après une victoire. Tous les nœuds de requires et au moins un nœud de requiresAny, si cette liste existe, doivent être acquis. Les crédits non dépensés se cumulent.",
     "effectApplication": "Chaque nœud modifie uniquement les paramètres indiqués. Deux améliorations de paramètres différents d’un même pouvoir se cumulent. L’effet conserve les règles de manche actuelles.",
     "scoreMeaning": "Jugement de conception sur l’impact du nœud acheté, mesuré relativement à ses prérequis.",
@@ -20,7 +20,9 @@
     "targetVictories": { "min": 30, "max": 40 },
     "startingCredits": 0,
     "suggestedCreditsPerFirstVictory": 3,
-    "suggestedCreditsPerReplayVictory": 0
+    "suggestedCreditsPerReplayVictory": 0,
+    "totalCost": 100,
+    "victoriesToUnlockEverythingAtSuggestedRate": 34
   },
   "branches": [
     {
@@ -106,7 +108,7 @@
       ]
     },
     {
-      "id": "protection", "label": "Protection et déni",
+      "id": "protection", "label": "Protection",
       "tracks": [
         {
           "powerId": "ShieldBonus", "label": "Bouclier",
@@ -116,16 +118,6 @@
             { "id": "bouclier-duree-2", "label": "Durée 4 s", "requires": ["bouclier-1"], "impact": 2, "cost": 3, "changes": { "Duration": 4 }, "reason": "Laisse davantage de temps pour rejoindre son territoire." },
             { "id": "bouclier-frequence-2", "label": "Toutes les 35 s", "requires": ["bouclier-1"], "impact": 1, "cost": 2, "changes": { "SpawnInterval": 35 }, "reason": "Augmente légèrement la disponibilité du bonus." },
             { "id": "bouclier-frequence-3", "label": "Toutes les 25 s", "requires": ["bouclier-frequence-2"], "impact": 2, "cost": 3, "changes": { "SpawnInterval": 25 }, "reason": "Fait du ramassage une décision défensive plus fréquente." }
-          ]
-        },
-        {
-          "powerId": "ScorchedEarth", "label": "Terre brûlée",
-          "description": "Après une élimination, les terrains libérés résistent temporairement à la propagation et à la coalescence. La capture normale reste possible.",
-          "nodes": [
-            { "id": "terre-brulee-1", "label": "Brûlure 5 s", "requires": [], "requiresAny": ["coalescence-1", "propagation-1"], "unlocksPower": true, "impact": 2, "cost": 3, "changes": { "Duration": 5 }, "reason": "Introduit une courte fenêtre de déni après une élimination. L’un des deux pouvoirs qu’elle contrarie doit d’abord être acquis." },
-            { "id": "terre-brulee-2", "label": "Brûlure 10 s", "requires": ["terre-brulee-1"], "impact": 1, "cost": 2, "changes": { "Duration": 10 }, "reason": "Peut contrer une vague supplémentaire de propagation." },
-            { "id": "terre-brulee-3", "label": "Brûlure 20 s", "requires": ["terre-brulee-2"], "impact": 2, "cost": 3, "changes": { "Duration": 20 }, "reason": "Laisse plus de temps pour disputer les terres libérées par capture manuelle." },
-            { "id": "terre-brulee-4", "label": "Brûlure 30 s", "requires": ["terre-brulee-3"], "impact": 2, "cost": 3, "changes": { "Duration": 30 }, "reason": "Prolonge le déni, dont l’intérêt dépend des éliminations et des pouvoirs adverses." }
           ]
         }
       ]

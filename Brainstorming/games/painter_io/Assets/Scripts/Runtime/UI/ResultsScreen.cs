@@ -173,12 +173,6 @@ namespace PainterIO.Runtime
             causeLine.text = cause;
             SetWhy(why);
             statsLine.text = StatsLine(o, rewards, Strings.Language);
-            ConquestPowerReward? reward = Director?.LastCampaignPowerReward;
-            if (reward.HasValue)
-            {
-                string key = reward.Value.IsUnlock ? "power.campaign.unlocked" : "power.campaign.upgraded";
-                statsLine.text += "\n<color=#F5B731>" + Strings.Format(key, reward.Value.DisplayName()) + "</color>";
-            }
             Layout();
         }
 

@@ -75,11 +75,7 @@ namespace PainterIO.Tests
                 PowerRowView self = ui.Powers.Rows[IndexOf(ui.Powers, PowerIds.SelfCross)];
                 PowerRowView lasso = ui.Powers.Rows[IndexOf(ui.Powers, PowerIds.Lasso)];
                 ui.Powers.Relabel();
-                Assert.IsFalse(lasso.Switch.Rect.GetComponent<Button>().interactable, "Lasso requires five conquests");
-                for (int i = 0; i < CampaignPowers.UnlockAt(PowerIds.Lasso); i++)
-                    EuropeProgress.Current.RecordWin(EuropeProgress.Current.PlayablePool()[0]);
-                ui.Powers.Relabel();
-                Assert.IsTrue(lasso.Switch.Rect.GetComponent<Button>().interactable);
+                Assert.IsTrue(lasso.Switch.Rect.GetComponent<Button>().interactable, "the lasso is available without any conquest");
                 self.Switch.Rect.GetComponent<Button>().onClick.Invoke();
                 ui.Powers.Relabel();
                 Assert.IsFalse(PowerSettings.IsOn(PowerIds.SelfCross));

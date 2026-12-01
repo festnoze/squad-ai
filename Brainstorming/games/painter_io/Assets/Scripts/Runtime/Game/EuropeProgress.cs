@@ -140,15 +140,18 @@ namespace PainterIO.Runtime
         public static bool IsCountedWin(bool countsForStats, bool tuned, HumanOutcome outcome) =>
             countsForStats && !tuned && outcome != null && outcome.Rank == 1;
 
-        /// <summary>Called by GameDirector.ShowResults after every real round: records a win on a country round.</summary>
-        public static ConquestPowerReward? OnRoundResults(GameSession session, HumanOutcome outcome, EuropeCatalog.Country country)
+        /// <summary>
+        /// Called by GameDirector.ShowResults after every real round: records a win on a country round. Returns true when the
+        /// win conquered a country for the first time (false on a loss, a replay of a won country or a non-country round).
+        /// </summary>
+        public static bool OnRoundResults(GameSession session, HumanOutcome outcome, EuropeCatalog.Country country)
         {
-            if (session == null || session.IsAttract || country == null) return null;
+            if (session == null || session.IsAttract || country == null) return false;
             bool tuned = SaveData.TuningModified || LaunchArgs.HasTuningOverride;
-            if (!IsCountedWin(session.CountsForStats, tuned, outcome)) return null;
+            if (!IsCountedWin(session.CountsForStats, tuned, outcome)) return false;
             int previous = Current.WonCount;
             RecordWin(country.code);
-            return Current.WonCount > previous ? CampaignPowers.AtConquest(Current.WonCount) : null;
+            return Current.WonCount > previous;
         }
 
         /// <summary>Records a win on the country; returns the newly unlocked countries (empty on a replay).</summary>

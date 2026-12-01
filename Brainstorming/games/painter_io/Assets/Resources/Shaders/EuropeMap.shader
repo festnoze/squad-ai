@@ -1,7 +1,9 @@
 // Europe map (EuropeMapView): extruded land (vertex colors x _Tint), flagpoles, and the flag cloths animated on the GPU
 // (_Wave = 1: the vertices wave in the vertex shader, phase-shifted per flag by _Phase, so every flag shares one mesh and
 // one material, its texture coming from a MaterialPropertyBlock). _Cutout = 1 discards texels with alpha < 0.5 (the
-// conquered medal).
+// conquered medal). Land meshes carry TEXCOORD1 = (lift weight, rim weight): _Lift raises the vertices of weight 1 (the
+// top face, the top edge of the walls and the outline), so a selected country rises with its walls stretching up from
+// the sea; _Rim (a = strength) tints the walls gold toward that raised edge and the outline fully.
 Shader "PainterIO/EuropeMap"
 {
     Properties
@@ -11,6 +13,8 @@ Shader "PainterIO/EuropeMap"
         _Wave ("Cloth wave", Float) = 0
         _Phase ("Cloth phase", Float) = 0
         _Cutout ("Alpha cutout", Float) = 0
+        _Lift ("Selection lift", Float) = 0
+        _Rim ("Selection rim (rgb, a = strength)", Color) = (1, 0.78, 0.3, 0)
         [HideInInspector] _PIO_ShaderId ("id", Float) = 1
     }
     SubShader
@@ -31,6 +35,8 @@ Shader "PainterIO/EuropeMap"
             float _Wave;
             float _Phase;
             float _Cutout;
+            float _Lift;
+            float4 _Rim;
             float _PIO_ShaderId;
             CBUFFER_END
 
@@ -38,6 +44,7 @@ Shader "PainterIO/EuropeMap"
             {
                 float4 positionOS : POSITION;
                 float2 uv : TEXCOORD0;
+                float2 lift : TEXCOORD1;
                 float4 color : COLOR;
             };
 
@@ -56,9 +63,12 @@ Shader "PainterIO/EuropeMap"
                 float flutter = sin(phase * 1.8 + input.uv.y * 2.0) * 0.035;
                 position.z += _Wave * input.uv.x * (0.17 * sin(phase) + flutter);
                 position.y += _Wave * 0.045 * input.uv.x * cos(phase);
+                position.y += _Lift * input.lift.x;
                 output.positionCS = TransformObjectToHClip(position);
                 output.uv = input.uv;
                 output.color = lerp(input.color.rgb, (0.91 + 0.09 * cos(phase) + 0.025 * sin(phase * 1.8)).xxx, _Wave) * _Tint.rgb;
+                // Selection: the walls (lift.y = 1) turn gold toward their raised top edge, the top outline fully.
+                output.color = lerp(output.color, _Rim.rgb, saturate(_Rim.a * input.lift.y * input.lift.x));
                 return output;
             }
 

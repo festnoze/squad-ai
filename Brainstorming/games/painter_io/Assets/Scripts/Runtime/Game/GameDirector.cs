@@ -74,7 +74,6 @@ namespace PainterIO.Runtime
 
         /// <summary>Set before ShowResults.</summary>
         public HumanOutcome LastOutcome { get; private set; }
-        public ConquestPowerReward? LastCampaignPowerReward { get; private set; }
 
         /// <summary>When true, focus loss and application pause do not pause the round (DevShot, probe, tests).</summary>
         public bool SuppressAutoPause { get; set; }
@@ -218,8 +217,7 @@ namespace PainterIO.Runtime
                 bool lasso = LaunchArgs.Lasso ?? SaveData.LassoOn;
                 GameSession round = GameSession.CreateRound(seed, lasso, selectedCountry);
                 Debug.Log("[PainterIO] round biome=" + BiomeTheme.CommandNameOf(GameSession.ActiveBiome()) + " traits=" + round.Traits
-                          + " powers=" + PowerSettings.Resolve(conqueredCountries:
-                              selectedCountry == null ? (int?)null : EuropeProgress.Current.WonCount).Key
+                          + " powers=" + PowerSettings.Resolve().Key
                           + " arena=" + round.Sim.Config.ArenaHalfSize.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
                           + " grid=" + round.Sim.Grid.Size);
                 SetSession(round, GameState.Playing);
@@ -324,7 +322,7 @@ namespace PainterIO.Runtime
             resultsShown = true;
             ForceUnpause();
             Guard("RecordStats", () => RecordStats(s, LastOutcome));
-            Guard("EuropeProgress", () => LastCampaignPowerReward = EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
+            Guard("EuropeProgress", () => EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
             SetState(GameState.Results);
             SaveData.Flush();
         }
@@ -389,7 +387,6 @@ namespace PainterIO.Runtime
             caughtAttacker = -1;
             caughtDistance = -1;
             LastOutcome = null;
-            LastCampaignPowerReward = null;
             updateErrorLogged = false;
             gateTimer = 0f;
             gateDelay = SaveData.RoundsPlayed < 3 ? AutoStartDelayFirstRounds : AutoStartDelay;

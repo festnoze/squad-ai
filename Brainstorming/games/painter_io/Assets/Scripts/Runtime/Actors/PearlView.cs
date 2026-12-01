@@ -81,6 +81,38 @@ namespace PainterIO.Runtime
             faceRenderer.sharedMaterial = portraitRenderer.sharedMaterial;
             faceRenderer.sortingOrder = 32;
             faceRenderer.enabled = false;
+            // The body is recolored toward the player's color (CharacterRecolor); the face keeps the default sprite material.
+            Material recolor = RecolorMaterial();
+            if (recolor != null) portraitRenderer.sharedMaterial = recolor;
+        }
+
+        private static Material recolorMaterial;
+        private static bool recolorLoaded;
+        private static readonly int RecolorId = Shader.PropertyToID("_Recolor");
+        private static readonly int HuesId = Shader.PropertyToID("_Hues");
+        private static readonly int ShadeId = Shader.PropertyToID("_Shade");
+        private readonly MaterialPropertyBlock portraitProperties = new MaterialPropertyBlock();
+
+        /// <summary>The shared CharacterRecolor material, or null when the shader is missing (the old tint is used then).</summary>
+        private static Material RecolorMaterial()
+        {
+            if (recolorLoaded) return recolorMaterial;
+            recolorLoaded = true;
+            Shader shader = Resources.Load<Shader>("Shaders/CharacterRecolor");
+            if (shader != null && shader.isSupported) recolorMaterial = new Material(shader) { name = "Character recolor" };
+            return recolorMaterial;
+        }
+
+        /// <summary>Sets the body's recolor parameters for this player (Fire / Liquid / Electric rules of CharacterRecolor).</summary>
+        private void ApplyRecolor(BiomeId biome)
+        {
+            CharacterRecolor.ParamsFor(biome, Palette.ColorIndexOf(player), Palette.ColorOf(player),
+                out float recolor, out Vector4 hues, out Vector4 shade);
+            portraitRenderer.GetPropertyBlock(portraitProperties);
+            portraitProperties.SetFloat(RecolorId, recolor);
+            portraitProperties.SetVector(HuesId, hues);
+            portraitProperties.SetVector(ShadeId, shade);
+            portraitRenderer.SetPropertyBlock(portraitProperties);
         }
 
         private static Sprite Portrait(BiomeId biome)
@@ -259,8 +291,18 @@ namespace PainterIO.Runtime
                 portrait.transform.position = new Vector3(pos.x, pos.y, -0.02f);
                 portrait.transform.rotation = Quaternion.identity;
                 portrait.transform.localScale = Vector3.one * (radius * 5.2f);
-                portraitRenderer.color = Palette.ColorIndexOf(player) == 0 ? Color.white : Color.Lerp(Color.white, Palette.ColorOf(player), .55f);
-                UpdateFace(faceTexture, biome, dir, portraitRenderer.color);
+                if (recolorMaterial != null)
+                {
+                    // Recolored in the shader; the eyes and mouth stay untinted.
+                    portraitRenderer.color = Color.white;
+                    ApplyRecolor(biome);
+                    UpdateFace(faceTexture, biome, dir, Color.white);
+                }
+                else
+                {
+                    portraitRenderer.color = Palette.ColorIndexOf(player) == 0 ? Color.white : Color.Lerp(Color.white, Palette.ColorOf(player), .55f);
+                    UpdateFace(faceTexture, biome, dir, portraitRenderer.color);
+                }
             }
             else ctx.Pearls?.AddBead(pos, radius, dir, stretch, color, 1f, ShadowStrength, ctx.Lobes, HighlightBoost);
 

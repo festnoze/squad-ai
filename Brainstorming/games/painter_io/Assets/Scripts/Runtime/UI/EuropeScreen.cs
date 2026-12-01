@@ -23,7 +23,7 @@ namespace PainterIO.Runtime
         private static readonly Color StatusLocked = new Color32(0xF5, 0xB7, 0x31, 0xFF);
 
         private readonly EuropeCatalog.Country[] entries;
-        private readonly UnityEngine.UI.Text title, progress, nextReward, name, status, back, play, resetLabel;
+        private readonly UnityEngine.UI.Text title, progress, name, status, back, play, resetLabel;
         private readonly UnityEngine.UI.RawImage mapImage, flagImage;
         private readonly EuropeMapGestures gestures;
         private readonly RectTransform viewport;
@@ -51,11 +51,6 @@ namespace PainterIO.Runtime
             UiKit.Place((RectTransform)titleTapTarget.transform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(420, 110));
             progress = UiKit.Label(Safe, "Progress", 34, StatusOpen, TextAnchor.MiddleCenter, false);
             UiKit.Place(progress.rectTransform, new Vector2(0.5f, 0.897f), Vector2.zero, new Vector2(900, 50));
-            nextReward = UiKit.Label(Safe, "Next power reward", 32, StatusLocked, TextAnchor.MiddleCenter, false);
-            nextReward.resizeTextForBestFit = true;
-            nextReward.resizeTextMinSize = 23;
-            nextReward.resizeTextMaxSize = 32;
-            UiKit.Place(nextReward.rectTransform, new Vector2(0.5f, 0.868f), Vector2.zero, new Vector2(900, 49));
             viewport = UiKit.Rect("Map viewport", Safe);
             viewport.anchorMin = new Vector2(0.02f, 0.28f);
             viewport.anchorMax = new Vector2(0.98f, 0.847f);
@@ -174,9 +169,6 @@ namespace PainterIO.Runtime
             EuropeProgression campaign = EuropeProgress.Current;
             title.text = "Europe";
             progress.text = fr ? $"{campaign.WonCount} / {entries.Length} pays conquis" : $"{campaign.WonCount} / {entries.Length} countries conquered";
-            ConquestPowerReward? reward = CampaignPowers.AtConquest(campaign.WonCount + 1);
-            nextReward.enabled = reward.HasValue;
-            nextReward.text = reward.HasValue ? Strings.Format("power.campaign.next", reward.Value.DisplayName()) : string.Empty;
             back.text = fr ? "Retour" : "Back";
             play.text = fr ? "Jouer ce pays" : "Play this country";
             name.text = entries[selected].DisplayName;

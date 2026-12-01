@@ -532,16 +532,11 @@ namespace PainterIO.Runtime
         /// <summary>Redraws the row from PowerSettings: switch, dimming, numbers, enabled steppers, selected option.</summary>
         public void Refresh()
         {
-            int wins = EuropeProgress.Current.WonCount;
-            int unlockAt = CampaignPowers.UnlockAt(Def.Id);
-            bool unlocked = wins >= unlockAt;
             bool needsSelfCross = Def.Id == PowerIds.Lasso && !PowerSettings.IsOn(PowerIds.SelfCross);
-            bool on = unlocked && (!Def.HasSwitch || PowerSettings.IsOn(Def.Id));
-            descText.text = unlocked
-                ? Strings.Get(needsSelfCross ? "power.lasso_requires_selfcross" : Def.DescKey)
-                : Strings.Format("power.campaign.locked", unlockAt);
+            bool on = !Def.HasSwitch || PowerSettings.IsOn(Def.Id);
+            descText.text = Strings.Get(needsSelfCross ? "power.lasso_requires_selfcross" : Def.DescKey);
             if (sw != null) sw.Set(on);
-            if (sw != null) sw.Rect.GetComponent<UnityEngine.UI.Button>().interactable = unlocked && !needsSelfCross;
+            if (sw != null) sw.Rect.GetComponent<UnityEngine.UI.Button>().interactable = !needsSelfCross;
             bool plainSwitch = Def.Kind == PowerKind.Switch || Def.Kind == PowerKind.SwitchWithValues;
             icon.color = UiKit.WithAlpha(UiKit.Light, plainSwitch && !on ? 0.5f : 1f);
             if (valuesGroup != null)
@@ -549,25 +544,23 @@ namespace PainterIO.Runtime
                 // A switched-off power keeps its values readable (dimmed) and editable.
                 bool active = Def.Kind != PowerKind.SwitchWithValues || on;
                 valuesGroup.alpha = active ? 1f : DimmedAlpha;
-                valuesGroup.interactable = unlocked;
+                valuesGroup.interactable = true;
             }
             for (int k = 0; k < lines.Count; k++)
             {
                 Line line = lines[k];
-                var (min, max, _) = CampaignPowers.Range(Def.Id, line.Value, wins);
-                double v = CampaignPowers.GetValue(Def.Id, line.Value, wins);
-                line.Number.text = unlocked ? PowerSettings.FormatValue(line.Value, v) : "—";
-                line.Minus.interactable = unlocked && v > min + 1e-6;
-                line.Plus.interactable = unlocked && v < max - 1e-6;
+                double v = PowerSettings.GetValue(Def.Id, line.Value.Id);
+                line.Number.text = PowerSettings.FormatValue(line.Value, v);
+                line.Minus.interactable = v > line.Value.Min + 1e-6;
+                line.Plus.interactable = v < line.Value.Max - 1e-6;
             }
             if (segments != null) segments.Select(PowerSettings.GetChoice(Def.Id));
         }
 
         private void Step(PowerValue value, int direction)
         {
-            int wins = EuropeProgress.Current.WonCount;
-            double current = CampaignPowers.GetValue(Def.Id, value, wins);
-            CampaignPowers.SetValue(Def.Id, value, wins, current + direction * value.Step);
+            double current = PowerSettings.GetValue(Def.Id, value.Id);
+            PowerSettings.SetValue(Def.Id, value.Id, current + direction * value.Step);
         }
 
         private static Button MakeStep(RectTransform parent, string name, string glyph, Vector2 pos, UnityEngine.Events.UnityAction onClick)

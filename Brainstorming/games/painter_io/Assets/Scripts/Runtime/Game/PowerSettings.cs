@@ -419,7 +419,6 @@ namespace PainterIO.Runtime
                     ResetRow(d);
                     SetOn(d.Id, Array.IndexOf(ToArray(preset.On), d.Id) >= 0);
                 }
-                CampaignPowers.ResetValues();
                 SetValue(PowerIds.SparkSpeed, PowerIds.Factor, preset.SparkFactor);
             });
             return true;
@@ -454,7 +453,6 @@ namespace PainterIO.Runtime
                 {
                     if (!all[k].External) ResetRow(all[k]);
                 }
-                CampaignPowers.ResetValues();
             });
         }
 
@@ -467,11 +465,10 @@ namespace PainterIO.Runtime
         /// the saved one), -trait Id=0|1 (adds with the TraitDefaults parameters or removes one trait, in order), -sparkFactor.
         /// -lasso is applied by the caller (GameSession.CreateRound takes it as a parameter).
         /// </summary>
-        public static ResolvedPowers Resolve(bool commandLine = true, int? conqueredCountries = null)
+        public static ResolvedPowers Resolve(bool commandLine = true)
         {
-            bool On(string id) => conqueredCountries.HasValue ? CampaignPowers.IsOn(id, conqueredCountries.Value) : IsOn(id);
-            double Value(string id, PowerValue value) => conqueredCountries.HasValue
-                ? CampaignPowers.GetValue(id, value, conqueredCountries.Value) : GetValue(id, value.Id);
+            bool On(string id) => IsOn(id);
+            double Value(string id, PowerValue value) => GetValue(id, value.Id);
             BonusSpec Bonus(string id)
             {
                 PowerDef power = Get(id);
@@ -683,9 +680,6 @@ namespace PainterIO.Runtime
                     "Propagation", "Propagation", "Ton terrain s’étend régulièrement", "Your land keeps growing",
                     V(PowerIds.Interval, "Intervalle", "Interval", 2, 10, 1, TraitDefaults.PropagationInterval, PowerUnit.Seconds, 0, 1),
                     V(PowerIds.Rings, "Anneaux", "Rings", 1, 3, 1, TraitDefaults.PropagationRings, PowerUnit.None, 0, 2)),
-                Row(PowerIds.ScorchedEarth, sw, PowerGroup.BiomePower, true, TraitId.ScorchedEarth,
-                    "Terre brûlée", "Scorched earth", "Le terrain libéré reste brûlé un moment", "Freed land stays scorched for a while",
-                    V(PowerIds.Duration, "Durée", "Duration", 5, 30, 5, TraitDefaults.ScorchedEarthDuration, PowerUnit.Seconds, 0, 1)),
                 Row(PowerIds.Conduction, sw, PowerGroup.BiomePower, true, TraitId.Conduction,
                     "Conduction", "Conduction", "Plus rapide sur ton terrain", "Faster on your own land",
                     V(PowerIds.HomeSpeedFactor, "Vitesse", "Speed", 1.1, 1.5, 0.05, TraitDefaults.ConductionHomeSpeedFactor, PowerUnit.Factor, 2, 1)),
@@ -754,7 +748,7 @@ namespace PainterIO.Runtime
             {
                 new PowerPreset("Classic", Tuning.SparkSpeedFactor),
                 new PowerPreset("Liquid", Tuning.SparkSpeedFactor, PowerIds.Inertia, PowerIds.Coalescence, PowerIds.ShieldBonus),
-                new PowerPreset("Fire", 2.1, PowerIds.Propagation, PowerIds.ScorchedEarth, PowerIds.KillInheritance),
+                new PowerPreset("Fire", 2.1, PowerIds.Propagation, PowerIds.KillInheritance),
                 new PowerPreset("Electric", 1.5, PowerIds.Conduction, PowerIds.ArcReach, PowerIds.BoostBonus),
             };
         }
