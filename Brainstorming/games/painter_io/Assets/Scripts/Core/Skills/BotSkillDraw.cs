@@ -18,10 +18,28 @@ namespace PainterIO.Core
         /// <summary>Weight of a purchasable node of the bot's favourite branch (the other branches weigh 1).</summary>
         public const double FavouriteWeight = 4.0;
 
-        /// <summary>The favourite branch of that bot in that round (same draw as Draw).</summary>
+        /// <summary>
+        /// The favourite branch of that bot in that round (same draw as Draw): one of the four corner branches (the draw
+        /// stream is unchanged since the Consolidation and Tactics branches were added; their nodes count as Expansion,
+        /// see Weight).
+        /// </summary>
         public static SkillBranch FavouriteBranch(ulong roundSeed, int playerIndex)
         {
             return (SkillBranch)new Rng(Mix(roundSeed, playerIndex)).NextInt(4);
+        }
+
+        /// <summary>
+        /// The draw weight of a node for a bot of that favourite branch: FavouriteWeight in its favourite branch, else 1.
+        /// The Consolidation branch (Coalescence alone, the first node of the Expansion branch until 2026-12-03) and the
+        /// Tactics branch (self-crossing, lasso, bridge, severed capture: the two short Expansion lines until rule v2.8)
+        /// count as Expansion, so a bot keeps liking the nodes it liked before they moved. The Spark (Expansion) and the
+        /// Away speed (Mobility) follow their own branch. No node has a weight of its own: the human and the bots buy in
+        /// the same tree by the same rules (a bot without the spark dies at the first cut of its trail, like the human).
+        /// </summary>
+        public static double Weight(SkillNode node, SkillBranch favourite)
+        {
+            SkillBranch family = node.Branch == SkillBranch.Consolidation || node.Branch == SkillBranch.Tactics ? SkillBranch.Expansion : node.Branch;
+            return family == favourite ? FavouriteWeight : 1.0;
         }
 
         /// <summary>
@@ -48,14 +66,14 @@ namespace PainterIO.Core
                     if (!n.BotUsable || SkillTree.IsShared(n.Skill) || n.Cost > budget || owned.Contains(n.Id)
                         || !PrerequisitesMet(n, owned)) continue;
                     candidates.Add(n);
-                    total += n.Branch == favourite ? FavouriteWeight : 1.0;
+                    total += Weight(n, favourite);
                 }
                 if (candidates.Count == 0) break;
                 double pick = rng.NextDouble() * total;
                 SkillNode chosen = candidates[candidates.Count - 1];
                 for (int k = 0; k < candidates.Count; k++)
                 {
-                    pick -= candidates[k].Branch == favourite ? FavouriteWeight : 1.0;
+                    pick -= Weight(candidates[k], favourite);
                     if (pick < 0.0)
                     {
                         chosen = candidates[k];
@@ -134,14 +152,14 @@ namespace PainterIO.Core
                     SkillNode n = nodes[k];
                     if (!n.BotUsable || SkillTree.IsShared(n.Skill) || order.Contains(n.Id) || !PrerequisitesMet(n, order)) continue;
                     candidates.Add(n);
-                    total += n.Branch == favourite ? FavouriteWeight : 1.0;
+                    total += Weight(n, favourite);
                 }
                 if (candidates.Count == 0) break;
                 double pick = rng.NextDouble() * total;
                 SkillNode chosen = candidates[candidates.Count - 1];
                 for (int k = 0; k < candidates.Count; k++)
                 {
-                    pick -= candidates[k].Branch == favourite ? FavouriteWeight : 1.0;
+                    pick -= Weight(candidates[k], favourite);
                     if (pick < 0.0)
                     {
                         chosen = candidates[k];

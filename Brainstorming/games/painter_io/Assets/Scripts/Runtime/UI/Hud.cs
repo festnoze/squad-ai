@@ -13,13 +13,19 @@
 // rival chevron is more opaque, a bit bigger and outlined in navy so it reads over bright beds (layout unchanged).
 // Wave D-2 (traits-ui, docs/BIOME_TRAITS.md 7.2): toasts for the human's kill rewards ("Tu as pris le terrain de Safran !",
 // "Vitesse +10 %", "Invincible 3 s"). A reward raised in the same frame as the kill toast of its victim merges into it:
-// the land reward replaces "Ton étincelle a eu Safran !" (it says more), the speed and shield rewards go on a second,
+// the domain reward replaces "Ton étincelle a eu Safran !" (it says more), the speed and shield rewards go on a second,
 // smaller line of the same pill, so one kill never floods the 2-entry queue and the shield toast is never 1.6 s late. A
 // chased return whose spark a shield put out shows "Étincelle éteinte : boucle perdue." (its Margin is 0). Right of the
 // pause button, RewardChips shows the human's speed level and shield time; RewardTally feeds the results stats line.
 // Rule v1.7 (contract 31, docs/CONTRACT.md 31): every percentage is the conquest percentage (Simulation.ConquestPercent,
 // owned cells over the conquerable cells), a slim bar under the human label fills toward the goal and "Objectif 100 %"
 // sits under the timer; the timer reads m:ss (15:00 rounds).
+// Mini-map (MiniMap.cs): bottom left of the safe area, the country's contour, every domain and the human's 3D dart on a
+// transparent background; its size is an option (SaveData.MiniMapSize).
+// Rule v2.6 (docs/BONUS_LEVEL_PLAN.md 2.6, 3f): a country round carrying the bonus level stock shows a start badge under the
+// timer while it waits at the ready gate ("Départ : vitesse 40 s · bouclier 20 s"); the shield ring counts the start shield
+// in its full length (ShieldChipDuration); the time-0 started events of the stock (IsStartEffect) share one toast and the
+// start shield is neither a kill reward toast nor a shield of the results tally.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -81,6 +87,16 @@ namespace PainterIO.Runtime
         public const float GoalBarWidth = 300f;
         public const float GoalBarHeight = 12f;
         public const int GoalFontSize = 32;
+        /// <summary>
+        /// Rule v2.6 (docs/BONUS_LEVEL_PLAN.md 2.6, 3f): the start badge under the timer and the goal caption ("Départ :
+        /// vitesse 40 s · bouclier 20 s") while a country round carrying the bonus level stock waits at the ready gate:
+        /// center below the safe top, pill height, font size, side padding, fade.
+        /// </summary>
+        public const float StartBadgeY = 216f;
+        public const float StartBadgeHeight = 60f;
+        public const int StartBadgeFontSize = 34;
+        public const float StartBadgePadding = 30f;
+        public const float StartBadgeFadeSeconds = 0.2f;
 
         /// <summary>Height of the expanded leaderboard.</summary>
         public static float BoardHeight => Tuning.PlayerCount * BoardRowHeight + BoardPadding;
@@ -94,6 +110,14 @@ namespace PainterIO.Runtime
         private readonly Image goalTrack, goalFill;
         private readonly Text goalLabel;
         private long goalKey = long.MinValue;
+        // Rule v2.6: the start badge (bonus level stock attached to the round, shown at the ready gate).
+        private readonly RectTransform startBadgeRect;
+        private readonly CanvasGroup startBadgeGroup;
+        private readonly Text startBadgeText;
+        private long startBadgeKey = long.MinValue;
+        private float startBadgeAlpha;
+        // Rule v2.6: the toast of the start boost, which the start shield of the same Step joins as its second line.
+        private Toast startToast;
         private readonly Image rivalChevron;
         private readonly CanvasGroup pauseGroup;
         private readonly CanvasGroup boardGroup;
@@ -113,6 +137,7 @@ namespace PainterIO.Runtime
         private bool humanSparkQuenched;
         private readonly Gain[] gains = new Gain[4];
         private readonly Image vignette;
+        private readonly MiniMap miniMap;
 
         private GameSession session;
         private double areaShown, areaFrom, areaTo;
@@ -169,6 +194,9 @@ namespace PainterIO.Runtime
             vignette.rectTransform.SetAsFirstSibling();
             vignette.enabled = false;
 
+            // Mini-map, bottom left: the country's contour, the domains and the human's dart (never takes input).
+            miniMap = new MiniMap(Safe);
+
             // Top bar.
             humanLabel = UiKit.Label(Safe, "HumanArea", AreaFontSize, Palette.ColorOf(0), TextAnchor.MiddleLeft);
             humanRect = humanLabel.rectTransform;
@@ -198,6 +226,18 @@ namespace PainterIO.Runtime
             gf.offsetMax = new Vector2(0f, 0f);
             goalLabel = UiKit.Label(Safe, "Goal", GoalFontSize, UiKit.WithAlpha(UiKit.Light, 0.8f), TextAnchor.MiddleCenter);
             UiKit.Place(goalLabel.rectTransform, UiKit.TopCenter, new Vector2(0f, -GoalBarY), new Vector2(360f, 46f));
+
+            // Rule v2.6: the start badge, a navy pill under the goal caption (hidden unless the round carries a stock).
+            startBadgeRect = UiKit.Rect("StartBadge", Safe);
+            UiKit.Place(startBadgeRect, UiKit.TopCenter, new Vector2(0f, -StartBadgeY), new Vector2(600f, StartBadgeHeight));
+            startBadgeGroup = startBadgeRect.gameObject.AddComponent<CanvasGroup>();
+            startBadgeGroup.alpha = 0f;
+            startBadgeGroup.blocksRaycasts = false;
+            startBadgeGroup.interactable = false;
+            Image startBadgeBg = UiKit.Rounded(startBadgeRect, "Background", UiKit.WithAlpha(UiKit.Navy, 0.82f), StartBadgeHeight * 0.5f);
+            UiKit.Stretch(startBadgeBg.rectTransform);
+            startBadgeText = UiKit.Label(startBadgeRect, "Text", StartBadgeFontSize, UiKit.Saffron, TextAnchor.MiddleCenter, false);
+            UiKit.Stretch(startBadgeText.rectTransform);
 
             Button rivalButton = UiKit.Btn(Safe, "RivalArea", new Vector2(340f, 130f), new Color(1f, 1f, 1f, 0f), 30f, 0,
                                            UiKit.Light, ToggleBoard, out _);
@@ -294,7 +334,7 @@ namespace PainterIO.Runtime
             for (int i = 0; i < gains.Length; i++)
             {
                 Text t = UiKit.Label(CanvasRect, "Gain" + i, 62, Palette.ColorOf(0), TextAnchor.MiddleCenter);
-                UiKit.AddOutline(t.gameObject, 3f, 0.9f);   // readable over the human's own puddle
+                UiKit.AddOutline(t.gameObject, 3f, 0.9f);   // readable over the human's own domain
                 UiKit.Place(t.rectTransform, UiKit.Center, Vector2.zero, new Vector2(320f, 90f));
                 t.enabled = false;
                 gains[i] = new Gain { Text = t };
@@ -319,12 +359,26 @@ namespace PainterIO.Runtime
         /// <summary>Wave D-2: the speed level and shield chips (tests).</summary>
         public RewardChips Chips => rewardChips;
 
+        /// <summary>The mini-map at the bottom left (tests, screenshots).</summary>
+        public MiniMap Map => miniMap;
+
+        /// <summary>Rule v2.6: true while the start badge is (fading) visible (tests, screenshots).</summary>
+        public bool StartBadgeVisible => startBadgeGroup.alpha > 0.001f;
+
+        /// <summary>Rule v2.6: the text of the start badge (empty before it was first shown).</summary>
+        public string StartBadgeLabel => startBadgeText.text;
+
         public void Bind(GameSession s)
         {
             session = s;
+            miniMap.Bind(s);
             queue.Clear();
             current = null;
             killToast = null;
+            startToast = null;
+            startBadgeAlpha = 0f;
+            startBadgeGroup.alpha = 0f;
+            startBadgeKey = long.MinValue;
             killToastVictim = killToastFrame = -1;
             humanSparkQuenched = false;
             tally.Reset();
@@ -348,6 +402,7 @@ namespace PainterIO.Runtime
         public override void Relabel()
         {
             humanKey = rivalKey = timerKey = goalKey = long.MinValue;
+            startBadgeKey = long.MinValue;
             for (int i = 0; i < rowKeys.Length; i++) rowKeys[i] = long.MinValue;
         }
 
@@ -383,13 +438,20 @@ namespace PainterIO.Runtime
                     humanSparkQuenched = false;
                     break;
                 case SimEventType.Cut:
-                    if (e.Other == h && e.Player != h) Enqueue(Strings.Format("toast.cut", Strings.PlayerName(e.Player, h)), true);
+                    // Rule v2.8: a rival without spark dies at the cut; the kill toast of its Eliminated says it all.
+                    if (e.Other == h && e.Player != h && !sim.View.DiesOnCut(e.Player))
+                        Enqueue(Strings.Format("toast.cut", Strings.PlayerName(e.Player, h)), true);
                     break;
                 case SimEventType.Eliminated:
                     if (e.Player == h) break;
-                    if (e.Cause == EliminationCause.Spark && e.Other == h)
+                    // Rule v2.5: a rival caught in the explosion of the human's bomb is a kill of the human too (the kill
+                    // rewards of the same Step merge into its toast, as for a spark kill). Rule v2.8: an instant death by the
+                    // human's cut (TrailCut) is a kill too and reads as the usual kill toast.
+                    if ((e.Cause == EliminationCause.Spark || e.Cause == EliminationCause.Bomb || e.Cause == EliminationCause.TrailCut) && e.Other == h)
                     {
-                        Toast t = EnqueueToast(Strings.Format("toast.spark_kill", Strings.PlayerName(e.Player, h)), true);
+                        string killKey = e.Cause == EliminationCause.Bomb ? "toast.bomb_kill"
+                                         : e.Cause == EliminationCause.TrailCut ? "toast.cut_kill" : "toast.spark_kill";
+                        Toast t = EnqueueToast(Strings.Format(killKey, Strings.PlayerName(e.Player, h)), true);
                         if (t != null)
                         {
                             killToast = t;
@@ -402,7 +464,7 @@ namespace PainterIO.Runtime
                 case SimEventType.RingPicked:
                     if (e.Player == h && !lassoBubbleShown) Enqueue(Strings.Get("toast.lasso_ready"), true);
                     break;
-                case SimEventType.TerritoryInherited:
+                case SimEventType.DomainInherited:
                     if (e.Player != h) break;
                     tally.Inherited++;
                     tally.InheritedCells += e.Cells != null ? e.Cells.Length : 0;
@@ -417,13 +479,31 @@ namespace PainterIO.Runtime
                 case SimEventType.BoostStarted:
                     // Rule v2.0: the Boost field bonus (the chip shows the seconds left).
                     if (e.Player != h) break;
-                    Enqueue(Strings.Format("toast.boost", TraitText.Seconds(Math.Max(0.0, e.Value - e.Time), Strings.Language)), true);
+                    {
+                        Toast boostToast = EnqueueToast(Strings.Format("toast.boost", TraitText.Seconds(Math.Max(0.0, e.Value - e.Time), Strings.Language)), true);
+                        if (IsStartEffect(e)) startToast = boostToast;   // rule v2.6: the start shield of this Step joins it
+                    }
                     break;
                 case SimEventType.ShieldStarted:
                     if (e.Player != h) break;
+                    string seconds = TraitText.Seconds(Math.Max(0.0, e.Value - e.Time), Strings.Language);
+                    if (IsStartEffect(e))
+                    {
+                        // Rule v2.6 (3c): the bonus level stock, active from t = 0: neither a kill reward (no tally in the
+                        // results stats, no reward toast merged into a kill) nor a field pickup. It joins the start boost's
+                        // toast as its second line when that toast is still up or queued, else gets a plain toast.
+                        string shieldText = Strings.Format("toast.shield", seconds);
+                        if (startToast != null && (startToast == current || queue.Contains(startToast)))
+                        {
+                            startToast.Sub = shieldText;
+                            if (startToast == current) ApplyToastText(current);
+                        }
+                        else Enqueue(shieldText, true);
+                        startToast = null;
+                        break;
+                    }
                     tally.Shields++;
                     if (e.Chased) humanSparkQuenched = true;
-                    string seconds = TraitText.Seconds(Math.Max(0.0, e.Value - e.Time), Strings.Language);
                     RewardToast(e.Other, Strings.Format(e.Chased ? "toast.shield_quench" : "toast.shield", seconds), false);
                     break;
             }
@@ -441,6 +521,60 @@ namespace PainterIO.Runtime
             return Strings.Format("toast.speed", TraitText.Percent(gain, Strings.Language));
         }
 
+        /// <summary>
+        /// Rule v2.6 (3c): true for the started event of a start effect (the bonus level stock): a BoostStarted or
+        /// ShieldStarted raised at time 0 with no other player (Other -1). A field bonus is never picked at time 0 (its first
+        /// spawn waits a spawn interval) and a kill shield names its victim, so neither matches. Public static for tests.
+        /// </summary>
+        public static bool IsStartEffect(SimEvent e)
+        {
+            if (e == null || (e.Type != SimEventType.BoostStarted && e.Type != SimEventType.ShieldStarted)) return false;
+            return e.Other < 0 && e.Time <= 0.0;
+        }
+
+        /// <summary>
+        /// Rule v2.6: the start badge text, "Départ : vitesse 40 s · bouclier 20 s" (EN "Start: speed 40 s · shield 20 s"),
+        /// with only the parts above 0; null when both are 0. Public static for tests.
+        /// </summary>
+        public static string StartBadgeText(int boostSeconds, int shieldSeconds, int language)
+        {
+            if (boostSeconds <= 0 && shieldSeconds <= 0) return null;
+            string parts = null;
+            if (boostSeconds > 0)
+                parts = Strings.FormatIn(language, "hud.start_speed", boostSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (shieldSeconds > 0)
+            {
+                string shield = Strings.FormatIn(language, "hud.start_shield", shieldSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                parts = parts == null ? shield : parts + " · " + shield;
+            }
+            return Strings.FormatIn(language, "hud.start_effects", parts);
+        }
+
+        /// <summary>
+        /// Rule v2.6 (3f): the full length the shield chip's ring stands for at sim time 'time': the longest of the kill
+        /// shield and the field Shield durations of the human's skills (TraitDefaults.KillShieldDuration when it has
+        /// neither) and, while the start shield can still be running (time before startShieldSeconds), the start shield.
+        /// A field or kill shield never moves an end earlier, so the seconds left never exceed it: the ring never overflows.
+        /// Public static for tests.
+        /// </summary>
+        public static double ShieldChipDuration(PlayerSkills skills, double startShieldSeconds, double time)
+        {
+            double duration = TraitDefaults.KillShieldDuration;
+            if (skills != null && (skills.HasKillShield || skills.HasShield))
+                duration = Math.Max(skills.KillShieldDuration, skills.ShieldDuration);
+            if (startShieldSeconds > 0.0 && time < startShieldSeconds) duration = Math.Max(duration, startShieldSeconds);
+            return duration;
+        }
+
+        /// <summary>Rule v2.6: the fill of the shield chip's ring, shieldLeft / ShieldChipDuration clamped to [0, 1]. Public static for tests.</summary>
+        public static float ShieldChipRatio(double shieldLeft, PlayerSkills skills, double startShieldSeconds, double time)
+        {
+            if (!(shieldLeft > 0.0)) return 0f;
+            double duration = ShieldChipDuration(skills, startShieldSeconds, time);
+            if (!(duration > 1e-6)) return 1f;
+            return Mathf.Clamp01((float)(shieldLeft / duration));
+        }
+
         /// <summary>Rule v2.1: the cap of THAT player's KillSpeedBoost (its own skills), NaN when it has none.</summary>
         private static double SpeedCap(Simulation sim, int player)
         {
@@ -451,7 +585,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Wave D-2: shows a kill reward. When the kill toast of the same victim was queued in this frame (the reward events
-        /// follow the victim's Eliminated in the same Step), the reward merges into it: replaceText swaps its text (the land
+        /// follow the victim's Eliminated in the same Step), the reward merges into it: replaceText swaps its text (the domain
         /// reward), otherwise the reward joins its second line. Else the reward gets its own toast.
         /// </summary>
         private void RewardToast(int victim, string text, bool replaceText)
@@ -537,7 +671,7 @@ namespace PainterIO.Runtime
                         areaFrom = areaShown;
                         areaTo = target;
                         areaT = 0f;
-                        countUpSeconds = TerritoryField.CurrentFillDuration;
+                        countUpSeconds = DomainField.CurrentFillDuration;
                     }
                 }
                 areaT = Mathf.Min(1f, areaT + simDt / Mathf.Max(0.05f, countUpSeconds));
@@ -578,6 +712,7 @@ namespace PainterIO.Runtime
                 timerRect.localScale = Vector3.one;
                 timerLabel.color = remaining <= 0.0 ? TimerDanger : accent;
             }
+            TickStartBadge(dt, s);
 
             // Best rival.
             int best = BestRival(sim, h);
@@ -611,6 +746,7 @@ namespace PainterIO.Runtime
             TickToasts(dt);
             TickGains(dt);
             TickVignette(dt, s, sim, h);
+            miniMap.Tick(dt, s);
         }
 
         /// <summary>
@@ -619,7 +755,7 @@ namespace PainterIO.Runtime
         /// </summary>
         private void TickRewards(float dt, Simulation sim, int h, bool hasHuman, double renderTime, bool inPlay)
         {
-            double multiplier = 1.0, shieldLeft = 0.0, shieldDuration = TraitDefaults.KillShieldDuration, boostLeft = 0.0;
+            double multiplier = 1.0, shieldLeft = 0.0, boostLeft = 0.0;
             double perKill = 0.0, cap = 0.0;
             // Rule v2.1: the chips show the human, so they read the HUMAN's skills (not a rule of the round).
             PlayerSkills skills = hasHuman ? GameSession.SkillsOf(sim, h) : null;
@@ -628,9 +764,10 @@ namespace PainterIO.Runtime
                 perKill = skills.KillSpeedBoostPerKill;
                 cap = skills.KillSpeedBoostCap;
             }
-            // The full length of a shield: the kill reward's and the Shield bonus's durations (the longer one with both).
-            if (skills != null && (skills.HasKillShield || skills.HasShield))
-                shieldDuration = Math.Max(skills.KillShieldDuration, skills.ShieldDuration);
+            // The full length of a shield: the kill reward's and the Shield bonus's durations (the longer one with both)
+            // and, rule v2.6, the start shield of the bonus level stock while it can still run (the ring never overflows).
+            double startShield = session != null ? session.StartShieldSeconds : 0.0;
+            double shieldDuration = ShieldChipDuration(skills, startShield, renderTime);
             if (hasHuman && inPlay && sim.Players[h].Alive)
             {
                 multiplier = sim.View.TotalSpeedMultiplier(h);   // includes the Boost field bonus, whatever the biome
@@ -663,6 +800,24 @@ namespace PainterIO.Runtime
             }
             Color human = Palette.ColorOf(h >= 0 ? h : 0);
             rewardChips.Tick(dt, multiplier, perKill, cap, shieldLeft, shieldDuration, human, boostLeft);
+        }
+
+        /// <summary>
+        /// Rule v2.6 (2.6, 3f): the start badge fades in while the round waits at the ready gate with a bonus level stock
+        /// attached (GameSession.StartBoostSeconds / StartShieldSeconds), and out once the gate opens (the chips take over).
+        /// </summary>
+        private void TickStartBadge(float dt, GameSession s)
+        {
+            int boost = s.StartBoostSeconds, shield = s.StartShieldSeconds;
+            bool on = s.AwaitingStart && !s.IsBonusLevel && !s.Sim.Ended && (boost > 0 || shield > 0);
+            startBadgeAlpha = Mathf.MoveTowards(startBadgeAlpha, on ? 1f : 0f, Mathf.Max(0f, dt) / StartBadgeFadeSeconds);
+            startBadgeGroup.alpha = startBadgeAlpha;
+            if (!on) return;
+            long key = ((long)Mathf.Clamp(boost, 0, 9999) * 10000 + Mathf.Clamp(shield, 0, 9999)) * 4 + Strings.Language;
+            if (key == startBadgeKey) return;
+            startBadgeKey = key;
+            startBadgeText.text = StartBadgeText(boost, shield, Strings.Language) ?? string.Empty;
+            startBadgeRect.sizeDelta = new Vector2(startBadgeText.preferredWidth + 2f * StartBadgePadding, StartBadgeHeight);
         }
 
         private void UpdateBoard(Simulation sim, int h)

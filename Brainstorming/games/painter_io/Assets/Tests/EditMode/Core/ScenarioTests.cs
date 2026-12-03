@@ -66,7 +66,7 @@ namespace PainterIO.Tests
 
         // ------------------------------------------------------------------------------------------------------------
         // S2 (contract 24, R13 v1.4): a cut near the trail origin while the victim is almost home: the victim wins the
-        // race and survives, but its territory is exactly unchanged (no planned area captured, Return.Cells empty, Chased,
+        // race and survives, but its domain is exactly unchanged (no planned area captured, Return.Cells empty, Chased,
         // Margin > 0). This replaces the brief's "the full planned area is captured" (brief 4.4 / 7.2, overridden).
 
         // Same A path as S1 (return at S1Return). The attacker comes up x = 1.0625 and touches A's first leg (s = 1.0625)
@@ -125,12 +125,12 @@ namespace PainterIO.Tests
                 Assert.AreEqual(1, OwnerAt(control, 4.0, 3.0));
             }, s =>
             {
-                Assert.AreEqual(aStart, s.Grid.CountOf(1), "A's territory never changes");
+                Assert.AreEqual(aStart, s.Grid.CountOf(1), "A's domain never changes");
             });
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // S3: a cut just behind a far victim: the spark catches it (eliminated, territory neutral, attacker gains
+        // S3: a cut just behind a far victim: the spark catches it (eliminated, domain neutral, attacker gains
         // nothing); a second cut during the chase does not move or speed the spark.
 
         // A goes East forever from (-0.9375, 0.0625). B comes down x = 14.0625 and touches A's trail at t = 16.4375 / 6
@@ -163,7 +163,7 @@ namespace PainterIO.Tests
                 Assert.That(caught.Time, Is.GreaterThan(2.9), "C's contact happened during the chase");
                 SimEvent elim = log.Single(SimEventType.Eliminated, 0);
                 Assert.AreEqual(EliminationCause.Spark, elim.Cause);
-                Assert.AreEqual(12 * 8 * 64, elim.Cells.Length, "all of A's territory freed");
+                Assert.AreEqual(12 * 8 * 64, elim.Cells.Length, "all of A's domain freed");
                 foreach (int cell in elim.Cells) Assert.AreEqual(OwnerGrid.Neutral, sim.Grid.Cells[cell], "freed cells are neutral");
                 Assert.AreEqual(0, sim.Grid.CountOf(1));
                 Assert.AreEqual(16 * 64, sim.Grid.CountOf(2), "the attacker gains nothing");
@@ -305,7 +305,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(0, a.Pocket.Count, "elimination erases the pocket");
                 Assert.AreEqual(2, OwnerAt(sim, 7 + H, -2 + H), "rival cells inside the pocket keep their owner");
                 Assert.AreEqual(OwnerGrid.Neutral, OwnerAt(sim, 7.5, -0.5), "neutral pocket cells stay neutral");
-                Assert.AreEqual(0, sim.Grid.CountOf(1), "A's territory is neutral");
+                Assert.AreEqual(0, sim.Grid.CountOf(1), "A's domain is neutral");
                 Assert.AreEqual(RoundEndReason.LastSurvivor, sim.Result.Reason);
             });
         }

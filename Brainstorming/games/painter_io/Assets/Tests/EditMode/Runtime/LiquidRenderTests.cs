@@ -17,14 +17,14 @@ namespace PainterIO.Tests
         private const float Frame = 1f / 60f;
 
         private GameSession session;
-        private TerritoryField field;
+        private DomainField field;
         private readonly List<SimEvent> events = new List<SimEvent>();
 
         [SetUp]
         public void SetUp()
         {
             events.Clear();
-            field = new TerritoryField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
+            field = new DomainField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
             Use(DemoScenario.CreateSession(out DemoScenario.Monitor _));
         }
 
@@ -184,7 +184,7 @@ namespace PainterIO.Tests
                 if (shown > 0 && shown < ret.Cells.Length)
                 {
                     sawPartial = true;
-                    double perFrame = dMax * Frame / TerritoryField.FillDuration;
+                    double perFrame = dMax * Frame / DomainField.FillDuration;
                     Assert.That(maxShown, Is.LessThanOrEqualTo(minHidden + perFrame + 1e-6), "wave in distance order");
                 }
                 if (shown == ret.Cells.Length) break;
@@ -192,7 +192,7 @@ namespace PainterIO.Tests
             }
             Assert.IsTrue(sawPartial, "the fill is spread over several frames");
             double seconds = framesToFill * (double)Frame;
-            Assert.That(seconds, Is.InRange(TerritoryField.FillDuration - 0.05, TerritoryField.FillDuration + 0.1), "fill lasts about FillDuration");
+            Assert.That(seconds, Is.InRange(DomainField.FillDuration - 0.05, DomainField.FillDuration + 0.1), "fill lasts about FillDuration");
             RunFrames(3);
             Assert.AreEqual(0, field.ActiveWaves);
             Assert.AreEqual(0, CountVisualMismatches(), "after the wave the mask equals the grid");
@@ -232,7 +232,7 @@ namespace PainterIO.Tests
             {
                 float f = field.PlayerFade.x;
                 if (f > 0.05f && f < 0.95f) sawFading = true;
-                if (field.VisualTime() > tElim + TerritoryField.EvaporationSeconds + 0.05) break;
+                if (field.VisualTime() > tElim + DomainField.EvaporationSeconds + 0.05) break;
                 RunFrames(1);
             }
             RunFrames(2);

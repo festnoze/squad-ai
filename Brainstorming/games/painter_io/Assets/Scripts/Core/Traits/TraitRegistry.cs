@@ -74,6 +74,8 @@ namespace PainterIO.Core
         /// - cfg.BoostBonus / cfg.ShieldBonus: Enabled = at least one player has it; SpawnInterval = the smallest positive
         ///   interval asked by those players (TraitDefaults.BonusSpawnInterval when none asked); Duration = the longest
         ///   duration of any player (the engine uses the picker's own).
+        /// - cfg.BombBonus (rule v2.5): Enabled = at least one player has HasBomb; SpawnInterval = the smallest positive
+        ///   interval asked; cfg.BombRadius = the largest radius of any player (the engine uses the picker's own).
         /// Null entries of cfg.Skills become PlayerSkills.None. Throws ArgumentException when a summary value is not a
         /// valid trait parameter (PlayerSkills.Validate rejects such entries first).
         /// </summary>
@@ -91,6 +93,8 @@ namespace PainterIO.Core
             int rings = 0;
             double boostDuration = 0.0, boostInterval = double.PositiveInfinity;
             double shieldDuration = 0.0, shieldInterval = double.PositiveInfinity;
+            bool bomb = false;
+            double bombRadius = 0.0, bombInterval = double.PositiveInfinity;
             for (int k = 0; k < skills.Length; k++)
             {
                 if (skills[k] == null) skills[k] = PlayerSkills.None;
@@ -140,6 +144,12 @@ namespace PainterIO.Core
                     shieldDuration = Math.Max(shieldDuration, s.ShieldDuration);
                     if (s.ShieldSpawnInterval > 0.0 && s.ShieldSpawnInterval < shieldInterval) shieldInterval = s.ShieldSpawnInterval;
                 }
+                if (s.HasBomb)
+                {
+                    bomb = true;
+                    bombRadius = Math.Max(bombRadius, s.BombRadius);
+                    if (s.BombSpawnInterval > 0.0 && s.BombSpawnInterval < bombInterval) bombInterval = s.BombSpawnInterval;
+                }
             }
 
             var specs = new List<TraitSpec>();
@@ -169,6 +179,8 @@ namespace PainterIO.Core
             cfg.ShieldBonus = shield
                 ? new BonusSpec(true, double.IsPositiveInfinity(shieldInterval) ? TraitDefaults.BonusSpawnInterval : shieldInterval, shieldDuration)
                 : new BonusSpec(false, TraitDefaults.BonusSpawnInterval, TraitDefaults.ShieldBonusDuration);
+            cfg.BombBonus = new BonusSpec(bomb, double.IsPositiveInfinity(bombInterval) ? TraitDefaults.BonusSpawnInterval : bombInterval, 0.0);
+            cfg.BombRadius = bomb ? bombRadius : TraitDefaults.BombRadius;
         }
 
         /// <summary>New, not yet attached instances of the enabled behaviour traits, in TraitId order (empty when classic).</summary>

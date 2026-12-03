@@ -1,13 +1,20 @@
 // Owned by BI since wave B-2 (written by B2). Contract 11.1 entry point and 12.3: everything that moves on the liquid (threads, pearls,
-// retraction fronts and droplet chains, cut flashes, the lasso ring, charge rings, the home arrow, the screen edge
+// retraction fronts and droplet chains, cut flashes, the lasso ring, the home arrow, the screen edge
 // indicators and the elimination splashes). ActorViews builds one view set per sim player, rebinds on SessionStarted
 // (also raised on attract restarts) and drives every view from LateUpdate, after CameraRig (order 100) and before
 // ActorFieldCamera (order 200). Each view runs in its own try/catch (logged once) so one failure never hides the rest.
 // Contract 25.2: beads (pearls, droplets, splash drops, evaporating beads) use BiomeTheme.Current's BeadShader and the
-// overlays (cut flash, ring, charge ring, home arrow, indicators, glints) its OverlayShader, with the same vertex data;
+// overlays (cut flash, ring, home arrow, indicators, glints) its OverlayShader, with the same vertex data;
 // on BiomeTheme.Changed every batch re-binds its shader live. Colors come from Palette (the biome's PlayerColors).
 // Wave D-2 (traits-fx, docs/BIOME_TRAITS.md 5 and 7.2): TraitFxView draws the generic trait visuals (conduction streak,
-// reach arcs, speed aura, shield film, timer ring and shimmering trail) after the pearls and the charge ring.
+// reach arcs, speed aura, shield film, timer ring and shimmering trail) after the pearls.
+// 2026-12-03 (designer feedback): the charge ring that orbited a pearl holding a lasso charge (ChargeRing, in PerExit mode
+// every pawn outside its domain) is no longer drawn; the charge rule itself is unchanged. No ring orbits a pearl any more.
+// Rule v2.5 (docs/skills/SKILLS_CONTRACT.md 9.5): BombBlast draws the explosion of a field bomb on BombExploded, after the
+// cut flashes.
+// Bonus level (docs/BONUS_LEVEL_PLAN.md 8, task T9): CollectibleView draws the round's collectible items (credit coins,
+// Boost and Shield pickups) after the field bonuses and plays their pickup effect on CollectiblePicked; it draws nothing in
+// a round without collectibles.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -134,9 +141,10 @@ namespace PainterIO.Runtime
         private PearlView[] pearls = new PearlView[0];
         private RetractionView[] retractions = new RetractionView[0];
         private CutFlash cutFlash;
+        private BombBlast bombBlast;
         private RingView ringView;
         private BonusView bonusView;
-        private ChargeRing chargeRing;
+        private CollectibleView collectibleView;
         private HomeArrow homeArrow;
         private SparkEdgeIndicator sparkEdge;
         private RingIndicator ringIndicator;
@@ -146,6 +154,9 @@ namespace PainterIO.Runtime
 
         /// <summary>Wave D-2: the trait visuals (null if they failed to build).</summary>
         public TraitFxView TraitFx => traitFx;
+
+        /// <summary>Bonus level: the collectible items view (null if it failed to build).</summary>
+        public CollectibleView Collectibles => collectibleView;
 
         /// <summary>The spark edge indicator (screen position for the tutorial pointer, contract 12.3 / 15.4).</summary>
         public SparkEdgeIndicator SparkEdge => sparkEdge;
@@ -227,9 +238,10 @@ namespace PainterIO.Runtime
                 ctx.Indicators = new QuadBatch("Indicators", transform, ctx.OverlayShader, QuadBatch.QueueIndicators, 50);
             });
             Guard("CutFlash", () => cutFlash = new CutFlash());
+            Guard("BombBlast", () => bombBlast = new BombBlast());
             Guard("RingView", () => ringView = new RingView());
             Guard("BonusView", () => bonusView = new BonusView());
-            Guard("ChargeRing", () => chargeRing = new ChargeRing());
+            Guard("CollectibleView", () => collectibleView = new CollectibleView(transform));
             Guard("HomeArrow", () => homeArrow = new HomeArrow());
             Guard("SparkEdgeIndicator", () => sparkEdge = new SparkEdgeIndicator());
             Guard("RingIndicator", () => ringIndicator = new RingIndicator());
@@ -273,6 +285,7 @@ namespace PainterIO.Runtime
             foreach (RetractionView r in retractions) r?.Destroy();
             splash?.Destroy();
             traitFx?.Destroy();
+            collectibleView?.Destroy();
             ctx.Pearls?.Destroy();
             ctx.Overlays?.Destroy();
             ctx.Indicators?.Destroy();
@@ -326,9 +339,10 @@ namespace PainterIO.Runtime
                 Guard("RetractionView", () => retractions[i]?.Reset());
             }
             Guard("CutFlash", () => cutFlash?.Reset());
+            Guard("BombBlast", () => bombBlast?.Reset());
             Guard("RingView", () => ringView?.Reset());
             Guard("BonusView", () => bonusView?.Reset());
-            Guard("ChargeRing", () => chargeRing?.Reset());
+            Guard("CollectibleView", () => collectibleView?.Reset());
             Guard("HomeArrow", () => homeArrow?.Reset());
             Guard("SparkEdgeIndicator", () => sparkEdge?.Reset());
             Guard("RingIndicator", () => ringIndicator?.Reset());
@@ -383,6 +397,16 @@ namespace PainterIO.Runtime
                     break;
                 case SimEventType.BonusPicked:
                     bonusView?.OnPicked(e.Other, p, ctx.Time);
+                    break;
+                case SimEventType.CollectiblePicked:
+                    // Bonus level: the pickup effect at the item (Point), Other = the kind, Value = the item index.
+                    try { collectibleView?.OnPicked((int)e.Value, e.Other, new Vector2((float)e.Point.X, (float)e.Point.Y), ctx.RealTime); }
+                    catch (Exception ex) { Report("CollectibleView", ex); }
+                    break;
+                case SimEventType.BombExploded:
+                    // Rule v2.5: the blast grows from the bomb to the radius (Value) in the picker's color.
+                    try { bombBlast?.Spawn(ctx, new Vector2((float)e.Point.X, (float)e.Point.Y), (float)e.Value, valid ? p : -1); }
+                    catch (Exception ex) { Report("BombBlast", ex); }
                     break;
                 case SimEventType.BoostStarted:
                 case SimEventType.SpeedBoosted:
@@ -456,8 +480,8 @@ namespace PainterIO.Runtime
             catch (Exception e) { Report("RingView", e); }
             try { bonusView?.Tick(ctx, pearls); }
             catch (Exception e) { Report("BonusView", e); }
-            try { chargeRing?.Tick(ctx, pearls); }
-            catch (Exception e) { Report("ChargeRing", e); }
+            try { collectibleView?.Tick(ctx); }
+            catch (Exception e) { Report("CollectibleView", e); }
             try { traitFx?.Tick(ctx, pearls); }
             catch (Exception e) { Report("TraitFxView", e); }
             for (int i = 0; i < n; i++)
@@ -467,6 +491,8 @@ namespace PainterIO.Runtime
             }
             try { cutFlash?.Tick(ctx); }
             catch (Exception e) { Report("CutFlash", e); }
+            try { bombBlast?.Tick(ctx); }
+            catch (Exception e) { Report("BombBlast", e); }
             try { homeArrow?.Tick(ctx, pearls); }
             catch (Exception e) { Report("HomeArrow", e); }
             try { splash?.Tick(ctx); }
@@ -546,6 +572,7 @@ namespace PainterIO.Runtime
             foreach (RetractionView r in retractions) r?.Hide();
             splash?.Hide();
             traitFx?.Hide();
+            collectibleView?.Hide();
             ctx.Pearls?.Hide();
             ctx.Overlays?.Hide();
             ctx.Indicators?.Hide();

@@ -1,6 +1,6 @@
 // Owned by traits-fx (wave D-2). Dev aid only, off unless "-traitfxlab <dir>" is on the command line: a scripted session
-// whose territories touch the border of the arena, under Propagation (every 2 s) and Conduction, so the rim rendering
-// with puddles that reach it (traits-core contract issue: with Propagation, R1's outer band is no longer always neutral),
+// whose domains touch the border of the arena, under Propagation (every 2 s) and Conduction, so the rim rendering
+// with domains that reach it (traits-core contract issue: with Propagation, R1's outer band is no longer always neutral),
 // the growth creep and the conduction streak can be judged on player screenshots (docs/BIOME_TRAITS.md 5). The pearls
 // circle inside their own discs (scripted controllers); frame code only reads; the runner is paused while a file is
 // written (the DevShot discipline). Files: <dir>/<biome>_lab_<name>.png; then the player quits with exit code 0.
@@ -61,7 +61,7 @@ namespace PainterIO.Runtime
                 PlayerCount = 4,
                 StartPositions = new[] { RightHome + new Vec2d(1.5, 0.0), TopHome + new Vec2d(1.5, 0.0), CornerHome + new Vec2d(1.5, 0.0), InnerHome + new Vec2d(1.5, 0.0) },
                 StartHeadings = new[] { 0.5 * Math.PI, 0.5 * Math.PI, 0.5 * Math.PI, 0.5 * Math.PI },
-                Territory = g =>
+                Domain = g =>
                 {
                     g.FillDisc(RightHome, 3.6, 1);
                     g.FillDisc(TopHome, 3.6, 2);

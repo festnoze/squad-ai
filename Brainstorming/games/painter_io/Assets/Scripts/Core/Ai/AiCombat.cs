@@ -18,7 +18,7 @@ namespace PainterIO.Core
             public double S;               // arc of the cut point (Cut, Chase)
             public Vec2d Point;            // where the head goes (Block)
             public bool Lethal;
-            public bool Intruder;          // the strike point is on the own land
+            public bool Intruder;          // the strike point is on the own domain
             public bool Intercept;         // Block kind aimed ahead of an intruder's head (iteration 3), not lethal
             public double TimeToCut;       // seconds before the head touches the point
             public double Desire;
@@ -40,6 +40,7 @@ namespace PainterIO.Core
         private const double BlockOutboundReach = 7.5;   // an outbound victim is assumed to hold its heading this far
         private const double BlockCommitSeconds = 2.5;
         private const double BlockLate = 0.3;            // the bot may reach the block point this much after it is exposed
+        private const double InstantKillValue = 1.2;     // rule v2.8: value of a lethal strike on a victim without spark
 
         // ------------------------------------------------------------------------------------------------------------
         // Safety
@@ -108,7 +109,7 @@ namespace PainterIO.Core
         {
             double th = AiTraits.AttackThreshold * (1.0 - 0.25 * eff.Aggression);   // a hunter takes a worse chance than a guardian
             if (boostChain) th *= 0.85;        // Electric: a second strike after a kill
-            if (s.Intruder) th *= 0.75;        // a trail inside the own land is cut with priority
+            if (s.Intruder) th *= 0.75;        // a trail inside the own domain is cut with priority
             return th;
         }
 
@@ -167,7 +168,7 @@ namespace PainterIO.Core
             SimConfig c = view.Config;
             OwnerGrid g = view.Grid;
             double vv = Math.Max(view.EffectiveSpeed(i), 1e-6);
-            double closing = c.SparkSpeedOf(view.TotalSpeedMultiplier(i)) - vv;
+            double closing = Closing(i, vv);   // rule v2.8: +inf on a victim without spark (any cut in time kills it)
             if (!(closing > 0.0)) return false;
             Trail trail = pv.Trail;
             double length = trail.Length;
@@ -260,7 +261,7 @@ namespace PainterIO.Core
             }
             else if (traits.UseIntercept && !trailing && g.OwnerAt(pv.Pos) == myId && FindIntercept(me, pv, vv, out Vec2d ip, out double it))
             {
-                // Iteration 3: an intruder on the own land is met where its head is going, not where its trail was.
+                // Iteration 3: an intruder on the own domain is met where its head is going, not where its trail was.
                 kind = AiAttackKind.Block;
                 foundT = it;
                 isLethal = false;
@@ -285,7 +286,7 @@ namespace PainterIO.Core
             if (trailing && !my.SelfCross && AiSenses.CrossesTrail(me.Trail, myLength - AvoidRecentArc, me.Pos, pt)) return false;
 
             double dMe = Vec2d.Distance(pt, me.Pos);
-            bool onMyLand = g.OwnerAt(pt) == myId || g.OwnerAt(pv.Pos) == myId;
+            bool onMyDomain = g.OwnerAt(pt) == myId || g.OwnerAt(pv.Pos) == myId;
             bool zeroExposure = !trailing && g.OwnerAt(pt) == myId && SegmentIsOwn(g, me.Pos, pt);
             double exposure = 0.0;
             if (!zeroExposure)
@@ -307,10 +308,12 @@ namespace PainterIO.Core
                 value = 1.0;
                 if (inheritShare > 0.0)
                 {
-                    // KillInheritance (the bot's own): the lethal cut also brings the victim's land; a big victim is worth more.
+                    // KillInheritance (the bot's own): the lethal cut also brings the victim's domain; a big victim is worth more.
                     value = Math.Min(1.5, 1.0 + inheritShare * g.CountOf(pv.Id) / Math.Max(1.0, ownCells));
                 }
                 if (kind == AiAttackKind.Block) value *= 0.95;
+                // Rule v2.8: a victim without spark dies at the cut, a sure kill instead of a spark race it may lose.
+                if (view.DiesOnCut(i)) value *= InstantKillValue;
             }
             else if (kind == AiAttackKind.Chase) value = AiTraits.ChaseValue * AiTraits.Clamp(0.5 + length / 14.0, 0.5, 1.0);
             else value = AiTraits.DenialValue * AiTraits.Clamp(0.4 + length / 20.0, 0.4, 1.0);   // any cut costs the victim its whole loop
@@ -319,7 +322,7 @@ namespace PainterIO.Core
                             * (pv.IsHuman ? eff.HumanFocus * eff.HumanAttackScale : 1.0)
                             * VictimBias(i, t)
                             * (zeroExposure ? 1.3 : 1.0)
-                            * (onMyLand ? 1.25 + 0.8 * Math.Min(0.6, traits.GuardWeight) : 1.0)
+                            * (onMyDomain ? 1.25 + 0.8 * Math.Min(0.6, traits.GuardWeight) : 1.0)
                             * (counter || IsFocused(i) ? 1.0 : UnfocusedDesire)
                             - (zeroExposure ? 0.0 : eff.Caution * (1.0 - 0.5 * eff.Aggression) * exposure / 4.0);
 
@@ -328,7 +331,7 @@ namespace PainterIO.Core
             s.S = foundS;
             s.Point = pt;
             s.Lethal = isLethal;
-            s.Intruder = onMyLand;
+            s.Intruder = onMyDomain;
             s.Intercept = intercept;
             s.TimeToCut = foundT;
             s.Desire = desire;
@@ -422,6 +425,33 @@ namespace PainterIO.Core
             return bestS;
         }
 
+        /// <summary>
+        /// The speed at which the spark of a cut of player i's trail would close on its head running at vv: SimView
+        /// .SparkSpeedFor(i) - vv. Rule v2.8 (per-player skills): the victim's own spark (a slow x1.5 spark gives it a
+        /// chance to escape, so fewer cuts are lethal); +inf for a victim without spark (SimView.DiesOnCut), so any cut made
+        /// before it is home is lethal. With global rules SparkSpeedFor is exactly the SparkSpeedOf(TotalSpeedMultiplier)
+        /// of before.
+        /// </summary>
+        private double Closing(int i, double vv)
+        {
+            if (view.DiesOnCut(i)) return double.PositiveInfinity;
+            return view.SparkSpeedFor(i) - vv;
+        }
+
+        /// <summary>
+        /// Rule v2.8: how exposed the bot's own trail is to a cut, 0..1. 0 with global rules and with a spark of x2 or
+        /// slower; 1 without spark (a cut kills it at once); in between for a fast spark (x3: 0.3, x4: 0.6), which leaves it
+        /// almost no time to get home. UpdateEffective makes the bot draw shorter loops and keep a wider margin from rival
+        /// heads in proportion.
+        /// </summary>
+        private double CutDanger()
+        {
+            if (!view.PerPlayerSkills) return 0.0;
+            double f = view.SparkFactorOf(self);
+            if (!(f > 0.0)) return 1.0;
+            return 0.6 * AiTraits.Clamp((f - 2.0) / 2.0, 0.0, 1.0);
+        }
+
         private static bool SegmentIsOwn(OwnerGrid g, Vec2d a, Vec2d b)
         {
             // The strike point itself is checked by the caller: look at three points in between.
@@ -480,7 +510,7 @@ namespace PainterIO.Core
             if (!pv.Alive || pv.Home || pv.Spark != null || pv.ExitWasCut || pv.Shielded) return false;
             if (attackKind == AiAttackKind.Block && attackIntercept)
             {
-                // Intruder interception: follow the head while it stays on the own land, else chase the fresh trail.
+                // Intruder interception: follow the head while it stays on the own domain, else chase the fresh trail.
                 double vvI = Math.Max(view.EffectiveSpeed(victim), 1e-6);
                 if (!trailing && view.Grid.OwnerAt(pv.Pos) == myId && FindIntercept(me, pv, vvI, out Vec2d ip, out _)) blockPoint = ip;
                 else
@@ -501,7 +531,7 @@ namespace PainterIO.Core
                 // Re-aim at the line the victim still follows; when it is past the point, fall back to chasing the fresh trail.
                 SimConfig c = view.Config;
                 double vv = Math.Max(view.EffectiveSpeed(victim), 1e-6);
-                double closing = c.SparkSpeedOf(view.TotalSpeedMultiplier(victim)) - vv;
+                double closing = Closing(victim, vv);
                 Vec2d homeV = default(Vec2d), p = default(Vec2d);
                 double dv = 0.0;
                 bool ok = closing > 0.0

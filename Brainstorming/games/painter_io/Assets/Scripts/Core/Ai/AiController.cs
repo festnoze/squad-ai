@@ -15,12 +15,12 @@ namespace PainterIO.Core
     /// <summary>What an AiController is currently doing.</summary>
     public enum AiIntent
     {
-        Roam,     // home, walking inside its land toward the first point of a planned loop
+        Roam,     // home, walking inside its domain toward the first point of a planned loop
         Patrol,   // home, walking along its own border from the inside (resting, guarding, or no safe loop available)
         Expand,   // trailing, drawing the planned loop
-        Return,   // trailing, heading for the nearest own land
+        Return,   // trailing, heading for the nearest own domain
         Attack,   // going to cut an enemy trail
-        Ring,     // going to pick up the lasso ring or a field bonus (Boost, Shield; rule v2.0)
+        Ring,     // going to pick up the lasso ring or a field bonus (Boost, Shield; rule v2.0; Bomb, rule v2.5)
     }
 
     /// <summary>How an attack reaches the victim's trail (M2-4).</summary>
@@ -69,7 +69,7 @@ namespace PainterIO.Core
         private long lastDecision = long.MinValue;
         private Arena planArena;
         private Func<byte, bool> notMine, isMine, mineOrVoid;
-        private Vec2d anchor;                // the start position: guardians keep their land compact around it
+        private Vec2d anchor;                // the start position: guardians keep their domain compact around it
 
         // Skills (rule v2.1, docs/skills/SKILLS_CONTRACT.md section 5), read at Bind: every participant has its own
         // (view.Config.Skills[index], never null inside a Simulation). 'my' drives the bot's own choices; an estimate about
@@ -81,6 +81,8 @@ namespace PainterIO.Core
         private double inheritShare;         // the bot's own KillInheritance share (0 without the skill)
         private bool killSpeedBoost;         // the bot's own KillSpeedBoost
         private bool lassoOn, bonusesOn;     // the bot can pick up the lasso ring / at least one type of field bonus
+        private bool bombOn;                 // rule v2.5: the round has bombs on and the bot can pick one up
+        private bool bombFleeing;            // rule v2.5: the last decision walked out of a rival's blast (TryLeaveBomb)
 
         // Percept, refilled at every decision.
         private bool trailing;
@@ -215,7 +217,7 @@ namespace PainterIO.Core
         public int[] AttacksAgainst { get; private set; } = new int[0];
 
         /// <summary>Counters: counter attacks, blocking strikes, revenge and leader strikes started; returns forced by a threat;
-        /// mistakes made; near misses felt; losses of loop and land.</summary>
+        /// mistakes made; near misses felt; losses of loop and domain.</summary>
         public int CounterAttacks { get; private set; }
         public int BlockStrikes { get; private set; }
         public int RevengeStrikes { get; private set; }
@@ -224,9 +226,12 @@ namespace PainterIO.Core
         public int Mistakes { get; private set; }
         public int NearMisses { get; private set; }
         public int LoopsLost { get; private set; }
-        public int LandThefts { get; private set; }
+        public int DomainThefts { get; private set; }
         public int RingsTaken { get; private set; }
         public int CurlsMade { get; private set; }
+
+        /// <summary>Rule v2.5: decisions spent walking out of the blast of a bomb a rival was about to set off.</summary>
+        public int BombEscapes { get; private set; }
 
         /// <summary>True while the bot holds a grudge against that player.</summary>
         public bool HasGrudgeAgainst(int index) => index >= 0 && index < grudgeUntil.Length && lastTime < grudgeUntil[index];
@@ -319,7 +324,7 @@ namespace PainterIO.Core
             DepthSum = 0.0;
             PlansMade = 0;
             CounterAttacks = BlockStrikes = RevengeStrikes = LeaderStrikes = ThreatReturns = Mistakes = NearMisses = 0;
-            LoopsLost = LandThefts = RingsTaken = CurlsMade = 0;
+            LoopsLost = DomainThefts = RingsTaken = CurlsMade = BombEscapes = 0;
 
             my = c.Skills[self];
             myContact = c.ContactRadiusOf(self);
@@ -330,7 +335,11 @@ namespace PainterIO.Core
             // rules every player can, and both flags keep their pre-v2.1 value.
             // Difficulty (section 16): the weakest bots ignore the pickups (traits.UseLasso, traits.UseBonuses).
             lassoOn = traits.UseLasso && c.LassoEnabled && c.LassoMode == LassoMode.Rings && v.CanPickRing(self);   // per-exit charges need no pickup
-            bonusesOn = traits.UseBonuses && c.BonusesEnabled && (v.CanPickBonus(self, BonusType.Boost) || v.CanPickBonus(self, BonusType.Shield));
+            // Rule v2.5: the Bomb joins them only when the round has bombs on (BombBonus.Enabled), so a round without bombs
+            // keeps both flags exactly as before.
+            bombOn = traits.UseBonuses && c.BombBonus.Enabled && v.CanPickBonus(self, BonusType.Bomb);
+            bonusesOn = traits.UseBonuses && c.BonusesEnabled
+                        && (v.CanPickBonus(self, BonusType.Boost) || v.CanPickBonus(self, BonusType.Shield) || bombOn);
 
             Intent = AiIntent.Patrol;
             Phase = AiPhase.Opening;
@@ -353,6 +362,7 @@ namespace PainterIO.Core
             strikeAimUntil = 0.0;
             patrolSign = (seed & 1UL) == 0UL ? 1 : -1;
             lassoDrawn = lassoWanted = curlDone = false;
+            bombFleeing = false;
             gestureInit = false;
             gestureBias = 0.0;
             gestureK = 0.5;
@@ -392,7 +402,7 @@ namespace PainterIO.Core
             }
             else if (Intent == AiIntent.Roam || Intent == AiIntent.Patrol)
             {
-                // The planned exit happened, or the land under the head was taken.
+                // The planned exit happened, or the domain under the head was taken.
                 if (PlanRemaining) Intent = AiIntent.Expand;
                 else EnterReturn();
             }
@@ -429,10 +439,15 @@ namespace PainterIO.Core
             if ((lassoOn || bonusesOn) && (Intent == AiIntent.Patrol || Intent == AiIntent.Roam || Intent == AiIntent.Expand)) TryRing(me);
             // The curl crosses the own trail on purpose: never for a bot that dies of it (the sim only charges lasso owners).
             if (Intent == AiIntent.Expand && me.Charged && my.SelfCross && traits.UseLasso) TryCurl(me);
+            // 5b: rule v2.5, a bot at home with nothing committed leaves the blast of a bomb a rival is about to set off
+            // (returns false at once when no bomb lies on the field).
+            bool leavingBomb = !trailing && (Intent == AiIntent.Patrol || Intent == AiIntent.Roam) && TryLeaveBomb(me, t);
+            if (!trailing) bombFleeing = leavingBomb;   // a short slip off the domain on the way out keeps the hysteresis
 
             switch (Intent)
             {
                 case AiIntent.Patrol:
+                    if (leavingBomb) break;       // the escape point is the target
                     if (TryStalk(me, t)) break;   // in position on the likely way home of a victim; the loop waits
                     if (t >= restUntil && t >= planRetryAt && !TryHesitate(me, t) && TryStartPlan(me, t)) Intent = AiIntent.Roam;
                     else

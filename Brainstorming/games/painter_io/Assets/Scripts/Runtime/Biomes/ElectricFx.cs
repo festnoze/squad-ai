@@ -1,7 +1,7 @@
 // Owned by ELEC (wave B-2, phase 2). Contract 25.4 and 25.5: the extra effects of the Électricité biome, drawn with
 // the biome's Overlay shader (ElectricOverlay, its ElectricFx shapes 6 to 10) in code-built meshes:
-// - plasma orb arcs: small lightning arcs jump from each pearl to its own territory when it is within 1.5 u (out of
-//   home: toward the nearest own cell; at home: short arcs onto the territory around it), flickering;
+// - plasma orb arcs: small lightning arcs jump from each pearl to its own domain when it is within 1.5 u (out of
+//   home: toward the nearest own cell; at home: short arcs onto the domain around it), flickering;
 // - the cut (La Revanche): a packet of current (white-blue hot head, short glow tail along the wire) races up the wire
 //   at the retraction front, shedding sparks; behind it the wire is dead: a dim grey cable from the cut point to the
 //   front, under the droplet chain (the droplets are drawn by ElectricBead as fading spark dots). A saved chased return
@@ -9,7 +9,7 @@
 // - the fill: branching lightning bolts grow from the return point over the captured area during FillDuration (the
 //   composite adds the crackling discharge and the hex pulse from _PIO_RevealTime);
 // - elimination: short circuit, the orb explodes in sparks with a few arcs (the composite flickers and blacks out the
-//   territory through _PIO_PlayerFade).
+//   domain through _PIO_PlayerFade).
 // Budget: at most MaxParticles (200) quads per frame in the effects batch, plus two strip meshes (cables, tails).
 // Everything is created lazily in play mode (edit-mode tests only attach and destroy the component) and destroyed in
 // OnDestroy; a biome change hides everything at once (the host destroys this component at the end of the frame).
@@ -28,7 +28,7 @@ namespace PainterIO.Runtime
         /// <summary>Contract 25.5: at most this many extra particles (quads of the effects batch) per frame.</summary>
         public const int MaxParticles = 200;
 
-        /// <summary>Contract 25.4: arcs jump from the orb to its own territory within this distance of its rim (u).</summary>
+        /// <summary>Contract 25.4: arcs jump from the orb to its own domain within this distance of its rim (u).</summary>
         public const float ArcReach = 1.5f;
 
         /// <summary>ElectricOverlay shape ids of the ElectricFx shapes.</summary>
@@ -336,7 +336,7 @@ namespace PainterIO.Runtime
             if (!customShapes) return;
             if (p.Home)
             {
-                // At home: short arcs from the orb onto the territory around it, one random spot per 0.22 s slot.
+                // At home: short arcs from the orb onto the domain around it, one random spot per 0.22 s slot.
                 int slot = Mathf.FloorToInt(now / 0.22f);
                 float h = Hash01(slot * 31 + i * 7 + 1);
                 float phase = now / 0.22f - slot;

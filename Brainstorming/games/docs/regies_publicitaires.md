@@ -35,9 +35,33 @@ Conventions de lecture :
 
 Une couche publicitaire complète et propre existe déjà, **sans aucun SDK installé** : interstitiel automatique en fin de niveau avec règles de fréquence, fournisseur simulé pour le développement, adaptateur AppLovin MAX écrit mais jamais compilé, achat "Supprimer les pubs", bouton de confidentialité. Manquent : un vrai SDK, un adaptateur AdMob, un usage du rewarded, la gestion de l'âge, iOS. Détail en partie C.
 
+### Partie G, ce qui est maintenant en place dans Painter.io (ajout du 2026-12-01)
+
+La publicité est intégrée dans Painter.io sur le même modèle, **avec une pub simulée et sans SDK** : interstitiel à la sortie de l'écran de résultats avec règles de fréquence, deux vidéos récompensées (crédit bonus après une victoire, adversaires plus faciles après une défaite), bouton de confidentialité dans les options, adaptateur AdMob écrit mais jamais compilé. Détail en partie G.
+
 ### Ce que je n'ai pas pu vérifier (les plus importants)
 
 Conditions de paiement de Pangle, InMobi et DT Exchange ; minimums d'entrée exacts d'AppLovin, Mintegral, Moloco et Liftoff côté annonceur ; partages de revenus de CrazyGames et Poki ; coût par installation par canal publicitaire et par pays pour le casual en 2026 (aucune source publique récente et ventilée) ; eCPM propres à la France en 2026 (seulement des moyennes "Europe") ; taux de cotisations URSSAF 2026 ; règles exactes du statut "trader" (commerçant) de Google Play. Liste complète en section E.
+
+### Synthèse par régie, dans les deux rôles
+
+Ce tableau ne contient aucune donnée nouvelle : il rassemble, régie par régie, les conclusions des parties A (héberger des pubs) et B (faire sa pub), où se trouvent les sources et les réserves.
+
+| Acteur | Rôle 1 : héberger ses pubs dans mes jeux | Rôle 2 : y acheter de la pub pour mes jeux | Verdict pour un développeur solo |
+|---|---|---|---|
+| **Google** | AdMob : plugin Unity unique, consentement UMP gratuit et certifié, autocertifié Familles, seuil de 70 € payé vers le 21 du mois | Google App campaigns : pas de minimum imposé, installations Play comptées sans outil tiers, budget conseillé de 50 fois le CPI cible par jour | **Premier choix dans les deux rôles** |
+| **AppLovin** | MAX : médiation en enchères, demande AppLovin complète, paiement à 15 jours, seuil de 100 $, interdit pour les enfants | AppLovin Ads : libre-service ouvert depuis le 2026-06-29, conçu pour des budgets quotidiens élevés, mesure tierce en pratique indispensable | Rôle 1 : deuxième étape, quand le trafic existe. Rôle 2 : non au début |
+| **Unity** | LevelPlay et Unity Ads : très intégré à Unity, Unity Ads autocertifié Familles, paiement à 60 jours, demande AppLovin absente, arrêt du réseau ironSource Ads le 2026-12-31 | Unity Ads : outil de mesure tiers obligatoire, 500 $ par jour recommandés | Rôle 1 : pas en premier ; Unity Ads comme source derrière une médiation. Rôle 2 : non |
+| **Meta** | Audience Network : enchères seulement, via une médiation approuvée, app publiée exigée, seuil de 100 $ | Meta Ads (Facebook, Instagram) : pas de minimum universel, apprentissage gourmand en volume | Rôle 1 : source à ajouter en étape 2. Rôle 2 : deuxième canal, après Google |
+| **TikTok** | Pangle : adaptateur de médiation, conditions de paiement non vérifiées, pas dans la liste Familles | TikTok Ads : plus de 50 $ par jour et par campagne | Rôle 1 : plus tard, si le public s'y prête. Rôle 2 : non en payant ; oui en vidéos gratuites |
+| **Mintegral** | Adaptateur de médiation ; seuil de paiement de 1 000 $ | Paiement avant lancement, dépôt minimum non publié | Non dans les deux rôles à petit volume |
+| **Liftoff (ex Vungle)** | Adaptateur de médiation, vidéo plein écran, paiement à 60 jours, Vungle autocertifié Familles | Service surtout géré, pas de minimum publié | Rôle 1 : source possible en étape 2. Rôle 2 : non |
+| **Moloco** | Source d'enchères via une médiation | 300 $ par jour selon des guides tiers (non vérifié) | Non dans les deux rôles au début |
+| **Chartboost, InMobi, Digital Turbine** | Adaptateurs de médiation, autocertifiés Familles, conditions en partie non vérifiées | Non étudiés côté annonceur | Sans intérêt immédiat |
+| **Apple** | Sans objet (pas de régie à intégrer) | Apple Ads : iOS uniquement, aucune création à produire | Seulement le jour où il y a une version iOS |
+| **Portails web (CrazyGames, Poki, itch.io)** | Ils monétisent eux-mêmes le jeu web et reversent une part (pourcentages non publiés) | Distribution gratuite : ils apportent des joueurs sans achat de pub | **À faire tôt** pour Painter.io, si le build web tient les limites de taille |
+
+Lecture rapide : une seule société est le bon point de départ des deux côtés, Google (AdMob pour gagner, App campaigns pour mesurer). Tout le reste vient après, et dans l'ordre : médiation (AppLovin MAX ou médiation AdMob) côté revenus quand le trafic existe ; Meta côté acquisition quand la valeur d'un joueur est mesurée et dépasse son coût.
 
 ---
 
@@ -476,7 +500,7 @@ Conclusion (estimation, mais robuste) : pour un jeu casual financé par la pub, 
 
 # PARTIE C. Ce qui existe déjà dans Out of Sight
 
-Inspection du projet `c:\Dev\squad-ai\Brainstorming\games\out_of_sight` le 2026-12-01, en lecture seule (aucun fichier des jeux n'a été modifié). Painter.io ne contient aucun code publicitaire (le seul résultat de recherche, `painter_io/Assets/Scripts/Core/Sim/EventResolver.cs`, concerne une variable de jeu nommée `rewarded`).
+Inspection du projet `c:\Dev\squad-ai\Brainstorming\games\out_of_sight` le 2026-12-01, en lecture seule (aucun fichier des jeux n'a été modifié). Au moment de cette inspection, Painter.io ne contenait aucun code publicitaire ; il en a un depuis, décrit en partie G.
 
 ## C.1 En une phrase
 
@@ -553,10 +577,55 @@ Ce qui est réutilisable tel quel pour Painter.io : l'interface `IAdProvider`, l
 
 ---
 
+# PARTIE G. Ce qui est en place dans Painter.io
+
+Ajout du 2026-12-01, après l'intégration. La description technique complète est dans `painter_io/docs/ADS.md` (en anglais, avec la liste des fichiers et la marche à suivre pour passer à AdMob).
+
+## G.1 En une phrase
+
+Painter.io contient maintenant toute la gestion de la publicité, sur le modèle d'Out of Sight et selon les recommandations de la partie A, mais elle tourne avec une **pub simulée** : aucun SDK n'est installé, aucune vraie pub ne s'affiche, aucun revenu n'est possible en l'état.
+
+## G.2 Ce que voit le joueur
+
+| Emplacement | Format | Règle |
+|---|---|---|
+| Sortie de l'écran de résultats (Rejouer, Pays suivant, Retour à la carte) | Interstitiel | Jamais avant la 4e manche du joueur ; au plus 1 toutes les 2 fins de manche éligibles ; 150 s entre deux pubs ; rien dans les 90 premières secondes d'une session ; rien après une manche de moins de 20 s. La pub passe avant l'action du bouton, qui s'exécute ensuite. |
+| Résultats après une **victoire** sur un pays, bouton "Pub : +1 crédit" | Vidéo récompensée | 1 crédit de compétence en plus, une seule fois par pays conquis, en mode arbre de compétences. |
+| Résultats après une **défaite**, bouton "Pub : adversaires plus faciles" | Vidéo récompensée | La manche suivante se joue avec 25 points de difficulté en moins. Proposé seulement quand la difficulté est d'au moins 5 %. |
+| Options, bouton "Confidentialité des pubs" | Formulaire de consentement | Affiché quand la régie demande un point d'accès à la confidentialité. |
+| Pendant la manche, au menu, au lancement | Rien | Conforme à la recommandation : pas de bannière, pas de pub à l'ouverture. |
+
+Une vidéo récompensée que le joueur vient de regarder remplace l'interstitiel de cet écran de résultats. Le son du jeu est coupé pendant une pub. Toutes les valeurs se règlent dans `painter_io/Assets/Resources/Config/ads.json`, sans toucher au code.
+
+## G.3 Écarts par rapport au tableau de la partie A.7
+
+- **Placement de l'interstitiel** : à l'appui sur un bouton de sortie des résultats, et non avant l'écran de résultats. C'est une transition entre deux écrans, où le joueur ne risque pas de cliquer par accident, et l'écran de résultats reste visible tout de suite.
+- **Récompense de victoire** : +1 crédit et non un doublement. Doubler aurait donné 276 crédits pour un arbre qui en coûte 129 ; avec +1 par pays, le maximum est de 46 crédits en plus des 138 de la campagne. Les crédits bonus ne comptent pas dans le budget de compétences des adversaires.
+- **Récompense de défaite** : une baisse de difficulté d'une manche, plutôt qu'une charge de Lasso (le Lasso est désormais une compétence de l'arbre).
+- **Non fait** : le bouton "Autres jeux" de promotion croisée, et la récompense "coup de pouce après plusieurs échecs" (la baisse de difficulté en tient lieu dès la première défaite).
+
+## G.4 Ce qui manque pour gagner de l'argent avec
+
+1. **Installer le plugin Google Mobile Ads** et compiler l'adaptateur AdMob (`painter_io/Assets/Scripts/Adapters/AdMobAdProvider.cs`). Il a été écrit d'après la documentation officielle lue le 2026-12-01 et n'a **jamais été compilé** : prévoir des corrections au premier build.
+2. **Le compte AdMob**, l'app enregistrée, les deux blocs d'annonces, le message RGPD publié, la politique de confidentialité en ligne, `app-ads.txt`.
+3. **Basculer la configuration** : `provider` à `admob` et les vrais identifiants (ceux livrés sont les identifiants de TEST de Google).
+4. **Âge cible : tous âges** (décidé le 2026-12-02). Le jeu n'a pas d'écran d'âge, donc chaque joueur est traité comme un enfant : la configuration livrée porte `ageTreatment` à `child` et `maxAdContentRating` à `G`. Conséquences : la politique Familles de Google Play s'applique, AdMob reste utilisable (autocertifié Familles) mais AppLovin MAX, ironSource, Mintegral et Pangle sont exclus pour ce jeu [S15], [S19] ; pas de pubs personnalisées ni de formulaire de consentement, donc un revenu par pub plus faible qu'avec un public adulte (non mesuré). Reste à déclarer ce public dans la Play Console et à relire les règles de la politique Familles sur les formats de pub avant la sortie.
+5. **Un achat "Supprimer les pubs"** : Painter.io n'a pas de boutique.
+6. **La mesure** : aucun suivi du revenu par affichage ni de l'audience.
+7. **iOS** : rien n'est prévu.
+
+## G.5 Ce qui a été vérifié, et ce qui ne l'a pas été
+
+- Vérifié par des tests automatiques : les règles de fréquence, la lecture de la configuration, le choix du fournisseur, les deux récompenses, l'interstitiel à la sortie des résultats, et le fait qu'une vidéo récompensée remplace l'interstitiel.
+- Vu en image, dans l'éditeur seulement : l'écran de résultats avec le bouton de récompense et la pub simulée (`painter_io/TestResults/ads_results.png` et `ads_overlay.png`).
+- **Non vérifié** : le déroulé dans un jeu construit (aucun build n'a été lancé), tout ce qui touche à AdMob, et l'effet des deux récompenses sur l'équilibre du jeu, qui sont des propositions à tester avec des joueurs.
+
+---
+
 ## D. Questions ouvertes à trancher par le développeur
 
 1. **Statut juridique** : micro-entreprise déjà créée ? Catégorie retenue (BIC), numéro de TVA intracommunautaire demandé, DES prévue ? À valider avec l'URSSAF ou un expert-comptable.
-2. **Âge cible** de chaque jeu dans la Play Console : 13 ans et plus (simple, toutes les régies possibles) ou public incluant des enfants (politique Familles, AppLovin exclu) ?
+2. **Âge cible** de chaque jeu dans la Play Console : 13 ans et plus (simple, toutes les régies possibles) ou public incluant des enfants (politique Familles, AppLovin exclu) ? **Painter.io : tranché le 2026-12-02, tous âges** (voir G.4). Out of Sight reste à trancher.
 3. **iOS ou non**, et quand ? Cela conditionne ATT, SKAdNetwork, Apple Search Ads, le compte Apple à 99 $ par an et un Mac pour compiler.
 4. **Compte Google Play** : personnel ou d'organisation ? Créé avant ou après le 13 novembre 2023 (test fermé à 12 testeurs) ? Quelle adresse publique pour le statut commerçant ?
 5. **Nom définitif de Painter.io** (le nom actuel est déjà pris par des clones).

@@ -7,7 +7,7 @@
 //   at most 4 dB lost for a one-shot and 6 dB for a loop, win and lose jingles within 3 dB of each other, the fire fwump
 //   and the electric return at least 12 dB apart (12-band profile), plus the clip constraints of every biome set (no NaN,
 //   peak at most 0.95, one-shots end on an exact zero, loops join seamlessly);
-// - feel-13: the human's elimination by territory loss pulses the 120 ms caught haptic once; a bot's pulses nothing.
+// - feel-13: the human's elimination by domain loss pulses the 120 ms caught haptic once; a bot's pulses nothing.
 // No test writes PlayerPrefs.
 using System;
 using System.Collections.Generic;
@@ -256,29 +256,32 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // feel-13: territory loss haptic.
+        // feel-13: domain loss haptic.
 
         [Test]
-        public void WaveC_HumanTerritoryLostEliminationPulsesTheCaughtHapticOnce()
+        public void WaveC_HumanDomainLostEliminationPulsesTheCaughtHapticOnce()
         {
-            List<int> pulses = RunTerritoryLoss(1, false, out List<SfxCue> cues, out SimEvent elim);
+            List<int> pulses = RunDomainLoss(1, false, out List<SfxCue> cues, out SimEvent elim);
             Assert.IsNotNull(elim, "the scenario eliminates player 1");
-            Assert.AreEqual(EliminationCause.TerritoryLost, elim.Cause);
+            Assert.AreEqual(EliminationCause.DomainLost, elim.Cause);
             CollectionAssert.AreEqual(new[] { Haptics.CaughtMs }, pulses, "exactly one 120 ms pulse: " + string.Join(",", pulses));
-            Assert.AreEqual(1, cues.FindAll(c => c.Id == SfxId.CaughtSplat && c.Player == 1 && c.GainDb >= -6f).Count, "one splat");
+            // 2026-12-03: the defeat moment (the Defeat clip at full volume, the biome's caught clip under it as its colour).
+            Assert.AreEqual(1, cues.FindAll(c => c.Id == SfxId.Defeat && c.Player == 1 && c.GainDb >= -6f).Count, "one defeat moment");
+            Assert.AreEqual(1, cues.FindAll(c => c.Id == SfxId.CaughtSplat && c.Player == 1
+                                                 && Mathf.Approximately(c.GainDb, Sfx.DefeatColourGainDb)).Count, "its biome colour, once");
         }
 
         [Test]
-        public void WaveC_BotTerritoryLostEliminationPulsesNothing()
+        public void WaveC_BotDomainLostEliminationPulsesNothing()
         {
             // The human is an idle third player far away: the bot's death is only spectated.
-            List<int> pulses = RunTerritoryLoss(2, true, out _, out SimEvent elim);
+            List<int> pulses = RunDomainLoss(2, true, out _, out SimEvent elim);
             Assert.IsNotNull(elim);
-            Assert.AreEqual(EliminationCause.TerritoryLost, elim.Cause);
+            Assert.AreEqual(EliminationCause.DomainLost, elim.Cause);
             Assert.IsEmpty(pulses, "no haptic for a bot's elimination: " + string.Join(",", pulses));
 
             // The human is the capturer: the capture pulse only, never the caught pulse.
-            pulses = RunTerritoryLoss(0, false, out _, out elim);
+            pulses = RunDomainLoss(0, false, out _, out elim);
             Assert.IsNotNull(elim);
             CollectionAssert.DoesNotContain(pulses, Haptics.CaughtMs, "pulses " + string.Join(",", pulses));
             CollectionAssert.Contains(pulses, Haptics.CaptureMs);
@@ -288,11 +291,11 @@ namespace PainterIO.Tests
         // Helpers.
 
         /// <summary>
-        /// The R9 territory-loss scenario (RulesTests.R9_ZeroCellsEliminatesWithFinalCellsBeforeTheCapture) as a live
-        /// GameSession heard by a Sfx: player 0 returns with a trail enclosing all of player 1's territory at t = 0.349 s.
+        /// The R9 domain-loss scenario (RulesTests.R9_ZeroCellsEliminatesWithFinalCellsBeforeTheCapture) as a live
+        /// GameSession heard by a Sfx: player 0 returns with a trail enclosing all of player 1's domain at t = 0.349 s.
         /// human is the session's human index; withIdle adds an idle third player far away. Returns the haptic pulses.
         /// </summary>
-        private static List<int> RunTerritoryLoss(int human, bool withIdle, out List<SfxCue> cues, out SimEvent elimination)
+        private static List<int> RunDomainLoss(int human, bool withIdle, out List<SfxCue> cues, out SimEvent elimination)
         {
             const double h = SimTestKit.H;
             var starts = new List<Vec2d> { SimTestKit.V(-4, h), SimTestKit.V(7 + h, -2.4375) };
@@ -310,7 +313,7 @@ namespace PainterIO.Tests
                 PlayerCount = starts.Count,
                 StartPositions = starts.ToArray(),
                 StartHeadings = headings.ToArray(),
-                Territory = g =>
+                Domain = g =>
                 {
                     SimTestKit.FillRect(g, 1, -8, -8, 0, 8);
                     SimTestKit.FillRect(g, 2, 6, -3, 9, 3);

@@ -66,6 +66,7 @@ public sealed class PowerHelpTests
             Assert.That(description, Is.Not.Null);
             foreach (PowerDef power in PowerSettings.All)
             {
+                if (!PowerSettings.OnPage(power)) continue;   // the round settings are in the Options panel
                 Button info = System.Array.Find(buttons, b => b.name == "Info" && b.transform.parent.name == "Row" + power.Id);
                 Assert.That(info, Is.Not.Null, power.Id + " must have an information button");
                 info.onClick.Invoke();

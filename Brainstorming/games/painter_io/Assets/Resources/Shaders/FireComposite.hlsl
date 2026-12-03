@@ -2,10 +2,10 @@
 // Its .meta carries the fixed GUID 72ceb8c7036a46a6bd9e75d1d4c72781: the graph references this file by that GUID.
 //
 // The Feu biome composite. Same inputs, globals and layering as LiquidComposite (one full-resolution pass over the
-// static LiquidSurface quad, UV1 = world position w of the pixel), with an emissive fire look instead of glossy paint:
+// static DomainArea quad, UV1 = world position w of the pixel), with an emissive fire look instead of glossy paint:
 // - Ground: charred stone and ash (#1A1412 to #241A16, faint cooled cracks), light grey outside the arena past a yellow neon line (shared PIO_ArenaFrame), lit by a warm
 //   glow around every fire (soft, a little stronger above each fire: light rises).
-// - Territory: j = argmax t_i (the contour uses the unfaded field, so a burning-out bed keeps its shape). The interior is
+// - Domain: j = argmax t_i (the contour uses the unfaded field, so a burning-out bed keeps its shape). The interior is
 //   a bed of glowing coals in the player's flame color (animated cellular noise, slow breathing pulse per coal, dark
 //   crust between coals, now and then a coal flaring at its centre).
 // - The flame band (25.3, "the spreading the user likes"): live tongues lick outward from every edge over the bare
@@ -17,7 +17,7 @@
 //   tongue is read 0.35 u inward along the normal (the owner tap), so every tongue keeps its player's color.
 // - Fill (the spreading fire): _PIO_Now - _PIO_RevealTime is the age of each cell since it was revealed. The front is a
 //   moving BAND: a white-hot band just inside the contour with taller tongues licking ahead of it. Its place comes from
-//   the contour (the territory grows cell by cell during the fill, so the band rides the advancing edge across the
+//   the contour (the domain grows cell by cell during the fill, so the band rides the advancing edge across the
 //   captured area); the age only gates it on (a Gaussian of the age, centred at 0.08 s, zero after 0.3 s), read
 //   PIO_FIRE_GATE_DEPTH inside the contour so it never mixes unrevealed cells, with every texel's age clamped before
 //   interpolation (Gather) so old and never-revealed (-1000) cells draw no texel steps. Fresh embers glow warmer and
@@ -36,7 +36,7 @@
 // reveal age and the owner tap only within PIO_FIRE_NEAR of a bed. No derivative and no implicit-LOD sample runs inside
 // a dynamic branch (fwidth and ddx/ddy are taken at the top, every fetch in a branch is LOD 0 or a Gather).
 // Tiers (QualityTier is not touched: _PIO_Quality.z bicubic is 1 on High only, .y shadows is 1 on High and Medium):
-// High = B-spline territory, 3 x 3 animated coals, 3 flame octaves; Medium = bilinear, 2 x 2 animated coals, 2 octaves;
+// High = B-spline domain, 3 x 3 animated coals, 3 flame octaves; Medium = bilinear, 2 x 2 animated coals, 2 octaves;
 // Low = 2 x 2 static coals, 2 octaves on a single warp, no owner and glow taps (tongues capped where the pixel's own
 // field still names the owner), no cracks.
 // - Biome traits (wave D-2 traits-fx, docs/BIOME_TRAITS.md 5 and 7, generic: any trait may run in this biome):
@@ -47,12 +47,12 @@
 //     from the actor fetch at the pixel, so that fetch slot is the one the scorch uses.
 //   - Growth (Propagation, _PIO_GrowPulse): the flames of a growing bed lick a little higher and its rim glows a little
 //     hotter while its ring creeps out; no white-hot band (that stays the capture's).
-//   - Inherited land (KillInheritance): TerritoryField sweeps a fill wave in the killer's color over it, so the
-//     spreading-fire front above crosses the land the killer takes.
-// Fetch budget (Medium): territory field 1, wide relief 1 (Gather), reveal 1 (Gather), pocket 1, actor 1, owner tap 1,
+//   - Inherited domain (KillInheritance): DomainField sweeps a fill wave in the killer's color over it, so the
+//     spreading-fire front above crosses the domain the killer takes.
+// Fetch budget (Medium): domain field 1, wide relief 1 (Gather), reveal 1 (Gather), pocket 1, actor 1, owner tap 1,
 // scorch 1 (wave D-2: only while a scorch exists; it replaced the actor glow tap) = 7, with or without actors (the actor
 // path needs no forward differences: no relief to shade, and fwidth(fA) is taken outside the dynamic branch). High uses
-// B-spline territory fetches (4). Low: 5 (6 while a scorch exists).
+// B-spline domain fetches (4). Low: 5 (6 while a scorch exists).
 #ifndef PIO_FIRE_COMPOSITE_INCLUDED
 #define PIO_FIRE_COMPOSITE_INCLUDED
 
@@ -340,18 +340,18 @@ float PIO_FireEdgeDistance(float t, float sigma)
 float PIO_FireWideDistance(float2 uv, out float2 grad)
 {
 #ifdef PIO_FIRE_GATHER
-    float2 st = uv * _PIO_TerritoryTexel.zw - 0.5;
+    float2 st = uv * _PIO_DomainTexel.zw - 0.5;
     float2 i = floor(st);
     float2 f = st - i;
-    float4 g = GATHER_ALPHA_TEXTURE2D(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight, (i + 1.0) * _PIO_TerritoryTexel.xy);
+    float4 g = GATHER_ALPHA_TEXTURE2D(_PIO_DomainHeight, sampler_PIO_DomainHeight, (i + 1.0) * _PIO_DomainTexel.xy);
     float4 dz = float4(PIO_FireEdgeDistance(g.x, PIO_FIRE_WIDE_SIGMA), PIO_FireEdgeDistance(g.y, PIO_FIRE_WIDE_SIGMA),
                        PIO_FireEdgeDistance(g.z, PIO_FIRE_WIDE_SIGMA), PIO_FireEdgeDistance(g.w, PIO_FIRE_WIDE_SIGMA));
-    float2 texelW = _PIO_ArenaRect.zw * _PIO_TerritoryTexel.xy;
+    float2 texelW = _PIO_ArenaRect.zw * _PIO_DomainTexel.xy;
     grad = float2(lerp(dz.z - dz.w, dz.y - dz.x, f.y), lerp(dz.x - dz.w, dz.y - dz.z, f.x)) / texelW;
     return lerp(lerp(dz.w, dz.z, f.x), lerp(dz.x, dz.y, f.x), f.y);
 #else
-    float4 h = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight, uv, 0);
-    grad = _PIO_TerritoryUnorm > 0.5 ? (0.5 - h.yz) * (2.0 * PIO_GRAD_RANGE) : -h.yz;
+    float4 h = SAMPLE_TEXTURE2D_LOD(_PIO_DomainHeight, sampler_PIO_DomainHeight, uv, 0);
+    grad = _PIO_DomainUnorm > 0.5 ? (0.5 - h.yz) * (2.0 * PIO_GRAD_RANGE) : -h.yz;
     return PIO_FireEdgeDistance(h.w, PIO_FIRE_WIDE_SIGMA);
 #endif
 }
@@ -405,7 +405,7 @@ float4 PIO_FireTongue(float nS, float h, float reach, float3 flame, float3 hot, 
 }
 
 // Wave D-2 scorched ground (header): grey ash with dying embers over the charred ground g. level = the scorch level
-// (TerritoryField fades it: in with the burn out of the bed, out over the last 2 s), pix = world units per pixel. The
+// (DomainField fades it: in with the burn out of the bed, out over the last 2 s), pix = world units per pixel. The
 // embers die before the ash: they need a level near 1. No derivative: called inside the ground branch.
 float3 PIO_FireAsh(float3 g, float level, float2 w, float time, float pix)
 {
@@ -437,20 +437,20 @@ void PIO_FireCompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseCo
     float py = max(fwidth(w.y), 1e-5);
     float pix = max(px, py);
     float time = _PIO_Time.x;
-    bool bicubic = _PIO_Quality.z > 0.5;       // High: B-spline territory, 3 x 3 coals, 3 flame octaves
+    bool bicubic = _PIO_Quality.z > 0.5;       // High: B-spline domain, 3 x 3 coals, 3 flame octaves
     bool rich = _PIO_Quality.y > 0.5;          // Medium and High: owner and glow taps, cracks, animated coals
     float actorScale = max(_PIO_ActorScale, 1e-4);
 
-    // ---- Territory field (narrow): owner, contour, crease ---------------------------------------------------------
+    // ---- Domain field (narrow): owner, contour, crease ---------------------------------------------------------
     float2 uvT = (w - _PIO_ArenaRect.xy) / _PIO_ArenaRect.zw;
     float4 tRaw;
     [branch] if (bicubic)
     {
-        tRaw = PIO_FireSampleBSpline(TEXTURE2D_ARGS(_PIO_TerritoryField, sampler_PIO_TerritoryField), uvT, _PIO_TerritoryTexel);
+        tRaw = PIO_FireSampleBSpline(TEXTURE2D_ARGS(_PIO_DomainField, sampler_PIO_DomainField), uvT, _PIO_DomainTexel);
     }
     else
     {
-        tRaw = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryField, sampler_PIO_TerritoryField, uvT, 0);
+        tRaw = SAMPLE_TEXTURE2D_LOD(_PIO_DomainField, sampler_PIO_DomainField, uvT, 0);
     }
     // Wave D-2 rim (header): a bed that reaches the grid border ends there.
     float2 nB;
@@ -547,7 +547,7 @@ void PIO_FireCompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseCo
     [branch] if (rich && d > -0.1 && d < PIO_FIRE_NEAR)
     {
         float2 wO = w - nOut * PIO_FIRE_OWNER_OFFSET;
-        tIn = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryField, sampler_PIO_TerritoryField, (wO - _PIO_ArenaRect.xy) / _PIO_ArenaRect.zw, 0);
+        tIn = SAMPLE_TEXTURE2D_LOD(_PIO_DomainField, sampler_PIO_DomainField, (wO - _PIO_ArenaRect.xy) / _PIO_ArenaRect.zw, 0);
     }
     float4 mo = PIO_FireArgmax(tRaw + 1e-4 * tIn);
     float ownerKnown = smoothstep(2e-7, 4e-6, PIO_FireMax4(tRaw + tIn));
@@ -651,6 +651,9 @@ void PIO_FireCompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseCo
                 inside *= 1.0 - 0.32 * (1.0 - smoothstep(0.0, crackW, abs(crackN - 0.5))) * mask;
             }
         }
+        // A ground picture (GroundPictures) replaces the charred stone and its cracks; the rim shadow, the ash and the
+        // glow of the fires stay.
+        inside = PIO_GroundPicture(inside, w, pix);
         inside *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 1.4, -sd));
         // Wave D-2 scorched ground (header): one LOD 0 fetch, only while a scorch exists (uniform gate), none past the
         // grid border; then the ash in its own branch.

@@ -9,6 +9,16 @@
 // apply to the attract match immediately (GameSession.RefreshAttractTraits restarts it when its traits differ).
 // Rule v1.7 (contract 31, countries first): JOUER opens the country screen, the results go on to it (ToCountryScreen) or
 // replay the same country (StartRound keeps selectedCountry); HumanOutcome carries the conquest percentage and the winner.
+// Rule v2.6 (bonus level, docs/BONUS_LEVEL_PLAN.md 3e and 8): StartBonusLevel plays a BonusLevelSession as a Playing session
+// (ready gate of BonusLevelRules.GateSeconds); the first Begin of a country round that carries the stock consumes it
+// (ConsumeStock, once). While the results are up, ToCountryScreen first lets UiRoot route the leave (post-level screen
+// continuation, due bonus level after a victory), so the Escape / Android back path (SteeringInput) follows the same flow
+// as the buttons. -bonuslevel [index] starts a bonus level at boot.
+// Rule v2.7 (plan section 9): a bonus level is due ONLY in the results of the counted FIRST win that makes the number of
+// conquered countries a multiple of BonusLevelRules.WinsPerBonusLevel (BonusLevelDue, decided in ShowResults); leaving
+// those results any other way (REJOUER, a skipped level) loses it, and so does leaving the level (pause MENU, app closed).
+// The level ends at time up only; its results add the coins to the wallet (BonusLevelProgress.AddHaul, LastBonusHaul; no
+// stats, no campaign, no ad round end) and show the post-level screen in the Results state.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -55,6 +65,9 @@ namespace PainterIO.Runtime
         public const int AndroidFrameRate = 60;
         /// <summary>Wave C (robust-04): Android frame rate while the pause panel is up, unless -fps is given.</summary>
         public const int AndroidPausedFrameRate = 30;
+        /// <summary>Rule v2.6: the bonus level progress keys of the power demo capture and of the skill tree probe.</summary>
+        public const string PowerDemoBonusKey = "pio.bonuslevel.powerdemocapture";
+        public const string SkillTreeProbeBonusKey = "pio.bonuslevel.skilltreeprobe";
 
         public static GameDirector Instance { get; private set; }
 
@@ -84,6 +97,38 @@ namespace PainterIO.Runtime
         /// <summary>True between the human's elimination (or the round end) and ShowResults.</summary>
         public bool InResultsBeat => resultsScheduled && !resultsShown;
 
+        /// <summary>Rule v2.6: a bonus level is being played (State == Playing in a session flagged IsBonusLevel).</summary>
+        public bool InBonusLevel => State == GameState.Playing && Session != null && Session.IsBonusLevel;
+
+        /// <summary>Rule v2.6: the results of a bonus level are up (State == Results in a bonus session): the post-level screen.</summary>
+        public bool InBonusSummary => State == GameState.Results && Session != null && Session.IsBonusLevel;
+
+        /// <summary>Rule v2.7: what the last bonus level collected (set by ShowResults before the Results state).</summary>
+        public BonusHaul LastBonusHaul { get; private set; }
+
+        /// <summary>
+        /// Rule v2.6 (plan section 8): true while the current bonus level was started from the results of a victory after
+        /// which the skill tree was due (the tree then opens after the post-level screen). False for a forced level.
+        /// </summary>
+        public bool BonusTreeDue { get; private set; }
+
+        /// <summary>
+        /// Rule v2.6: false turns the bonus level triggers off (no victory makes a level due, StartBonusLevel() refuses).
+        /// Off under -powerdemocapture and the skill tree probe (plan 2.1: probes never trigger).
+        /// </summary>
+        public bool BonusLevelsEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Rule v2.7 (plan section 9): the level index due after the victory whose results are up (the counted first win
+        /// that made EuropeProgress.Current.WonCount a multiple of the wins per level), -1 when none. Only in the Results
+        /// state of a country round: any other session (the level itself, a replay, the menu) drops it for good.
+        /// </summary>
+        public int DueBonusLevelIndex => State == GameState.Results && Session != null && !Session.IsAttract && !Session.IsBonusLevel
+            ? dueBonusLevel : -1;
+
+        /// <summary>Rule v2.7: a bonus level is due after the victory whose results are up (DueBonusLevelIndex &gt;= 0).</summary>
+        public bool BonusLevelDue => DueBonusLevelIndex >= 0;
+
         private readonly List<Component> subsystems = new List<Component>();
 
         // Ready gate.
@@ -107,23 +152,35 @@ namespace PainterIO.Runtime
         private bool updateErrorLogged;
         private bool biomePicked;   // a menu pick wins over the -biome command line for the rest of the run
         private EuropeCatalog.Country selectedCountry;
+        // Rule v2.6: the start stock of the current country round was consumed (at its first Begin).
+        private bool stockConsumed;
+        // Rule v2.7: the bonus level index due after the current results (-1 = none); cleared by every SetSession.
+        private int dueBonusLevel = -1;
 
         // ------------------------------------------------------------------------------------------------------------
         // Lifecycle.
 
         private void Awake()
         {
+            // Rule v2.6: the bonus level progress (and the skill progress) get their test key BEFORE the campaign key changes,
+            // so a campaign change on a test key never clamps and saves the player's own bonus level progress.
             if (LaunchArgs.Has("-powerdemocapture"))
             {
                 SaveData.MemoryOnly = true;
+                BonusLevelsEnabled = false;
+                PlayerPrefs.DeleteKey(PowerDemoBonusKey);
+                BonusLevelProgress.StorageKey = PowerDemoBonusKey;
                 EuropeProgress.StorageKey = "pio.europe.progress.powerdemocapture";
             }
             if (SkillTreeProbe.Requested)
             {
                 // The skill tree probe plays a campaign of its own: nothing of the player's save is read or written.
                 SaveData.MemoryOnly = true;
-                EuropeProgress.StorageKey = SkillTreeProbe.CampaignKey;
+                BonusLevelsEnabled = false;   // its victories must open the tree (plan 2.1: probes never trigger a bonus level)
+                PlayerPrefs.DeleteKey(SkillTreeProbeBonusKey);
+                BonusLevelProgress.StorageKey = SkillTreeProbeBonusKey;
                 SkillProgress.StorageKey = SkillTreeProbe.SkillsKey;
+                EuropeProgress.StorageKey = SkillTreeProbe.CampaignKey;
             }
             if (Instance != null && Instance != this)
             {
@@ -143,13 +200,17 @@ namespace PainterIO.Runtime
             Build("SteeringInput", () => SteeringInput.Create(this));
             Build("UiRoot", () => UiRoot.Create(this));
             Build("Sfx", () => Sfx.Create(this));
+            Build("MusicPlayer", () => MusicPlayer.Create(this));   // docs/AUDIO_CREDITS.md: menu and in-game music
             Build("BiomeFx", () => BiomeFx.Create(this));
             Build("PlayerProbe", () => PlayerProbe.TryCreate(this));
             Build("DevShot", () => DevShot.TryCreate(this));
             Build("PowerDemoCapture", () => PowerDemoCapture.TryCreate(this));
             Build("EuropeShot", () => EuropeShot.TryCreate(this));
             Build("SkillTreeProbe", () => SkillTreeProbe.TryCreate(this));
+            Guard("Ads", AdService.Boot);   // docs/ADS.md: config, provider, consent; no ad ever shows before a round ended
             Guard("Menu", ToMenu);
+            // Rule v2.6 (tests, shots): -bonuslevel [index] starts a bonus level at boot, due or not.
+            if (LaunchArgs.Has("-bonuslevel")) Guard("BonusLevel", () => StartBonusLevelAt(true, false, LaunchBonusLevelIndex()));
             SaveData.Changed += OnSaveDataChanged;
             // Rule v2.1: the skill tree state (a purchase, a refund, the credits earned) also feeds the attract match.
             SkillProgress.Changed += OnSaveDataChanged;
@@ -190,6 +251,7 @@ namespace PainterIO.Runtime
             try
             {
                 UpdateReadyGate(s, dt);
+                UpdateStartStock(s);
                 UpdateSlowMo(s);
                 s.Advance(dt);
                 UpdateResultsFlow();
@@ -233,6 +295,7 @@ namespace PainterIO.Runtime
                           + " arena=" + round.Sim.Config.ArenaHalfSize.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
                           + " grid=" + round.Sim.Grid.Size);
                 SetSession(round, GameState.Playing);
+                AdRewards.OnRoundStarted();
             }
             catch (Exception e)
             {
@@ -256,10 +319,19 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Rule v1.7 (countries first): back to the menu state with the country screen open, where a won round plays the
-        /// reveal of the newly unlocked flags ("Pays suivant" on the results). The attract match runs behind it as usual.
+        /// reveal of the newly unlocked flags ("Suivant" on the results). The attract match runs behind it as usual.
         /// </summary>
         public void ToCountryScreen()
         {
+            // Rule v2.6: while the results are up, UiRoot routes the leave first (the post-level screen's continuation, or the
+            // due bonus level after a victory); this is also the Escape / Android back path of SteeringInput.
+            if (State == GameState.Results)
+            {
+                UiRoot routing = UiRoot.Instance;
+                bool routed = false;
+                if (routing != null) Guard("ResultsLeave", () => routed = routing.InterceptResultsLeave());
+                if (routed) return;
+            }
             ToMenu();
             UiRoot ui = UiRoot.Instance;
             if (ui != null && State == GameState.Menu) Guard("CountryScreen", ui.OpenEurope);
@@ -271,6 +343,65 @@ namespace PainterIO.Runtime
             if (session == null) throw new ArgumentNullException(nameof(session));
             if (session.IsAttract) throw new ArgumentException("StartRound needs a non-attract session", nameof(session));
             SetSession(session, GameState.Playing);
+        }
+
+        /// <summary>
+        /// Rule v2.7 (docs/BONUS_LEVEL_PLAN.md section 9): starts the bonus level due after the victory whose results are up
+        /// (DueBonusLevelIndex) as a Playing session waiting at the ready gate (auto start after BonusLevelRules.GateSeconds).
+        /// Only from Menu or Results. Without force: only while BonusLevelDue and BonusLevelsEnabled; false (and nothing)
+        /// otherwise. force plays a level even when none is due or the triggers are off (-bonuslevel, tests): the due index
+        /// when there is one, else the index of the last level earned by the campaign (0 at least). treeDueAfter tells that
+        /// the skill tree was due after the victory that leads here, so the post-level screen opens it (BonusTreeDue).
+        /// UiRoot calls it from the victory results.
+        /// </summary>
+        public bool StartBonusLevel(bool force = false, bool treeDueAfter = false) => StartBonusLevelAt(force, treeDueAfter, -1);
+
+        private bool StartBonusLevelAt(bool force, bool treeDueAfter, int levelIndex)
+        {
+            if (State != GameState.Menu && State != GameState.Results) return false;
+            try
+            {
+                int due = DueBonusLevelIndex;
+                if (!force && (!BonusLevelsEnabled || due < 0)) return false;
+                int index = levelIndex >= 0 ? levelIndex
+                    : due >= 0 ? due
+                    : Math.Max(0, BonusLevelProgress.LevelIndexFor(EuropeProgress.Current.WonCount));
+                GameSession level = BonusLevelSession.Create(index);
+                if (level == null) return false;
+                SetSession(level, GameState.Playing);   // also drops the due level: it is being played now, never again
+                gateDelay = (float)BonusLevelRules.GateSeconds;
+                BonusTreeDue = treeDueAfter;
+                Debug.Log("[PainterIO] bonus level " + index + " started"
+                          + (force ? " (forced)" : "") + (treeDueAfter ? " (tree due after)" : ""));
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[PainterIO] StartBonusLevel failed: " + e);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.7: the level index due after these results, -1 when none: a counted FIRST win on a country (firstWin, the
+        /// answer of EuropeProgress.OnRoundResults) that makes WonCount a multiple of the wins per level, triggers on.
+        /// </summary>
+        private int BonusLevelDueAfter(bool firstWin)
+        {
+            if (!firstWin || !BonusLevelsEnabled || selectedCountry == null) return -1;
+            int won = EuropeProgress.Current.WonCount;
+            if (!BonusLevelProgress.DueAfterWin(won)) return -1;
+            return Math.Max(0, BonusLevelProgress.LevelIndexFor(won));
+        }
+
+        /// <summary>The level index given after -bonuslevel (a whole number), else -1 (the due or last earned level).</summary>
+        private static int LaunchBonusLevelIndex()
+        {
+            string v = LaunchArgs.Value("-bonuslevel");
+            if (!string.IsNullOrEmpty(v)
+                && int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int index)
+                && index >= 0) return index;
+            return -1;
         }
 
         /// <summary>Attract session behind the menu, State = Menu.</summary>
@@ -333,8 +464,52 @@ namespace PainterIO.Runtime
             if (LastOutcome == null) LastOutcome = BuildOutcome(s, !s.HumanAlive);
             resultsShown = true;
             ForceUnpause();
+            if (s.IsBonusLevel)
+            {
+                ShowBonusResults(s);
+                return;
+            }
             Guard("RecordStats", () => RecordStats(s, LastOutcome));
-            Guard("EuropeProgress", () => EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
+            bool firstWin = false;
+            Guard("EuropeProgress", () => firstWin = EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
+            // Rule v2.7: the bonus level is due in these results only (dropped by the next SetSession, whatever it is).
+            int due = -1;
+            Guard("BonusLevelDue", () => due = BonusLevelDueAfter(firstWin));
+            dueBonusLevel = due;
+            if (due >= 0) Debug.Log("[PainterIO] bonus level " + due + " due after this victory");
+            Guard("Ads", () => AdDirector.OnRoundEnded(s, LastOutcome));
+            SetState(GameState.Results);
+            SaveData.Flush();
+        }
+
+        /// <summary>
+        /// Tests only: ShowResults with this outcome in place of the one built from the session (a victory or a defeat the
+        /// test cannot play out). The rest of the results path (stats, campaign, due bonus level, ads) runs as usual.
+        /// </summary>
+        public void ShowResults(HumanOutcome outcome)
+        {
+            GameSession s = Session;
+            if (s == null || s.IsAttract || State != GameState.Playing || resultsShown) return;
+            if (outcome != null) LastOutcome = outcome;
+            ShowResults();
+        }
+
+        /// <summary>
+        /// Rule v2.7 (plan section 9): the results of a bonus level, at time up. Adds the coins collected to the wallet
+        /// (BonusLevelProgress.AddHaul), keeps the haul for the post-level screen (LastBonusHaul), then the Results state.
+        /// No stats, no campaign results, no AdDirector.OnRoundEnded.
+        /// </summary>
+        private void ShowBonusResults(GameSession s)
+        {
+            BonusHaul haul = default;
+            Guard("BonusLevel", () =>
+            {
+                haul = BonusLevelSession.HaulOf(s);
+                int added = BonusLevelProgress.AddHaul(haul);
+                Debug.Log("[PainterIO] bonus level " + haul.LevelIndex + ": coins " + added + " of " + haul.CoinsOnField
+                          + ", wallet " + BonusLevelProgress.Coins);
+            });
+            LastBonusHaul = haul;
             SetState(GameState.Results);
             SaveData.Flush();
         }
@@ -402,6 +577,9 @@ namespace PainterIO.Runtime
             updateErrorLogged = false;
             gateTimer = 0f;
             gateDelay = SaveData.RoundsPlayed < 3 ? AutoStartDelayFirstRounds : AutoStartDelay;
+            stockConsumed = false;
+            BonusTreeDue = false;   // StartBonusLevel sets it again for its own session
+            dueBonusLevel = -1;     // rule v2.7: a due level not started from its results is lost
 
             Session = next;
             next.Runner.TimeScale = 1f;
@@ -499,6 +677,23 @@ namespace PainterIO.Runtime
             if (steered || gateTimer >= gateDelay) s.Begin();
         }
 
+        /// <summary>
+        /// Rule v2.6 (plan 2.6): the first Begin of a country round that carries the bonus level stock (GameSession
+        /// StartBoostSeconds / StartShieldSeconds above 0, attached by CreateRound) consumes it, once, whatever happens next.
+        /// Leaving that round before the gate opened keeps it. Also covers a Begin called from outside (probe, tests).
+        /// </summary>
+        private void UpdateStartStock(GameSession s)
+        {
+            if (stockConsumed || s.IsAttract || s.IsBonusLevel || s.IsClosed || s.AwaitingStart || State != GameState.Playing) return;
+            if (s.StartBoostSeconds <= 0 && s.StartShieldSeconds <= 0) return;
+            stockConsumed = true;
+            Guard("BonusStock", () =>
+            {
+                BonusLevelProgress.ConsumeStock();
+                Debug.Log("[PainterIO] start stock spent: boost " + s.StartBoostSeconds + " s, shield " + s.StartShieldSeconds + " s");
+            });
+        }
+
         private void UpdateSlowMo(GameSession s)
         {
             if (!slowActive) return;
@@ -588,6 +783,7 @@ namespace PainterIO.Runtime
                         ScheduleResults(DeathBeatSeconds, true);
                     }
                     break;
+                // Rule v2.7: a bonus level ends at time up only (RoundEnded below), however many coins are picked.
                 case SimEventType.RoundEnded:
                     if (!resultsScheduled && s.HumanAlive)
                     {

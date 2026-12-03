@@ -127,7 +127,7 @@ namespace PainterIO.Tests
         /// <summary>
         /// BotTests.CheckInvariants (no NaN, cells sum, Home == owner(Cell) == Id, trail empty iff home, trail end == Pos,
         /// spark S &lt;= L + 1e-6, EventCapHits == 0) plus, for the events of the last Step: Cells ascending and distinct
-        /// for Return / Eliminated / LassoPocket / TerritoryGrew, chased returns empty, TerritoryGrew cells owned by
+        /// for Return / Eliminated / LassoPocket / DomainGrew, chased returns empty, DomainGrew cells owned by
         /// their player right after the tick and stamped with the tick end time, and scorched cells always neutral.
         /// Fails the test on the first violation.
         /// </summary>
@@ -141,7 +141,7 @@ namespace PainterIO.Tests
             {
                 SimEvent e = events[k];
                 if (e.Type == SimEventType.Return || e.Type == SimEventType.Eliminated || e.Type == SimEventType.LassoPocket
-                    || e.Type == SimEventType.TerritoryGrew || e.Type == SimEventType.TerritoryInherited)
+                    || e.Type == SimEventType.DomainGrew || e.Type == SimEventType.DomainInherited)
                 {
                     if (e.Cells == null) Assert.Fail("tick " + sim.Tick + ": null Cells in " + e);
                     for (int c = 1; c < e.Cells.Length; c++)
@@ -151,10 +151,10 @@ namespace PainterIO.Tests
                 }
                 if (e.Type == SimEventType.Return && e.Chased && e.Cells.Length != 0)
                     Assert.Fail("tick " + sim.Tick + ": a chased return captured " + e.Cells.Length + " cells");
-                if (e.Type == SimEventType.TerritoryGrew)
+                if (e.Type == SimEventType.DomainGrew)
                 {
-                    if (e.Cells.Length == 0) Assert.Fail("tick " + sim.Tick + ": empty TerritoryGrew");
-                    if (Math.Abs(e.Time - sim.Time) > 1e-12) Assert.Fail("tick " + sim.Tick + ": TerritoryGrew not at the tick end time: " + e);
+                    if (e.Cells.Length == 0) Assert.Fail("tick " + sim.Tick + ": empty DomainGrew");
+                    if (Math.Abs(e.Time - sim.Time) > 1e-12) Assert.Fail("tick " + sim.Tick + ": DomainGrew not at the tick end time: " + e);
                     byte id = sim.Players[e.Player].Id;
                     for (int c = 0; c < e.Cells.Length; c++)
                     {
@@ -166,7 +166,7 @@ namespace PainterIO.Tests
                     for (int c = 0; c < e.Cells.Length; c++)
                     {
                         int cell = e.Cells[c];
-                        // Rule v1.6 (contract 30): inherited land the killer could not join to its domain is severed in the
+                        // Rule v1.6 (contract 30): inherited domain the killer could not join to its domain is severed in the
                         // same step and becomes PLAIN neutral (never scorched), like every severed cell (rule v1.5).
                         if (SeveredInStep(events, cell)) continue;
                         if (sim.Grid.Cells[cell] == OwnerGrid.Neutral && !sim.View.IsScorched(cell) && sim.Time < e.Time + sim.View.Traits.Get(TraitId.ScorchedEarth).P1 - 1e-9)
@@ -176,12 +176,12 @@ namespace PainterIO.Tests
             }
         }
 
-        /// <summary>True when a TerritorySevered event of these events lists the cell (its Cells are ascending).</summary>
+        /// <summary>True when a DomainSevered event of these events lists the cell (its Cells are ascending).</summary>
         private static bool SeveredInStep(IReadOnlyList<SimEvent> events, int cell)
         {
             for (int k = 0; k < events.Count; k++)
             {
-                if (events[k].Type == SimEventType.TerritorySevered && events[k].Cells != null && Array.BinarySearch(events[k].Cells, cell) >= 0)
+                if (events[k].Type == SimEventType.DomainSevered && events[k].Cells != null && Array.BinarySearch(events[k].Cells, cell) >= 0)
                     return true;
             }
             return false;
@@ -192,7 +192,7 @@ namespace PainterIO.Tests
         /// - Spark implies ExitWasCut; ExitWasCut implies trailing; without KillShield, ExitWasCut == (Spark != null)
         ///   (the classic meaning); a shielded player has no spark; dead players carry no flag and no shield.
         /// - SpeedMultiplier is exactly 1 without KillSpeedBoost, else within [1, 1 + Cap]; every spark has Speed &gt; 0.
-        /// - The kill events appear only with their trait: TerritoryInherited (KillInheritance, non-empty, killer alive),
+        /// - The kill events appear only with their trait: DomainInherited (KillInheritance, non-empty, killer alive),
         ///   SpeedBoosted (KillSpeedBoost, Value = the killer's multiplier), ShieldStarted / ShieldEnded (KillShield);
         ///   each kill event follows the victim's Eliminated event of the same instant.
         /// </summary>
@@ -222,7 +222,7 @@ namespace PainterIO.Tests
                 string at = "tick " + sim.Tick + ": " + e + ": ";
                 switch (e.Type)
                 {
-                    case SimEventType.TerritoryInherited:
+                    case SimEventType.DomainInherited:
                         if (!traits.Has(TraitId.KillInheritance)) Assert.Fail(at + "without KillInheritance");
                         if (e.Cells == null || e.Cells.Length == 0) Assert.Fail(at + "empty inheritance");
                         break;
@@ -254,7 +254,7 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // Cross-rate protocol (contract 10.0 item 3) extended to TerritoryGrew cells.
+        // Cross-rate protocol (contract 10.0 item 3) extended to DomainGrew cells.
 
         public sealed class Run
         {
@@ -266,7 +266,7 @@ namespace PainterIO.Tests
         /// <summary>
         /// Runs build(rate) at 30, 60 and 144 Hz until runUntil with the trait invariants every tick, calls check, and
         /// asserts identical outcomes: SimTestKit.AssertSameOutcome (events, times within 1e-6 s, Return / LassoPocket
-        /// cells, ranks) plus identical Cells for TerritoryGrew, Eliminated and TerritoryInherited. Returns the three runs
+        /// cells, ranks) plus identical Cells for DomainGrew, Eliminated and DomainInherited. Returns the three runs
         /// (30, 60, 144).
         /// </summary>
         public static List<Run> CrossRate(string label, Func<int, Simulation> build, double runUntil, Action<Run> check = null,
@@ -297,7 +297,7 @@ namespace PainterIO.Tests
                 for (int k = 0; k < reference.Events.Count; k++)
                 {
                     SimEvent x = reference.Events[k], y = other.Events[k];
-                    if (x.Type == SimEventType.TerritoryGrew || x.Type == SimEventType.Eliminated || x.Type == SimEventType.TerritoryInherited)
+                    if (x.Type == SimEventType.DomainGrew || x.Type == SimEventType.Eliminated || x.Type == SimEventType.DomainInherited)
                     {
                         Assert.IsTrue(SimTestKit.SameCells(x.Cells, y.Cells), label + " (" + runs[0].Rate + " Hz vs " + runs[r].Rate
                                       + " Hz): Cells of event " + k + " " + x.Type + " differ (" + x.Cells.Length + " vs " + y.Cells.Length + ")");

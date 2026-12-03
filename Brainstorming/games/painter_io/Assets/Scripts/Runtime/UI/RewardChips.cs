@@ -4,7 +4,7 @@
 //   Each chip fades in only while it means something (a multiplier above 1, a live shield). They poll SimView every frame
 //   (SpeedMultiplier, IsShielded, ShieldEndTime) on the sim render clock, so they slow down with the slow motion and stop
 //   while paused, like the area count-up.
-// - RewardTally: what the human earned this round (lands inherited, the speed level reached, shields), fed by
+// - RewardTally: what the human earned this round (domains inherited, the speed level reached, shields), fed by
 //   Hud.OnSimEvent and read by ResultsScreen for the reward items of its stats line.
 // "-uidemo rewards" shows both chips with demo values (screenshots only).
 using System;
@@ -17,7 +17,7 @@ namespace PainterIO.Runtime
     /// <summary>The human's kill rewards of the current round (Hud feeds it, ResultsScreen reads it).</summary>
     public sealed class RewardTally
     {
-        /// <summary>Kills that gave the victim's land (TerritoryInherited events of the human).</summary>
+        /// <summary>Kills that gave the victim's domain (DomainInherited events of the human).</summary>
         public int Inherited;
         /// <summary>Cells received through those events.</summary>
         public int InheritedCells;

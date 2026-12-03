@@ -1,6 +1,6 @@
 // Owned by B1. Contract 12.4: render quality tiers and the FPS watchdog.
-// High (PC default): actor field scale 0.75, bicubic territory, central differences, shadows, both specular lobes, bloom
-// allowed. Medium (Android default): scale 0.5, bilinear territory, shadows. Low: scale 0.35, no shadow taps, one lobe.
+// High (PC default): actor field scale 0.75, bicubic domain, central differences, shadows, both specular lobes, bloom
+// allowed. Medium (Android default): scale 0.5, bilinear domain, shadows. Low: scale 0.35, no shadow taps, one lobe.
 // SaveData.Quality forces a tier (0 Auto, 1 High, 2 Medium, 3 Low); Auto uses the platform default and the watchdog.
 // The command line "-quality high|medium|low" forces a tier too (visual checks of a tier on PC).
 // Wave C (infra-perf): each tier carries a render height cap (RenderScaleFor: Medium 1600 px, Low 1280 px, High none, 1920
@@ -79,7 +79,7 @@ namespace PainterIO.Runtime
         public static int SpecularLobes => Current == RenderTier.High ? 2 : 1;
         public static bool BloomAllowed => Current == RenderTier.High && !Application.isMobilePlatform;
 
-        /// <summary>The _PIO_Quality global: (specular lobes, shadow taps, bicubic territory, central differences).</summary>
+        /// <summary>The _PIO_Quality global: (specular lobes, shadow taps, bicubic domain, central differences).</summary>
         public static Vector4 ShaderFlags => new Vector4(SpecularLobes, Shadows ? 1f : 0f, Bicubic ? 1f : 0f, CentralDifferences ? 1f : 0f);
 
         public static float ScaleOf(RenderTier tier)

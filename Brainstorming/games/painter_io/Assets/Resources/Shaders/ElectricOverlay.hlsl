@@ -27,7 +27,7 @@
 //  10 Packet  a = intensity. The current packet: a white-blue hot head at local x = 0.3 in an elongated glow that
 //             falls off faster ahead of the head (local x > 0.3) than behind it.
 // Trait shapes (wave D-2 traits-fx, same ids and parameters as Overlay.hlsl, drawn by Actors/TraitFxView.cs), as neon:
-//  16 Streak  a plasma streak with a jagged filament behind an orb running on its own territory (Conduction).
+//  16 Streak  a plasma streak with a jagged filament behind an orb running on its own domain (Conduction).
 //  17 Arc     a small lightning arc between a head and the exposed wire it could cut (ArcReach).
 //  18 Aura    a crackling neon ring around the orb, wider and brighter per speed level (KillSpeedBoost).
 //  19 Film    a force field: a neon rim with faint hexagons inside (KillShield).

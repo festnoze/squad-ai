@@ -97,14 +97,14 @@ namespace PainterIO.Core
             total = weights > 0.0 ? sum / weights : 0.0;
         }
 
-        /// <summary>Holes in the own land shorter than this along the ray (rim notches, one-cell gaps) are not an edge.</summary>
+        /// <summary>Holes in the own domain shorter than this along the ray (rim notches, one-cell gaps) are not an edge.</summary>
         internal const double MinEdgeRun = 1.0;
 
         /// <summary>
         /// Section 9 edge point E: the first point along dir from the head that enters a cell not owned by me
-        /// (GridRaster.FirstEntry over reach u), skipping holes: when own land comes back within MinEdgeRun along the ray
+        /// (GridRaster.FirstEntry over reach u), skipping holes: when own domain comes back within MinEdgeRun along the ray
         /// (a notch of the 4-adjacency rim, a one-cell gap), the search goes on from where it comes back, so the plan
-        /// starts at the real edge of the land. False when the whole ray stays on own cells inside the grid.
+        /// starts at the real edge of the domain. False when the whole ray stays on own cells inside the grid.
         /// </summary>
         internal static bool EdgePoint(OwnerGrid g, Func<byte, bool> notMine, Func<byte, bool> mine, Vec2d head, Vec2d dir,
                                        double reach, out Vec2d edge)
@@ -121,7 +121,7 @@ namespace PainterIO.Core
                     edge = e;
                     return true;
                 }
-                from = Vec2d.Lerp(e, probe, back);   // own land again: keep looking beyond the hole
+                from = Vec2d.Lerp(e, probe, back);   // own domain again: keep looking beyond the hole
             }
             edge = head;
             return false;

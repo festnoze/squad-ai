@@ -12,19 +12,46 @@
 // - in Menu (attract) and after the human's elimination only UI sounds play, plus on-screen events at -18 dB;
 // - the spark tension loop plays only for the human's own chase: pitch and pulse rate rise as SparkCatchEta drops;
 // - the countdown ticks once per second over the last 10 s of a real round; the win or lose jingle plays once when
-//   Results appear.
+//   Results appear (no lose jingle after the human's Defeat clip).
 // 23.3: the exit plop waits for a visible detach (trail longer than 0.35 u or exit older than 0.25 s); the return gloop
 // plays only for a Return with cells or after a visible detach (a chased return always had one).
 // Contract 24: a saved chased return (no capture) plays the gloop and the soft LoopLost sound instead of the fill swell,
-// with the 40 ms haptic. Wave C (feel-13): the human's elimination by territory loss pulses the 120 ms caught haptic, like
+// with the 40 ms haptic. Wave C (feel-13): the human's elimination by domain loss pulses the 120 ms caught haptic, like
 // a death to the spark. Contract 25.2: the biome slots (exit, return, fill, cut, tension loop, caught, loop lost) come
 // from BiomeTheme.Current's clip set and switch live on BiomeTheme.Changed; the set's Ambient loop (if any) plays softly.
-// Muted by SaveData.SoundOn = false, in batchmode and with -mute (no clip is synthesized then, but every decision still
-// runs and raises CuePlayed). "-sfxlog" logs every cue and the listener output peak once per second (verification).
-// Wave D-2 (traits-infra, docs/BIOME_TRAITS.md sections 5 and 7): the human's own TerritoryGrew plays the biome set's
+// Muted by the Options effects level at 0 % (SaveData.SfxVolume), in batchmode and with -mute (no clip is synthesized then,
+// but every decision still runs and raises CuePlayed); any other level scales every voice, loop and ambience volume by
+// AudioLevels.SfxGain (2026-12-02). "-sfxlog" logs every cue and the listener output peak once per second (verification).
+// Wave D-2 (traits-infra, docs/BIOME_TRAITS.md sections 5 and 7): the human's own DomainGrew plays the biome set's
 // optional Grow clip at -18 dB, at most once every GrowRepeatSeconds; the human's kill rewards play short shared cues:
-// TerritoryInherited the inherit swell (with the 20 ms capture pulse), SpeedBoosted the speed-up zip (pitched up a little
+// DomainInherited the inherit swell (with the 20 ms capture pulse), SpeedBoosted the speed-up zip (pitched up a little
 // per level), ShieldStarted the shield shimmer and ShieldEnded a softer, lower shimmer. Bots' trait events stay silent.
+// Rule v2.5 (docs/skills/SKILLS_CONTRACT.md 9.5): BombExploded plays the shared boom, at full volume with a 50 ms pulse for
+// the live human's own bomb and at full volume when the human is caught in it (its Eliminated with Cause Bomb pulses
+// 200 ms), else as an on-screen spectator cue; a bomb pickup plays no chime (the boom follows at once).
+// Audio rework (phase 2, docs/CONTRACT.md 16): the decisions above and the cues they raise are unchanged; what is heard is
+// less repetitive:
+// - versions: every frequent one-shot has 2 to 4 synthesized versions (SfxSynth / FireSfx / ElectricSfx
+//   VariantCount), made on worker threads after startup (SfxVariantLoader); a cue plays one at random, never the same
+//   twice in a row, with a small pitch and level offset (SfxVariety); the capture fill picks a size tier instead
+//   (SfxVariety.FillTier); until the versions exist the reference clip plays;
+// - ambience: the biome Ambient clip is now a very soft bed (FireBedVolume, ElectricBedVolume) and the crackles and zaps
+//   are rare accents (IVariantSfxClipSet accents, every AccentMinSeconds to AccentMaxSeconds of the set, at a random level
+//   and pitch), only during a real round (State Playing, not the attract match behind the menu where the music plays),
+//   never while paused;
+// - bot gates: on-screen bot exits and returns play at most every 0.7 s with a 60 % chance (1.5 s and 35 % in the menu
+//   or after the human's elimination), spectated cuts every 0.5 s with a 60 % chance, and the Grow clip at most every
+//   5 s (SfxScope.SpectatorGate);
+// - samples: a recorded clip at Resources/Audio/<SfxId> (none ships today) replaces the synthesized shared clip of that
+//   id; a missing file falls back to the synthesis.
+// Bonus level (2026-12-03, coins only): the live human's coin pickup (CollectiblePicked, Other = Credit) plays the coin
+// chime at the pitch of its streak (SfxSynth.CoinStreakPitch: up the major scale to the fifth and back, the streak falls
+// back after CoinStreakResetSeconds without a pickup) with the Haptics.CoinMs pulse, at most one chime and one pulse per
+// CoinMinIntervalSeconds (the extras are merged into the last chime). No other pickup cue, no fanfare.
+// Defeat (2026-12-03, designer feedback): the live human's own elimination plays one designed defeat moment, the shared
+// Defeat clip (an impact, then the defeat phrase) with the biome's caught clip under it as its colour (DefeatColourGainDb,
+// DefeatColourPitch); the results that follow play no lose jingle over it. A defeat at time up (alive, not first) plays the
+// LoseJingle, the same phrase without the impact.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -79,6 +106,76 @@ namespace PainterIO.Runtime
         public static float DbToGain(float db)
         {
             return Mathf.Pow(10f, db / 20f);
+        }
+
+        /// <summary>Audio rework: on-screen bot exits and returns in a live round, at most once per this many seconds...</summary>
+        public const float BotExitReturnSeconds = 0.7f;
+
+        /// <summary>... and then with this chance.</summary>
+        public const float BotExitReturnChance = 0.6f;
+
+        /// <summary>The same in the menu (attract) and after the human's elimination.</summary>
+        public const float SpectatorExitReturnSeconds = 1.5f;
+        public const float SpectatorExitReturnChance = 0.35f;
+
+        /// <summary>Spectated cuts (menu, after the human's elimination): at most once per this many seconds, with this chance.</summary>
+        public const float SpectatorCutSeconds = 0.5f;
+        public const float SpectatorCutChance = 0.6f;
+
+        /// <summary>
+        /// Audio rework: the gate of an on-screen cue that is not about the live human. live: a real round with the human
+        /// alive. Exits and returns are the frequent ones: rare and random; cuts are rate limited (every live bot cut snaps
+        /// unless another one did in the last Sfx.CutRepeatSeconds); deaths and booms keep RateLimitSeconds, always heard.
+        /// </summary>
+        public static void SpectatorGate(SfxId id, bool live, out float minInterval, out float chance)
+        {
+            switch (id)
+            {
+                case SfxId.ExitPlop:
+                case SfxId.ReturnGloop:
+                    minInterval = live ? BotExitReturnSeconds : SpectatorExitReturnSeconds;
+                    chance = live ? BotExitReturnChance : SpectatorExitReturnChance;
+                    return;
+                case SfxId.CutSnap:
+                    minInterval = live ? Sfx.CutRepeatSeconds : SpectatorCutSeconds;
+                    chance = live ? 1f : SpectatorCutChance;
+                    return;
+                default:
+                    minInterval = RateLimitSeconds;
+                    chance = 1f;
+                    return;
+            }
+        }
+
+        /// <summary>
+        /// Audio rework: the ambience bed and its accents play only during a real round being played (State Playing, not
+        /// the attract match behind the menu, where the music plays), and never while paused.
+        /// </summary>
+        public static bool AmbienceWanted(GameState state, bool realRound, bool paused)
+        {
+            return state == GameState.Playing && realRound && !paused;
+        }
+
+        /// <summary>Volume of a biome's ambience bed (0 for a biome without one).</summary>
+        public static float BedVolume(BiomeId biome)
+        {
+            switch (biome)
+            {
+                case BiomeId.Fire: return Sfx.FireBedVolume;
+                case BiomeId.Electric: return Sfx.ElectricBedVolume;
+                default: return 0f;
+            }
+        }
+
+        /// <summary>Seconds until the next ambience accent: min + u (max - min), u in [0, 1) (clamped); 0 when max is 0.</summary>
+        public static float AccentDelay(float minSeconds, float maxSeconds, double u)
+        {
+            if (!(maxSeconds > 0f)) return 0f;
+            if (double.IsNaN(u) || u < 0.0) u = 0.0;
+            if (u > 1.0) u = 1.0;
+            float lo = Mathf.Max(0.5f, Mathf.Min(minSeconds, maxSeconds));
+            float hi = Mathf.Max(lo, maxSeconds);
+            return lo + (float)u * (hi - lo);
         }
     }
 
@@ -266,8 +363,8 @@ namespace PainterIO.Runtime
         public const float TensionFadeInSeconds = 0.06f;
         public const float TensionFadeOutSeconds = 0.15f;
 
-        /// <summary>Minimum real seconds between two snaps of on-screen bot cuts (only against exact duplicates).</summary>
-        public const float CutRepeatSeconds = 0.05f;
+        /// <summary>Minimum real seconds between two snaps of on-screen bot cuts in a live round.</summary>
+        public const float CutRepeatSeconds = 0.2f;
 
         public const float UiRepeatSeconds = 0.03f;
         public const float ToastRepeatSeconds = 0.1f;
@@ -286,14 +383,27 @@ namespace PainterIO.Runtime
         /// <summary>Wave D-2 (BIOME_TRAITS 5): gain of the Grow clip (the human's own growth only).</summary>
         public const float GrowGainDb = -18f;
 
-        /// <summary>Wave D-2: the Grow clip plays at most once per this many real seconds.</summary>
-        public const float GrowRepeatSeconds = 2.0f;
+        /// <summary>Wave D-2: the Grow clip plays at most once per this many real seconds (audio rework: 5 s, it was 2 s).</summary>
+        public const float GrowRepeatSeconds = 5.0f;
 
         /// <summary>Wave D-2: gain of the softer, lower shimmer when the human's shield ends.</summary>
         public const float ShieldEndGainDb = -9f;
 
         /// <summary>Wave D-2: pitch of the shimmer when the human's shield ends.</summary>
         public const float ShieldEndPitch = 0.7f;
+
+        /// <summary>Bonus level: at most one coin chime (and one coin pulse) per this many real seconds; extras are merged.</summary>
+        public const float CoinMinIntervalSeconds = 0.06f;
+
+        /// <summary>Bonus level: the coin streak (the chime's climbing pitch) falls back after this long without a pickup.</summary>
+        public const float CoinStreakResetSeconds = 1.2f;
+
+        /// <summary>
+        /// 2026-12-03: the human's own elimination plays the shared Defeat clip at full volume with the biome's caught clip
+        /// under it, this much lower and at this pitch (the biome's colour on the impact).
+        /// </summary>
+        public const float DefeatColourGainDb = -10f;
+        public const float DefeatColourPitch = 0.9f;
 
         private const int HumanPriority = 32;
         private const int UiPriority = 16;
@@ -306,27 +416,43 @@ namespace PainterIO.Runtime
             0.48f,  // ReturnGloop
             0.40f,  // FillSwell
             0.75f,  // CutSnap
-            0.42f,  // SparkLoop (times TensionVolume)
+            0.46f,  // SparkLoop (times TensionVolume)
             0.80f,  // CaughtSplat
             0.50f,  // RingChime
             0.60f,  // LassoZip
             0.32f,  // ToastTick
-            0.45f,  // UiClick
+            0.52f,  // UiClick
             0.50f,  // CountdownTick
             0.62f,  // WinJingle
-            0.58f,  // LoseJingle
+            0.66f,  // LoseJingle (2026-12-03: the defeat phrase, as loud as the win jingle)
             0.50f,  // LoopLost
             0.45f,  // GrowCreep (times GrowGainDb)
             0.55f,  // KillInherit
             0.50f,  // SpeedUp
             0.48f,  // ShieldShimmer
+            0.80f,  // BombBoom
+            0.46f,  // CoinChime (bonus level)
+            0.76f,  // Defeat (the human's elimination; its phrase as loud as the win jingle)
         };
 
-        /// <summary>Volume of the biome ambience loop (ISfxClipSet.Ambient), when the biome has one.</summary>
-        public const float AmbientVolume = 0.22f;
+        /// <summary>Audio rework: volume of the Fire ambience bed (ISfxClipSet.Ambient; it was 0.22 with crackles in it).</summary>
+        public const float FireBedVolume = 0.13f;
 
-        /// <summary>Seconds the ambience loop takes to fade in or out (biome switch, mute).</summary>
+        /// <summary>Audio rework: volume of the Electric ambience bed (the soft hum).</summary>
+        public const float ElectricBedVolume = 0.07f;
+
+        /// <summary>Seconds the ambience bed takes to fade in or out (round start and end, pause, biome switch, mute).</summary>
         public const float AmbientFadeSeconds = 0.6f;
+
+        /// <summary>Audio rework: volume of an ambience accent before its random gain.</summary>
+        public const float AccentVolume = 0.30f;
+
+        /// <summary>Random gain range of an ambience accent (dB, uniform).</summary>
+        public const float AccentMinGainDb = -9f;
+        public const float AccentMaxGainDb = -2f;
+
+        /// <summary>Random pitch spread of an ambience accent (+- this fraction).</summary>
+        public const float AccentPitchSpread = 0.08f;
 
         /// <summary>The live Sfx (null before GameDirector built it or after it was destroyed).</summary>
         public static Sfx Instance { get; private set; }
@@ -340,8 +466,8 @@ namespace PainterIO.Runtime
         /// <summary>Batchmode or -mute: no clip is synthesized and nothing ever plays.</summary>
         public bool HardMuted { get; private set; }
 
-        /// <summary>HardMuted or SaveData.SoundOn is false.</summary>
-        public bool Muted => HardMuted || !SaveData.SoundOn;
+        /// <summary>HardMuted or the effects level (SaveData.SfxVolume) is 0 %.</summary>
+        public bool Muted => HardMuted || AudioLevels.SfxMuted;
 
         /// <summary>True once the clips were synthesized (false when hard-muted).</summary>
         public bool ClipsReady => clips != null;
@@ -371,12 +497,23 @@ namespace PainterIO.Runtime
         private readonly ISfxClipSet[] clipSets = new ISfxClipSet[BiomeTheme.Count];
         private readonly SfxClipSetLoader loader = new SfxClipSetLoader(BiomeTheme.Count);
         private ISfxClipSet currentSet;
+        // Audio rework: the extra versions (per biome, and of the shared clips), the accents and the recorded samples.
+        private readonly SfxVersionClips[] versionClips = new SfxVersionClips[BiomeTheme.Count];
+        private readonly SfxVersionClips sharedVersions = new SfxVersionClips();
+        private readonly SfxVariantLoader variantLoader = new SfxVariantLoader();
+        private readonly int[] lastVersion = new int[SfxSynth.ClipCount];
+        private bool[] clipIsAsset;
+        private float nextAccentIn = -1f;
+        private int lastAccent = -1;
         private float clock;
         private readonly float[] lastSpectatorCue = new float[SfxSynth.ClipCount];
         private readonly float[] lastUiCue = new float[SfxSynth.ClipCount];
         private bool[] exitPending = new bool[0];
         private bool[] detachShown = new bool[0];
         private bool humanLive, humanSplatPlayed, jinglePlayed;
+        private bool defeatPlayed;        // the human's Defeat clip played in this session: the results play no lose jingle
+        private int coinStreak;           // bonus level: chimes played in the current coin streak
+        private float lastCoinPickup = -100f, lastCoinChime = -100f;   // clock of the last coin picked and of the last chime
         private int lastCountdownSecond = int.MaxValue;
         private float tensionLevel;
         private readonly System.Random jitter = new System.Random(0x5F5);
@@ -513,15 +650,31 @@ namespace PainterIO.Runtime
             session = null;
             if (clips != null)
             {
-                foreach (AudioClip c in clips)
+                for (int i = 0; i < clips.Length; i++)
                 {
+                    AudioClip c = clips[i];
                     if (c == null) continue;
+                    if (clipIsAsset != null && i < clipIsAsset.Length && clipIsAsset[i]) continue;   // a Resources sample: never destroyed
                     if (Application.isPlaying) Object.Destroy(c);
                     else Object.DestroyImmediate(c);
                 }
             }
             clips = null;
+            clipIsAsset = null;
             var destroyed = new HashSet<AudioClip>();
+            variantLoader.Abandon();
+            var versionOwned = new List<AudioClip>(sharedVersions.All());
+            for (int k = 0; k < versionClips.Length; k++)
+            {
+                if (versionClips[k] != null) versionOwned.AddRange(versionClips[k].All());
+                versionClips[k] = null;
+            }
+            foreach (AudioClip c in versionOwned)
+            {
+                if (c == null || !destroyed.Add(c)) continue;
+                if (Application.isPlaying) Object.Destroy(c);
+                else Object.DestroyImmediate(c);
+            }
             foreach (AudioClip c in loader.Abandon())
             {
                 if (c == null || !destroyed.Add(c)) continue;
@@ -558,6 +711,7 @@ namespace PainterIO.Runtime
             {
                 lastSpectatorCue[i] = -10f;
                 lastUiCue[i] = -10f;
+                lastVersion[i] = -1;
             }
             if (!HardMuted) BuildAudio();
             SaveData.Changed += OnSaveDataChanged;
@@ -578,12 +732,22 @@ namespace PainterIO.Runtime
                 var watch = Stopwatch.StartNew();
                 // Shared clips (UI, ring, lasso, jingles); the biome slots come from the clip sets.
                 var built = new AudioClip[SfxSynth.ClipCount];
-                int ok = 0, wanted = 0;
+                var assets = new bool[SfxSynth.ClipCount];
+                int ok = 0, wanted = 0, samples = 0;
                 double seconds = 0.0;
                 for (int i = 0; i < built.Length; i++)
                 {
                     if (IsBiomeSlot((SfxId)i)) continue;
                     wanted++;
+                    AudioClip sample = LoadSample((SfxId)i);
+                    if (sample != null)
+                    {
+                        built[i] = sample;
+                        assets[i] = true;
+                        samples++;
+                        ok++;
+                        continue;
+                    }
                     try
                     {
                         built[i] = SfxSynth.CreateClip((SfxId)i);
@@ -596,6 +760,8 @@ namespace PainterIO.Runtime
                     }
                 }
                 clips = built;
+                clipIsAsset = assets;
+                if (samples > 0) Debug.Log("[PainterIO] Sfx: " + samples + " shared clips are recorded samples (Resources/" + SampleFolder + ")");
                 voices = new AudioSource[VoiceCount];
                 voiceStart = new float[VoiceCount];
                 for (int i = 0; i < VoiceCount; i++) voices[i] = NewSource(false);
@@ -606,6 +772,7 @@ namespace PainterIO.Runtime
                 currentSet = SetFor(BiomeTheme.Current.Id);
                 loopSource.clip = SlotClip(currentSet, SfxId.SparkLoop);
                 int background = StartBackgroundSets();
+                StartVersions();
                 Debug.Log("[PainterIO] Sfx: " + ok + "/" + wanted + " shared clips synthesized ("
                           + seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s of audio) and the "
                           + BiomeTheme.Current.CommandName + " clip set, in " + watch.ElapsedMilliseconds + " ms; "
@@ -634,9 +801,73 @@ namespace PainterIO.Runtime
             return started;
         }
 
+        /// <summary>Resources folder of the optional recorded samples (Assets/Resources/Audio/&lt;SfxId&gt;).</summary>
+        public const string SampleFolder = "Audio";
+
+        /// <summary>
+        /// Audio rework: a recorded sample that replaces the synthesized shared clip of an id (Resources/Audio/&lt;SfxId&gt;),
+        /// or null when there is none (the synthesis plays). Never throws.
+        /// </summary>
+        private static AudioClip LoadSample(SfxId id)
+        {
+            try
+            {
+                return Resources.Load<AudioClip>(SampleFolder + "/" + id);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Sfx: loading the sample Resources/" + SampleFolder + "/" + id + " failed, the synthesized clip plays: " + e.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Audio rework: starts the worker synthesis of the extra versions and accents, the current biome first, then the
+        /// shared clips, then the other biomes. Their clips are made one per frame (UpdateBackgroundSets).
+        /// </summary>
+        private void StartVersions()
+        {
+            int current = (int)BiomeTheme.Clamp((int)BiomeTheme.Current.Id);
+            StartBiomeVersions(current);
+            variantLoader.Start("pio_shared", SynthesizeSharedVersions, sharedVersions);
+            for (int k = 0; k < versionClips.Length; k++)
+            {
+                if (k != current) StartBiomeVersions(k);
+            }
+        }
+
+        private void StartBiomeVersions(int k)
+        {
+            if (k < 0 || k >= versionClips.Length || versionClips[k] != null) return;
+            if (!(CreateClipSet((BiomeId)k) is IVariantSfxClipSet set)) return;
+            versionClips[k] = new SfxVersionClips();
+            IVariantSfxClipSet target = set;
+            variantLoader.Start("pio_" + BiomeTheme.CommandNameOf((BiomeId)k), () => target.SynthesizeVariants(SfxSynth.SampleRate), versionClips[k]);
+        }
+
+        /// <summary>The extra versions of the shared (non-biome) clips, keyed by SfxId (pure: runs on a worker thread).</summary>
+        private static SfxVariantSamples SynthesizeSharedVersions()
+        {
+            var s = new SfxVariantSamples(SfxSynth.SampleRate);
+            var watch = Stopwatch.StartNew();
+            s.Fill(SfxSynth.ClipCount, k => IsBiomeSlot((SfxId)k) ? 1 : SfxSynth.VariantCount((SfxId)k),
+                   (k, v) => SfxSynth.Generate((SfxId)k, v), k => ((SfxId)k).ToString());
+            s.SynthMilliseconds = watch.ElapsedMilliseconds;
+            return s;
+        }
+
         /// <summary>Once per frame: makes at most one AudioClip of a background set; logs a set when it is complete.</summary>
         private void UpdateBackgroundSets()
         {
+            if (variantLoader.AnyPending)
+            {
+                variantLoader.Step();
+                if (!variantLoader.AnyPending)
+                {
+                    Debug.Log("[PainterIO] Sfx: " + variantLoader.ClipsMade + " sound versions and accents ready, "
+                              + Time.realtimeSinceStartup.ToString("0.00", CultureInfo.InvariantCulture) + " s after boot");
+                }
+            }
             if (!loader.AnyPending) return;
             ISfxClipSet done = loader.Step(out int k);
             if (done == null || k < 0 || k >= clipSets.Length) return;
@@ -707,6 +938,9 @@ namespace PainterIO.Runtime
                 }
             }
             ambientLevel = 0f;
+            nextAccentIn = -1f;
+            lastAccent = -1;
+            for (int i = 0; i < lastVersion.Length; i++) lastVersion[i] = -1;
             if (ambientSource != null)
             {
                 ambientSource.Stop();
@@ -714,7 +948,10 @@ namespace PainterIO.Runtime
             }
         }
 
-        /// <summary>The biome ambience: fades in while a session exists and sound is on, out otherwise.</summary>
+        /// <summary>
+        /// The biome ambience (audio rework): the soft bed fades in during a real round being played (SfxScope.AmbienceWanted)
+        /// with sound on, out otherwise; over it, a rare accent every AccentMinSeconds to AccentMaxSeconds of the set.
+        /// </summary>
         private void UpdateAmbient(float dt)
         {
             if (ambientSource == null) return;
@@ -725,14 +962,54 @@ namespace PainterIO.Runtime
                 ambientSource.clip = clip;
                 ambientLevel = 0f;
             }
-            bool want = clip != null && !Muted && session != null && !Paused;
+            GameSession s = session;
+            bool realRound = s != null && !s.IsAttract && !s.IsClosed;
+            bool wanted = !Muted && SfxScope.AmbienceWanted(CurrentState, realRound, Paused);
+            bool want = clip != null && wanted;
             ambientLevel = Mathf.MoveTowards(ambientLevel, want ? 1f : 0f, dt / AmbientFadeSeconds);
-            if (ambientLevel > 0.001f && clip != null && !Muted)
+            float bed = currentSet != null ? SfxScope.BedVolume(currentSet.Biome) : 0f;
+            if (ambientLevel > 0.001f && clip != null && !Muted && bed > 0f)
             {
-                ambientSource.volume = AmbientVolume * ambientLevel;
+                ambientSource.volume = bed * ambientLevel * AudioLevels.SfxGain;
                 if (!ambientSource.isPlaying) ambientSource.Play();
             }
             else if (ambientSource.isPlaying) ambientSource.Stop();
+            UpdateAccents(dt, wanted);
+        }
+
+        /// <summary>Audio rework: the rare ambience accents of the current biome (no cue raised: they are ambience).</summary>
+        private void UpdateAccents(float dt, bool wanted)
+        {
+            var set = currentSet as IVariantSfxClipSet;
+            int k = currentSet != null ? (int)currentSet.Biome : -1;
+            SfxVersionClips vc = k >= 0 && k < versionClips.Length ? versionClips[k] : null;
+            if (!wanted || set == null || vc == null || vc.AccentCount == 0 || set.AccentMaxSeconds <= 0f)
+            {
+                nextAccentIn = -1f;
+                return;
+            }
+            if (nextAccentIn < 0f)
+            {
+                nextAccentIn = SfxScope.AccentDelay(set.AccentMinSeconds, set.AccentMaxSeconds, jitter.NextDouble());
+                return;
+            }
+            nextAccentIn -= dt;
+            if (nextAccentIn > 0f) return;
+            nextAccentIn = SfxScope.AccentDelay(set.AccentMinSeconds, set.AccentMaxSeconds, jitter.NextDouble());
+            int index = SfxDsp.PickVersion(vc.AccentCount, lastAccent, jitter.NextDouble());
+            AudioClip accent = vc.Accent(index);
+            if (accent == null || voices == null) return;
+            lastAccent = index;
+            AudioSource v = TakeVoice();
+            if (v == null) return;
+            float db = Mathf.Lerp(AccentMinGainDb, AccentMaxGainDb, (float)jitter.NextDouble());
+            v.Stop();
+            v.clip = accent;
+            v.volume = Mathf.Clamp01(AccentVolume * SfxScope.DbToGain(db)) * AudioLevels.SfxGain;
+            v.pitch = Jitter(1f, AccentPitchSpread);
+            v.priority = SpectatorPriority;
+            v.Play();
+            if (logCues) Debug.Log("[Sfx] accent " + index + " gain=" + db.ToString("0", CultureInfo.InvariantCulture) + "dB");
         }
         private AudioSource NewSource(bool loop)
         {
@@ -793,6 +1070,8 @@ namespace PainterIO.Runtime
             humanLive = s != null && !s.IsAttract && s.HumanIndex >= 0 && s.HumanAlive;
             humanSplatPlayed = false;
             jinglePlayed = false;
+            defeatPlayed = false;
+            ResetCoinStreak();
             lastCountdownSecond = s != null ? SecondsLeft(s) : int.MaxValue;
             for (int i = 0; i < lastSpectatorCue.Length; i++) lastSpectatorCue[i] = -10f;
             StopTension(true);
@@ -846,7 +1125,22 @@ namespace PainterIO.Runtime
                     rank = 0;
                 }
             }
+            // 2026-12-03: after the human's elimination the Defeat clip already carried the defeat phrase (it is still
+            // ringing when the results appear, GameDirector.DeathBeatSeconds later): no second jingle on top of it.
+            if (rank != 1 && defeatPlayed) return;
             PlayCue(rank == 1 ? SfxId.WinJingle : SfxId.LoseJingle, 0f, 1f, s.HumanIndex, UiPriority);
+        }
+
+        /// <summary>
+        /// 2026-12-03: the defeat moment of the live human's own elimination, once per session: the shared Defeat clip
+        /// (impact, then the defeat phrase) at full volume, the biome's caught clip under it as its colour, and the haptic.
+        /// </summary>
+        private void PlayDefeat(int h, int hapticMs)
+        {
+            PlayCue(SfxId.Defeat, SfxScope.HumanGainDb, 1f, h, HumanPriority);
+            PlayCue(SfxId.CaughtSplat, DefeatColourGainDb, DefeatColourPitch, h, HumanPriority);
+            Pulse(hapticMs);
+            defeatPlayed = true;
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -896,21 +1190,22 @@ namespace PainterIO.Runtime
                     if (live && h >= 0 && e.Player == h)
                     {
                         PlayCue(SfxId.CutSnap, SfxScope.HumanGainDb, Jitter(0.97f, 0.02f), h, HumanPriority);
-                        Pulse(Haptics.CutReceivedMs);
+                        // Rule v2.8: without the spark skill the human dies at this cut; the defeat pulse of its Eliminated
+                        // (same batch) is the only one.
+                        if (s.Sim == null || !s.Sim.View.DiesOnCut(h)) Pulse(Haptics.CutReceivedMs);
                     }
                     else if (live && h >= 0 && e.Other == h)
                     {
                         PlayCue(SfxId.CutSnap, SfxScope.HumanGainDb, Jitter(1.08f, 0.02f), h, HumanPriority);
                         Pulse(Haptics.CutDealtMs);
                     }
-                    else Spectate(SfxId.CutSnap, ToVector(e.Point), e.Player, CutRepeatSeconds);
+                    else Spectate(SfxId.CutSnap, ToVector(e.Point), e.Player);
                     break;
 
                 case SimEventType.SparkCaught:
                     if (live && h >= 0 && e.Player == h)
                     {
-                        PlayCue(SfxId.CaughtSplat, SfxScope.HumanGainDb, 1f, h, HumanPriority);
-                        Pulse(Haptics.CaughtMs);
+                        PlayDefeat(h, Haptics.CaughtMs);
                         humanSplatPlayed = true;
                         StopTension(true);
                     }
@@ -919,12 +1214,12 @@ namespace PainterIO.Runtime
                 case SimEventType.Eliminated:
                     if (h >= 0 && e.Player == h)
                     {
-                        // Caught: the splat and the 120 ms haptic already played on SparkCaught. Territory lost: both
-                        // play here (wave C, feel-13: the same caught pulse as a death to the spark).
+                        // Caught: the defeat moment and the 120 ms haptic already played on SparkCaught. Domain lost
+                        // (or a bomb, a self cross, rule v2.8 a cut without spark): both play here (wave C, feel-13: the
+                        // same caught pulse as a death to the spark; rule v2.5: a rival's bomb pulses longer).
                         if (live && !humanSplatPlayed)
                         {
-                            PlayCue(SfxId.CaughtSplat, SfxScope.HumanGainDb, 0.9f, h, HumanPriority);
-                            Pulse(Haptics.CaughtMs);
+                            PlayDefeat(h, e.Cause == EliminationCause.Bomb ? Haptics.BombVictimMs : Haptics.CaughtMs);
                         }
                         humanSplatPlayed = true;
                         humanLive = false;
@@ -934,7 +1229,7 @@ namespace PainterIO.Runtime
                     {
                         PlayCue(SfxId.CaughtSplat, SfxScope.HumanGainDb, Jitter(1.12f, 0.03f), e.Player, HumanPriority);
                     }
-                    else Spectate(SfxId.CaughtSplat, PositionOf(s, e.Player, e.Point), e.Player, SfxScope.RateLimitSeconds);
+                    else Spectate(SfxId.CaughtSplat, PositionOf(s, e.Player, e.Point), e.Player);
                     break;
 
                 case SimEventType.LassoPocket:
@@ -952,7 +1247,17 @@ namespace PainterIO.Runtime
 
                 // Rule v2.0 (contract 35): the field bonuses reuse the ring chimes; the effects reuse the speed-up and shield cues.
                 case SimEventType.BonusPicked:
+                    // Rule v2.5: a bomb pickup is announced by its boom (BombExploded, raised right after), not by the chime.
+                    if (e.Other == (int)BonusType.Bomb) break;
                     if (live && h >= 0 && e.Player == h) PlayCue(SfxId.RingChime, SfxScope.HumanGainDb, 1.12f, h, HumanPriority);
+                    break;
+
+                case SimEventType.BombExploded:
+                    OnBombExploded(s, e, h, live);
+                    break;
+
+                case SimEventType.CollectiblePicked:
+                    OnCollectiblePicked(s, e, h, live);
                     break;
 
                 case SimEventType.BonusSpawned:
@@ -966,7 +1271,7 @@ namespace PainterIO.Runtime
                     break;
 
                 // Wave D-2 (BIOME_TRAITS 5 and 7): trait events, for the live human only.
-                case SimEventType.TerritoryGrew:
+                case SimEventType.DomainGrew:
                     if (live && h >= 0 && e.Player == h && e.Cells != null && e.Cells.Length > 0)
                     {
                         int k = (int)SfxId.GrowCreep;
@@ -976,7 +1281,7 @@ namespace PainterIO.Runtime
                     }
                     break;
 
-                case SimEventType.TerritoryInherited:
+                case SimEventType.DomainInherited:
                     if (live && h >= 0 && e.Player == h)
                     {
                         PlayCue(SfxId.KillInherit, SfxScope.HumanGainDb, 1f, h, HumanPriority);
@@ -1009,7 +1314,71 @@ namespace PainterIO.Runtime
         private static bool HumanCanPick(GameSession s, int h, int bonusType)
         {
             if (s == null || h < 0 || h >= s.Sim.Players.Count) return true;
-            return s.Sim.View.CanPickBonus(h, bonusType == (int)BonusType.Boost ? BonusType.Boost : BonusType.Shield);
+            if (bonusType < 0 || bonusType >= BonusTypes.Count) return true;
+            return s.Sim.View.CanPickBonus(h, (BonusType)bonusType);
+        }
+
+        /// <summary>
+        /// Rule v2.5: the boom of a field bomb. Full volume with the short haptic for the live human's own bomb; full volume
+        /// (no haptic here: the stronger one pulses on its Eliminated with Cause Bomb) when the live human is caught in it;
+        /// otherwise an on-screen spectator cue (-12 dB live, -18 dB in Menu or after the human's elimination).
+        /// </summary>
+        private void OnBombExploded(GameSession s, SimEvent e, int h, bool live)
+        {
+            Vector2 center = ToVector(e.Point);
+            if (live && h >= 0 && e.Player == h)
+            {
+                PlayCue(SfxId.BombBoom, SfxScope.HumanGainDb, Jitter(1f, 0.03f), h, HumanPriority);
+                Pulse(Haptics.BombPickerMs);
+                return;
+            }
+            if (live && HumanCaughtByBomb(s, h, center, e.Value))
+            {
+                PlayCue(SfxId.BombBoom, SfxScope.HumanGainDb, Jitter(0.94f, 0.02f), e.Player, HumanPriority);
+                return;
+            }
+            Spectate(SfxId.BombBoom, center, e.Player);
+        }
+
+        /// <summary>
+        /// Bonus level (2026-12-03: coins only, thousands of them, picked several times per second): the live human's coin
+        /// (CollectibleKind.Credit) plays the coin chime at SfxSynth.CoinStreakPitch of the current streak with the CoinMs
+        /// pulse. A pickup less than CoinMinIntervalSeconds after the last chime is merged into it (no chime, no pulse, the
+        /// streak stays alive but does not step); the streak falls back to its first note after CoinStreakResetSeconds
+        /// without a pickup. Any other kind, and every bot's pickup, stays silent (no Boost or Shield cue, no fanfare: the
+        /// level can no longer be cleared).
+        /// </summary>
+        private void OnCollectiblePicked(GameSession s, SimEvent e, int h, bool live)
+        {
+            if (!live || h < 0 || e.Player != h || e.Other != (int)CollectibleKind.Credit) return;
+            if (clock - lastCoinPickup > CoinStreakResetSeconds) coinStreak = 0;
+            lastCoinPickup = clock;
+            if (clock - lastCoinChime < CoinMinIntervalSeconds) return;
+            lastCoinChime = clock;
+            PlayCue(SfxId.CoinChime, SfxScope.HumanGainDb, SfxSynth.CoinStreakPitch(coinStreak), h, HumanPriority);
+            coinStreak++;
+            Pulse(Haptics.CoinMs);
+        }
+
+        /// <summary>Forgets the coin streak and the chime gate (a new session).</summary>
+        private void ResetCoinStreak()
+        {
+            coinStreak = 0;
+            lastCoinPickup = -100f;
+            lastCoinChime = -100f;
+        }
+
+        /// <summary>
+        /// True when the human, alive before this step (Live), is dead now with its head within the bomb's radius: its
+        /// Eliminated (Cause Bomb) follows BombExploded in the same batch of events.
+        /// </summary>
+        private static bool HumanCaughtByBomb(GameSession s, int h, Vector2 center, double radius)
+        {
+            if (s == null || h < 0 || h >= s.Sim.Players.Count) return false;
+            PlayerState p = s.Sim.Players[h];
+            if (p.Alive) return false;
+            float reach = (float)radius + 0.25f;
+            return (ToVector(p.Pos) - center).sqrMagnitude <= reach * reach;
         }
 
         private void OnReturn(GameSession s, SimEvent e, int h, bool live)
@@ -1028,7 +1397,8 @@ namespace PainterIO.Runtime
                 if (cells > 0)
                 {
                     float k = Mathf.Clamp01((float)cells / SwellFullCells);
-                    PlayCue(SfxId.FillSwell, Mathf.Lerp(-6f, 0f, k), Mathf.Lerp(1.06f, 0.94f, k), h, HumanPriority);
+                    // Audio rework: the size tier of the fill (small, medium, large) follows the captured area too.
+                    PlayCue(SfxId.FillSwell, Mathf.Lerp(-6f, 0f, k), Mathf.Lerp(1.06f, 0.94f, k), h, HumanPriority, SfxVariety.FillTier(cells));
                 }
                 else if (e.Chased)
                 {
@@ -1038,16 +1408,22 @@ namespace PainterIO.Runtime
                 if (e.Chased) Pulse(Haptics.SavedReturnMs);
                 else if (cells > 0) Pulse(Haptics.CaptureMs);
             }
-            else Spectate(SfxId.ReturnGloop, ToVector(e.Point), p, SfxScope.RateLimitSeconds);
+            else Spectate(SfxId.ReturnGloop, ToVector(e.Point), p);
         }
 
-        /// <summary>A cue that is not about the live human: on screen only, -12 dB (live) or -18 dB, rate limited per clip.</summary>
-        private void Spectate(SfxId id, Vector2 point, int player, float minInterval)
+        /// <summary>
+        /// A cue that is not about the live human: on screen only, -12 dB (live) or -18 dB, then the audio rework gate of
+        /// SfxScope.SpectatorGate (a minimum interval per clip, then a chance).
+        /// </summary>
+        private void Spectate(SfxId id, Vector2 point, int player)
         {
-            float? db = SfxScope.EventGainDb(Live, false, OnScreen(point));
+            bool live = Live;
+            float? db = SfxScope.EventGainDb(live, false, OnScreen(point));
             if (!db.HasValue) return;
+            SfxScope.SpectatorGate(id, live, out float minInterval, out float chance);
             int k = (int)id;
             if (clock - lastSpectatorCue[k] < minInterval) return;
+            if (chance < 1f && jitter.NextDouble() >= chance) return;
             lastSpectatorCue[k] = clock;
             PlayCue(id, db.Value, Jitter(1f, 0.04f), player, SpectatorPriority);
         }
@@ -1073,7 +1449,7 @@ namespace PainterIO.Runtime
                 exitPending[p] = false;
                 detachShown[p] = true;
                 if (Live && p == h) PlayCue(SfxId.ExitPlop, SfxScope.HumanGainDb, Jitter(1f, 0.04f), p, HumanPriority);
-                else Spectate(SfxId.ExitPlop, s.RenderPos(p), p, SfxScope.RateLimitSeconds);
+                else Spectate(SfxId.ExitPlop, s.RenderPos(p), p);
             }
         }
 
@@ -1137,7 +1513,7 @@ namespace PainterIO.Runtime
             if (loopSource == null || loopSource.clip == null) return;
             if (tensionLevel > 0.001f && !Muted)
             {
-                loopSource.volume = BaseVolume(SfxId.SparkLoop) * tensionLevel;
+                loopSource.volume = BaseVolume(SfxId.SparkLoop) * tensionLevel * AudioLevels.SfxGain;
                 loopSource.pitch = TensionPitch;
                 if (!loopSource.isPlaying) loopSource.Play();
             }
@@ -1208,7 +1584,12 @@ namespace PainterIO.Runtime
             PlayCue(id, gainDb, 1f, -1, UiPriority);
         }
 
-        private void PlayCue(SfxId id, float gainDb, float pitch, int player, int priority)
+        /// <summary>
+        /// Raises the cue (as decided) and plays it. Audio rework: the voice plays one of the clip's versions (tier &gt;= 0
+        /// forces that version, the Fill size tier; otherwise a random one, never the last one again) with the small pitch
+        /// and level offsets of SfxVariety; the cue keeps the decided gain and pitch.
+        /// </summary>
+        private void PlayCue(SfxId id, float gainDb, float pitch, int player, int priority, int tier = -1)
         {
             AudioClip clip = ClipFor(id);
             bool audible = !Muted && clip != null && voices != null;
@@ -1216,10 +1597,14 @@ namespace PainterIO.Runtime
             if (!audible) return;
             AudioSource v = TakeVoice();
             if (v == null) return;
+            clip = PickVersion(id, clip, tier);
+            float pitchSpread = SfxVariety.PitchSpread(id);
+            float levelSpread = SfxVariety.LevelSpreadDb(id);
+            float vary = levelSpread > 0f ? levelSpread * (float)(jitter.NextDouble() * 2.0 - 1.0) : 0f;
             v.Stop();
             v.clip = clip;
-            v.volume = Mathf.Clamp01(BaseVolume(id) * SfxScope.DbToGain(gainDb));
-            v.pitch = Mathf.Clamp(pitch, 0.25f, 3f);
+            v.volume = Mathf.Clamp01(BaseVolume(id) * SfxScope.DbToGain(gainDb + vary)) * AudioLevels.SfxGain;
+            v.pitch = Mathf.Clamp(pitchSpread > 0f ? Jitter(pitch, pitchSpread) : pitch, 0.25f, 3f);
             v.priority = priority;
             v.Play();
         }
@@ -1229,6 +1614,53 @@ namespace PainterIO.Runtime
         {
             if (clips == null) return null;
             return IsBiomeSlot(id) ? SlotClip(currentSet, id) : clips[(int)id];
+        }
+
+        /// <summary>
+        /// Audio rework: the version of a cue's clip to play. tier &gt;= 0 asks for that version (Fill size tiers); else a
+        /// random version, never the same twice in a row. The reference clip when the version is not made yet, and always
+        /// for a shared clip replaced by a recorded sample.
+        /// </summary>
+        private AudioClip PickVersion(SfxId id, AudioClip reference, int tier)
+        {
+            int i = (int)id;
+            if (!IsBiomeSlot(id) && clipIsAsset != null && i < clipIsAsset.Length && clipIsAsset[i]) return reference;
+            SfxVersionClips vc;
+            int key;
+            if (IsBiomeSlot(id))
+            {
+                int b = currentSet != null ? (int)currentSet.Biome : -1;
+                vc = b >= 0 && b < versionClips.Length ? versionClips[b] : null;
+                key = (int)SlotOf(id);
+            }
+            else
+            {
+                vc = sharedVersions;
+                key = i;
+            }
+            if (vc == null) return reference;
+            int count = vc.VersionCount(key);
+            int index = tier >= 0 ? tier : SfxDsp.PickVersion(count, lastVersion[i], jitter.NextDouble());
+            AudioClip chosen = index > 0 ? vc.Version(key, index) : null;
+            if (chosen == null) index = 0;
+            if (tier < 0) lastVersion[i] = index;
+            return chosen != null ? chosen : reference;
+        }
+
+        /// <summary>The clip set slot of a biome cue (Exit for the shared ones, which never ask).</summary>
+        public static SfxSlot SlotOf(SfxId id)
+        {
+            switch (id)
+            {
+                case SfxId.ReturnGloop: return SfxSlot.Return;
+                case SfxId.FillSwell: return SfxSlot.Fill;
+                case SfxId.CutSnap: return SfxSlot.Cut;
+                case SfxId.SparkLoop: return SfxSlot.TensionLoop;
+                case SfxId.CaughtSplat: return SfxSlot.Caught;
+                case SfxId.LoopLost: return SfxSlot.LoopLost;
+                case SfxId.GrowCreep: return SfxSlot.Grow;
+                default: return SfxSlot.Exit;
+            }
         }
 
         private AudioSource TakeVoice()

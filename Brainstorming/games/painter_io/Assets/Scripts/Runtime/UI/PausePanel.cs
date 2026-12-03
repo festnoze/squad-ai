@@ -1,6 +1,9 @@
 // Owned by B4. Contract 15.7: the pause panel (shown while GameDirector.IsPaused): navy dim at 60 %, title "Pause", buttons
 // REPRENDRE (SetPaused(false)), RECOMMENCER (StartRound) and MENU (ToMenu), plus the Son and Vibrations switches. The quit
 // panel (Menu, Escape / Android back): "Quitter ?" with OUI (Application.Quit) and NON.
+// Rule v2.6 (bonus level, docs/BONUS_LEVEL_PLAN.md 3e): no RECOMMENCER during a bonus level (StartRound would start a
+// country round); MENU moves up to its place and leaves the level unpaid. Rule v2.7 (plan section 9): a level left this
+// way is lost (no pending level exists, nothing is offered later).
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,10 +15,17 @@ namespace PainterIO.Runtime
         /// once the canvas is at least 1920 high, CanvasScaler Expand).</summary>
         public const float TitleY = 470f;
         public const float TitleHeight = 190f;
+        /// <summary>MENU center above the screen center; in a bonus level it takes RECOMMENCER's place (0).</summary>
+        public const float MenuY = -170f;
 
         private readonly Text title, resumeLabel, restartLabel, menuLabel, soundLabel, hapticsLabel;
         private readonly Image resumeBg;
         private readonly UiSwitch sound, haptics;
+        private readonly GameObject restartButton;
+        private readonly RectTransform menuButton;
+
+        /// <summary>Rule v2.6: RECOMMENCER is offered (false during a bonus level).</summary>
+        public bool RestartShown => restartButton != null && restartButton.activeSelf;
 
         public PausePanel(UiRoot root) : base(root, "Pause", UiRoot.PauseOrder)
         {
@@ -30,8 +40,10 @@ namespace PainterIO.Runtime
             UiKit.Place(resume, UiKit.Center, new Vector2(0f, 190f), new Vector2(640f, 160f));
             Button restart = UiKit.Btn(Safe, "Restart", new Vector2(640f, 136f), UiKit.NavyLight, 68f, 54, UiKit.Light, OnRestart, out restartLabel);
             UiKit.Place((RectTransform)restart.transform, UiKit.Center, new Vector2(0f, 0f), new Vector2(640f, 136f));
+            restartButton = restart.gameObject;
             Button menu = UiKit.Btn(Safe, "Menu", new Vector2(640f, 136f), UiKit.NavyLight, 68f, 54, UiKit.Light, OnMenu, out menuLabel);
-            UiKit.Place((RectTransform)menu.transform, UiKit.Center, new Vector2(0f, -170f), new Vector2(640f, 136f));
+            menuButton = (RectTransform)menu.transform;
+            UiKit.Place(menuButton, UiKit.Center, new Vector2(0f, MenuY), new Vector2(640f, 136f));
 
             RectTransform toggles = UiKit.Rect("Toggles", Safe);
             UiKit.Place(toggles, UiKit.Center, new Vector2(0f, -400f), new Vector2(760f, 240f));
@@ -59,12 +71,30 @@ namespace PainterIO.Runtime
         {
             sound.Set(SaveData.SoundOn);
             haptics.Set(SaveData.HapticsOn);
+            ApplySessionKind();
+        }
+
+        /// <summary>Rule v2.6: RECOMMENCER hidden during a bonus level, MENU moved up to its place.</summary>
+        private void ApplySessionKind()
+        {
+            GameDirector d = Director;
+            bool bonus = d != null && d.InBonusLevel;
+            if (restartButton.activeSelf == bonus) restartButton.SetActive(!bonus);
+            menuButton.anchoredPosition = new Vector2(0f, bonus ? 0f : MenuY);
+        }
+
+        /// <summary>Enter / Space: REPRENDRE.</summary>
+        public override bool PrimaryAction()
+        {
+            Press(resumeBg.GetComponent<Button>());
+            return true;
         }
 
         public override void Tick(float dt)
         {
             int h = Session != null && Session.HumanIndex >= 0 ? Session.HumanIndex : 0;
             resumeBg.color = Palette.ColorOf(h);
+            ApplySessionKind();
             sound.Tick(dt);
             haptics.Tick(dt);
         }
@@ -78,7 +108,7 @@ namespace PainterIO.Runtime
         private void OnRestart()
         {
             GameDirector d = Director;
-            if (d != null) d.StartRound();
+            if (d != null && !d.InBonusLevel) d.StartRound();
         }
 
         private void OnMenu()
@@ -110,6 +140,13 @@ namespace PainterIO.Runtime
         public override void Tick(float dt)
         {
             noBg.color = Palette.ColorAt(Palette.HumanColor);
+        }
+
+        /// <summary>Enter / Space: NON, the highlighted button (the game is never quit from these keys).</summary>
+        public override bool PrimaryAction()
+        {
+            Press(noBg.GetComponent<Button>());
+            return true;
         }
 
         public override void Relabel()

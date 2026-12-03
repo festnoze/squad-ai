@@ -2,7 +2,7 @@
 // the actor-side visuals of the biome traits, drawn with the current biome's Overlay shader (trait shapes 16 - 21, see
 // OverlayShape), so every biome styles them its own way. Nothing here tests the biome or a biome id: each visual follows
 // the round's traits and the sim state only (SimView / PlayerState), so any trait shows in any biome.
-// - Conduction: while a pearl runs on its own territory with the trait on, a short speed streak behind it (shape 16)
+// - Conduction: while a pearl runs on its own domain with the trait on, a short speed streak behind it (shape 16)
 //   and a brighter glow around it (shape 1).
 // - ArcReach: when an enemy head is within ContactRadius x ReachScale of an exposed point of a trail (arc length up to
 //   L - HeadGrace) and the contact is widened (ContactScale > 1), a small flickering spark line between them (shape 17),

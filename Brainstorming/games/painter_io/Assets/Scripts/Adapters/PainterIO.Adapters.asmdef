@@ -1,0 +1,10 @@
+{
+    "name": "PainterIO.Adapters",
+    "rootNamespace": "PainterIO.Adapters",
+    "references": ["PainterIO.Core", "PainterIO.Runtime", "GoogleMobileAds", "GoogleMobileAds.Core", "GoogleMobileAds.Common", "GoogleMobileAds.Ump"],
+    "autoReferenced": true,
+    "defineConstraints": ["PIO_ADS_ADMOB"],
+    "versionDefines": [
+        { "name": "com.google.ads.mobile", "expression": "", "define": "PIO_ADS_ADMOB" }
+    ]
+}

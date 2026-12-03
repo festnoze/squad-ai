@@ -1,9 +1,9 @@
-// Owned by B1. Debug-only render lab (command line "-renderlab <dir>"): plays a scripted session whose territories are
+// Owned by B1. Debug-only render lab (command line "-renderlab <dir>"): plays a scripted session whose domains are
 // designed to stress the liquid look, saves screenshots, then quits with exit code 0. It complements DevShot (B0a): the
 // demo round no longer shows a fill since contract 24 (a chased return captures nothing), and it has no touching colors.
 //   - coral (the human) and teal discs that overlap: the crease where two colors meet;
 //   - a saffron 45 degree band and vertical strips 1, 2, 3 and 4 cells wide: no staircase on diagonal edges (V6), thin
-//     territories;
+//     domains;
 //   - a lilac square rotated by 30 degrees: straight edges at an angle, corners;
 //   - the human leaves its disc, draws a rectangle and comes back unchased: the fill wave (mid-fill screenshot).
 // Shots: lab_start.png, lab_thread.png, lab_midfill.png, lab_filled.png (plus the quality tier in the log line). The
@@ -98,7 +98,7 @@ namespace PainterIO.Runtime
             yield return WaitTick(ThreadTick);
             yield return Capture("lab_thread");
             float w0 = Time.realtimeSinceStartup;
-            TerritoryField field = liquid != null ? liquid.Territory : null;
+            DomainField field = liquid != null ? liquid.Domain : null;
             while (field != null && (double.IsNaN(returnTime) || field.VisualTime() < returnTime + 0.15))
             {
                 if (Time.realtimeSinceStartup - w0 > 20f || session.Sim.Ended)
@@ -181,7 +181,7 @@ namespace PainterIO.Runtime
                           + " p95Ms=" + frameMs[(int)(frameMs.Count * 0.95f)].ToString("0.00") + " tier=" + QualityTier.Current
                           + " actorRT=" + (liquid != null && liquid.ActorField != null && liquid.ActorField.Texture != null
                               ? liquid.ActorField.Texture.width + "x" + liquid.ActorField.Texture.height + " " + liquid.ActorField.Format : "none")
-                          + " passRuns=" + (liquid != null && liquid.Territory != null ? liquid.Territory.PassRuns : 0));
+                          + " passRuns=" + (liquid != null && liquid.Domain != null ? liquid.Domain.PassRuns : 0));
             }
             Debug.Log("[RenderLab] done" + (problems.Count > 0 ? " with problems: " + string.Join("; ", problems) : "") + " -> quit 0");
             Application.Quit(0);
@@ -196,7 +196,7 @@ namespace PainterIO.Runtime
                 HumanIndex = 0,
                 StartPositions = new[] { HumanHome, TealHome + new Vec2d(1.5, 0.0), SaffronHome + new Vec2d(1.2, 0.0), LilacHome + new Vec2d(1.2, 0.0) },
                 StartHeadings = new[] { -Math.PI * 0.5, Math.PI * 0.5, Math.PI * 0.5, Math.PI * 0.5 },
-                Territory = Paint,
+                Domain = Paint,
                 Names = GameSession.DefaultNames(4, 0),
             };
             var path = new List<Vec2d>

@@ -91,7 +91,7 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // R9 territory loss
+        // R9 domain loss
 
         // A (player 0) returns with a trail enclosing x in (0, 10.0625), y in (-5.9375, 6.0625); its head starts at
         // (headX, -5.9375) moving West toward its edge x = 0, so the return happens at t = headX / 6.
@@ -119,13 +119,13 @@ namespace PainterIO.Tests
 
             double tr = 2.0925 / 6.0;
             SimEvent ret = log.Single(SimEventType.Return, 0);
-            SimEvent stolen = log.Single(SimEventType.TerritoryStolen, bIdx);
+            SimEvent stolen = log.Single(SimEventType.DomainStolen, bIdx);
             SimEvent exit = log.Single(SimEventType.Exit, bIdx);
             Assert.That(ret.Time, Is.EqualTo(tr).Within(1e-9));
             Assert.AreEqual(ret.Time, stolen.Time, "same instant");
             Assert.AreEqual(ret.Time, exit.Time, "same instant");
             Assert.AreEqual(0, stolen.Other, "Other = the returning player that took the cell");
-            Assert.That(log.IndexOf(ret) < log.IndexOf(stolen) && log.IndexOf(stolen) < log.IndexOf(exit), "Return, TerritoryStolen, Exit");
+            Assert.That(log.IndexOf(ret) < log.IndexOf(stolen) && log.IndexOf(stolen) < log.IndexOf(exit), "Return, DomainStolen, Exit");
             Vec2d headAtReturn = V(9 + H, -2.4375 + 6.0 * tr);
             AssertNear(headAtReturn, exit.Point, 1e-9, "exit at the head");
             PlayerState pb = sim.Players[bIdx];
@@ -154,7 +154,7 @@ namespace PainterIO.Tests
             Assert.That(exitB.Time, Is.EqualTo((1 + H) / 6.0).Within(1e-9));
             SimEvent retA = log.Single(SimEventType.Return, 0);
             Assert.That(retA.Time, Is.EqualTo((3 + H) / 6.0).Within(1e-9));
-            Assert.AreEqual(0, log.Count(SimEventType.TerritoryStolen), "B was trailing: nothing to steal");
+            Assert.AreEqual(0, log.Count(SimEventType.DomainStolen), "B was trailing: nothing to steal");
             // B is back over its stolen exit cells (now A's): no return there.
             PlayerState pb = sim.Players[bIdx];
             Assert.IsFalse(pb.Home);
@@ -182,14 +182,14 @@ namespace PainterIO.Tests
             RunUntilTime(sim, 0.45);
 
             SimEvent elim = log.Single(SimEventType.Eliminated, bIdx);
-            Assert.AreEqual(EliminationCause.TerritoryLost, elim.Cause);
+            Assert.AreEqual(EliminationCause.DomainLost, elim.Cause);
             Assert.AreEqual(0, elim.Other, "Other = the returning player that took the last cells");
             Assert.AreEqual(0, elim.Cells.Length, "nothing left to free");
             Assert.That(elim.Time, Is.EqualTo(2.0925 / 6.0).Within(1e-9));
             PlayerState pb = sim.Players[bIdx];
             Assert.IsFalse(pb.Alive);
             Assert.AreEqual(bStart, pb.FinalCells, "FinalCells = cells held just before the capture");
-            Assert.AreEqual(EliminationCause.TerritoryLost, pb.Cause);
+            Assert.AreEqual(EliminationCause.DomainLost, pb.Cause);
             Assert.AreEqual(2, sim.RankOf(bIdx));
             Assert.IsTrue(sim.Ended);
             Assert.AreEqual(RoundEndReason.LastSurvivor, sim.Result.Reason);
@@ -390,7 +390,7 @@ namespace PainterIO.Tests
             // Contract 24 (R13 v1.4): saved, but a chased return captures nothing.
             Assert.IsNotNull(ret.Cells);
             Assert.AreEqual(0, ret.Cells.Length, "Return.Cells is empty when Chased");
-            Assert.AreEqual(12 * 8 * 64, sim.Grid.CountOf(1), "territory unchanged");
+            Assert.AreEqual(12 * 8 * 64, sim.Grid.CountOf(1), "domain unchanged");
             Assert.AreEqual(0, sim.Players[0].Captures);
         }
 
@@ -472,7 +472,7 @@ namespace PainterIO.Tests
                 Assert.IsTrue(sim.Players[2].Home, "C is back home");
             }, s =>
             {
-                Assert.AreEqual(PocketCutA, s.Grid.CountOf(1), "A's territory never changes");
+                Assert.AreEqual(PocketCutA, s.Grid.CountOf(1), "A's domain never changes");
                 Assert.AreEqual(2, OwnerAt(s, 7 + H, -2 + H), "B's cell never changes owner");
             });
         }
@@ -931,7 +931,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(ra.Time, rb.Time);
             Assert.That(rb.Cells.Length, Is.GreaterThan(500), "B gets its own capture");
             Assert.IsTrue(Array.BinarySearch(rb.Cells, CellIndex(sim.Grid, 6 + H, 3 + H)) >= 0, "a cell outside A's region");
-            SimEvent stolen = log.Single(SimEventType.TerritoryStolen, pb);
+            SimEvent stolen = log.Single(SimEventType.DomainStolen, pb);
             Assert.AreEqual(0, stolen.Other);
             Assert.AreEqual(ra.Time, stolen.Time);
             SimEvent exit = log.Single(SimEventType.Exit, pb);
@@ -976,7 +976,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(OwnerGrid.Neutral, OwnerAt(sim, 6 + H, 3 + H), "B's planned area stays neutral");
             Assert.AreEqual(1, OwnerAt(sim, 2.0, 2.0), "the overlap goes to A: the chased return claimed no cell (R18)");
             Assert.IsTrue(Array.BinarySearch(ra.Cells, CellIndex(sim.Grid, 2.0, 2.0)) >= 0);
-            SimEvent stolen = log.Single(SimEventType.TerritoryStolen, pb);
+            SimEvent stolen = log.Single(SimEventType.DomainStolen, pb);
             Assert.AreEqual(0, stolen.Other);
             SimEvent exit = log.Single(SimEventType.Exit, pb);
             Assert.That(log.IndexOf(rb) < log.IndexOf(stolen) && log.IndexOf(stolen) < log.IndexOf(exit));
@@ -1206,7 +1206,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(10 - 0.45, Vec2d.Distance(p[2], V(22, 22)), 1e-9, at + "on the inset corner arc");
                 SimEvent ret = log.Single(SimEventType.Return, 0);
                 Assert.That(ret.Time, Is.EqualTo(3.0 + (inset - 26.0) / 6.0).Within(1e-9), at + "back home from the inset line");
-                Assert.That(ret.Cells.Length, Is.GreaterThan(5 * 6 * 64), at + "the region between the wall run and the territory");
+                Assert.That(ret.Cells.Length, Is.GreaterThan(5 * 6 * 64), at + "the region between the wall run and the domain");
                 Assert.IsTrue(sim.Players[1].Pos == p[1] && sim.Players[2].Pos == p[2], at + "still held at the end");
             }, s =>
             {
@@ -1315,7 +1315,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void DebugSetTrail_ThrowsWhenTheHeadIsOnOwnTerritory()
+        public void DebugSetTrail_ThrowsWhenTheHeadIsOnOwnDomain()
         {
             var b = new SimBuilder(60);
             b.AddRect(-12, -4, 0, 4, V(-6, H), East, null);

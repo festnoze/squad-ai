@@ -37,12 +37,12 @@ namespace PainterIO.Tests
                 if (ownAtStart)
                 {
                     homeTicks++;
-                    Assert.That(moved, Is.EqualTo(homeStep).Within(1e-12), "tick " + k + " started on own land: PawnSpeed x 1.3");
+                    Assert.That(moved, Is.EqualTo(homeStep).Within(1e-12), "tick " + k + " started on own domain: PawnSpeed x 1.3");
                 }
                 else
                 {
                     trailTicks++;
-                    Assert.That(moved, Is.EqualTo(trailStep).Within(1e-12), "tick " + k + " started off its land: PawnSpeed");
+                    Assert.That(moved, Is.EqualTo(trailStep).Within(1e-12), "tick " + k + " started off its domain: PawnSpeed");
                 }
             }
             Assert.That(homeTicks, Is.GreaterThanOrEqualTo(7));
@@ -104,10 +104,10 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void Conduction_BotTravelEstimateUsesTheHomeSpeedOnOwnLand()
+        public void Conduction_BotTravelEstimateUsesTheHomeSpeedOnOwnDomain()
         {
             // A bot at the center of its start disc (radius 3.5) estimates the time to reach a point 6 u away in a straight
-            // line: classic 6 / 6 = 1 s; with Conduction about 3.5 / 7.8 + 2.5 / 6 (own land first, then PawnSpeed).
+            // line: classic 6 / 6 = 1 s; with Conduction about 3.5 / 7.8 + 2.5 / 6 (own domain first, then PawnSpeed).
             Func<RuleTraits, SimView> make = traits =>
             {
                 var cfg = new SimConfig { Traits = traits };
@@ -120,7 +120,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(1.0, BotController.InterceptTravelTime(classic, 0, target), 1e-12, "classic: distance / PawnSpeed");
             SimView conduction = make(TraitTestKit.One(TraitId.Conduction));
             double t = BotController.InterceptTravelTime(conduction, 0, target);
-            Assert.That(t, Is.EqualTo(3.5 / 7.8 + 2.5 / 6.0).Within(0.03), "own-land part at 7.8 u/s, the rest at 6 u/s");
+            Assert.That(t, Is.EqualTo(3.5 / 7.8 + 2.5 / 6.0).Within(0.03), "own-domain part at 7.8 u/s, the rest at 6 u/s");
             SimView reach = make(TraitTestKit.One(TraitId.ArcReach));
             Assert.AreEqual((6.0 - 0.63 * 0.4) / 6.0, BotController.InterceptTravelTime(reach, 0, target), 1e-12,
                             "ArcReach: the cut happens 0.252 u earlier");

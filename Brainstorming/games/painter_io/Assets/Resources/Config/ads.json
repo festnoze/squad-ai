@@ -1,0 +1,36 @@
+{
+  "_comment": "Painter.io ads (docs/ADS.md). A key left out keeps its code default (Assets/Scripts/Runtime/Monetization/AdConfig.cs). provider: none | simulated | admob. The simulated provider is a development stand-in (no SDK, no real ad). Before release: install the Google Mobile Ads plugin, add the scripting define symbol PIO_ADS_ADMOB, set provider to admob and replace the TEST ids below by the real ones.",
+  "enabled": true,
+  "provider": "simulated",
+  "simulatedOnDesktop": true,
+
+  "_interstitialComment": "The interstitial shows when the player leaves the results of a round. Never before the player's 4th round, at most one every 2 eligible round ends, 150 s between two ads, nothing in the first 90 s of a session, nothing after a round shorter than 20 s. placement: both | win | fail. maxAdsPerSession 0 = no cap.",
+  "placement": "both",
+  "firstEligibleRound": 4,
+  "everyNRoundEnds": 2,
+  "minSecondsBetweenAds": 150,
+  "minSecondsAfterLaunch": 90,
+  "minSecondsInRound": 20,
+  "maxAdsPerSession": 0,
+
+  "_rewardedComment": "Opt-in rewarded ads, one button on the results. rewardedCredit: after a victory on a country, rewardCredits bonus skill credits, once per conquered country. rewardedHelp: after a defeat, the next round is played helpDifficultyPoints points of bot difficulty lower (offered only from helpMinDifficultyPercent).",
+  "rewardedCredit": true,
+  "rewardCredits": 1,
+  "rewardedHelp": true,
+  "helpDifficultyPoints": 25,
+  "helpMinDifficultyPercent": 5,
+
+  "_audienceComment": "ageTreatment: unspecified | teen | child (AdMob AgeRestrictedTreatment). maxAdContentRating: G | PG | T | MA. Target audience decided 2026-12-02: all ages. The game has no age screen, so every player is treated as a child (Google Play Families policy): child + G, no personalised ads, no consent form.",
+  "ageTreatment": "child",
+  "maxAdContentRating": "G",
+
+  "simulatedSeconds": 6,
+  "simulatedSkippableAfter": 3,
+
+  "admob": {
+    "_comment": "Google's official TEST ids (development only, never for release). The app id also goes in Assets > Google Mobile Ads > Settings.",
+    "appId": "ca-app-pub-3940256099942544~3347511713",
+    "interstitialAdUnitId": "ca-app-pub-3940256099942544/1033173712",
+    "rewardedAdUnitId": "ca-app-pub-3940256099942544/5224354917"
+  }
+}

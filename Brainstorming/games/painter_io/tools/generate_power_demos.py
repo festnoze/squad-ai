@@ -54,7 +54,7 @@ def frame(id,i):
   trail(d,[(185,150),(205,62),(attacker,62)],teal,5); bead(d,attacker,62,teal)
  elif id=='Conduction':
   d.rounded_rectangle((58,90,283,204),radius=42,fill=teal)
-  # Fast on own territory, then distinctly slower after leaving it.
+  # Fast on own domain, then distinctly slower after leaving it.
   x=74+209*(phase/0.45) if phase<0.45 else 283+85*(phase-0.45)/0.55
   if x>283: trail(d,[(283,147),(x,147)],teal,5)
   bead(d,x,147,teal)

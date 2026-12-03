@@ -4,6 +4,9 @@
 // first wins unlocked countries since the last visit, the map selects the first one and plays the reveal of their flags.
 // Hidden reset: five taps on the "Europe" title within TitleTapWindow seconds show "Réinitialiser la progression"
 // (a second tap confirms).
+// Rule v2.6 (bonus level, docs/BONUS_LEVEL_PLAN.md 3f): the start stock line under the difficulty line while
+// BonusLevelProgress.HasStock. Rule v2.7 (plan section 9): no bonus level button any more (a level is only played right
+// after the victory that earns it).
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -28,14 +31,29 @@ namespace PainterIO.Runtime
         private readonly EuropeMapGestures gestures;
         private readonly RectTransform viewport;
         private readonly CanvasGroup launchGroup;
+        private readonly UnityEngine.UI.Button launchButton;
         private readonly GameObject resetButton;
         private readonly HashSet<string> justRevealed = new HashSet<string>(StringComparer.Ordinal);
         private EuropeMapView map;
+        private readonly UnityEngine.UI.Text tiltLabel;
+        private int tiltShown = int.MinValue;
+
+        /// <summary>The tilt angle is shown where the arrow keys exist: not on phones and tablets.</summary>
+        public static bool ShowsTilt => !Application.isMobilePlatform;
+
+        /// <summary>The text of the tilt label ("35°"): degrees from the vertical, 0 = top view.</summary>
+        public static string TiltText(float degrees) => Mathf.RoundToInt(degrees) + "°";
+
+        /// <summary>The tilt label's current text (tests).</summary>
+        public string TiltLabelText => tiltLabel != null ? tiltLabel.text : null;
         private int selected;
         private bool progressDirty;
         private int titleTaps;
         private float lastTitleTap = -10f, resetShownAt = -100f;
         private bool resetArmed;
+        // Rule v2.6: the bonus level stock line, and the values it was last filled with.
+        private readonly UnityEngine.UI.Text stockLine;
+        private int shownBoost = -1, shownShield = -1, shownLanguage = -1;
 
         public EuropeScreen(UiRoot root) : base(root, "Europe", UiRoot.MenuOrder + 1)
         {
@@ -64,6 +82,13 @@ namespace PainterIO.Runtime
             mapImage = imageRect.gameObject.AddComponent<UnityEngine.UI.RawImage>();
             gestures = imageRect.gameObject.AddComponent<EuropeMapGestures>();
             gestures.Initialize(imageRect, () => map, SelectAt);
+            // PC only (the arrow keys tilt the camera): the tilt angle, bottom right of the map.
+            tiltLabel = UiKit.Label(viewport, "Tilt angle", 30, UiKit.Light, TextAnchor.LowerRight);
+            tiltLabel.raycastTarget = false;
+            tiltLabel.rectTransform.anchorMin = tiltLabel.rectTransform.anchorMax = tiltLabel.rectTransform.pivot = new Vector2(1f, 0f);
+            tiltLabel.rectTransform.anchoredPosition = new Vector2(-18f, 12f);
+            tiltLabel.rectTransform.sizeDelta = new Vector2(220f, 44f);
+            tiltLabel.gameObject.SetActive(ShowsTilt);
 
             var reset = UiKit.Btn(Safe, "Reset progress", new Vector2(700, 92), new Color32(150, 52, 52, 235), 46, 34,
                 UiKit.Light, OnResetTap, out resetLabel);
@@ -98,6 +123,14 @@ namespace PainterIO.Runtime
                 new Color32(34, 154, 148, 255), 56, () => PlaySelected(), out _, out play);
             UiKit.Place(launch, new Vector2(0.5f, 0.095f), new Vector2(107, 0), new Vector2(540, 144));
             launchGroup = launch.gameObject.AddComponent<CanvasGroup>();
+            launchButton = launch.GetComponentInChildren<UnityEngine.UI.Button>();
+
+            // Rule v2.6: the start stock line (under the difficulty line).
+            stockLine = UiKit.Label(Safe, "BonusStock", 25, UiKit.Saffron, TextAnchor.MiddleCenter, false);
+            UiKit.Place(stockLine.rectTransform, new Vector2(0.5f, 0.844f), Vector2.zero, new Vector2(900, 34));
+            stockLine.raycastTarget = false;
+            stockLine.enabled = false;
+
             EuropeProgress.Changed += () => progressDirty = true;
             Relabel();
             Active = this;
@@ -146,6 +179,19 @@ namespace PainterIO.Runtime
                 return false;
             }
             Director.StartCountry(entries[selected]);
+            return true;
+        }
+
+        /// <summary>Rule v2.6: the start stock line is shown (BonusLevelProgress.HasStock).</summary>
+        public bool StockLineShown => stockLine != null && stockLine.enabled;
+
+        /// <summary>Rule v2.6: the text of the start stock line (empty when hidden).</summary>
+        public string StockText => StockLineShown ? stockLine.text : string.Empty;
+
+        /// <summary>Enter / Space: "Jouer ce pays" (a locked country only points at its hint, as a click does).</summary>
+        public override bool PrimaryAction()
+        {
+            Press(launchButton);
             return true;
         }
 
@@ -202,6 +248,27 @@ namespace PainterIO.Runtime
             resetLabel.text = resetArmed
                 ? (fr ? "Confirmer la réinitialisation ?" : "Confirm the reset?")
                 : (fr ? "Réinitialiser la progression" : "Reset progress");
+            shownLanguage = -1;   // the stock line is filled again
+            RefreshBonus();
+        }
+
+        /// <summary>
+        /// Rule v2.6: the start stock line (bonus.europe.stock, boost and shield seconds) while a stock waits. The text is
+        /// rebuilt only when a value or the language changed.
+        /// </summary>
+        private void RefreshBonus()
+        {
+            if (stockLine == null) return;
+            int boost = BonusLevelProgress.BoostStock;
+            int shield = BonusLevelProgress.ShieldStock;
+            int language = Strings.Language;
+            if (boost == shownBoost && shield == shownShield && language == shownLanguage) return;
+            shownBoost = boost;
+            shownShield = shield;
+            shownLanguage = language;
+            bool stock = boost > 0 || shield > 0;
+            stockLine.enabled = stock;
+            stockLine.text = stock ? Strings.Format("bonus.europe.stock", boost, shield) : string.Empty;
         }
 
         protected override void OnShow()
@@ -247,7 +314,14 @@ namespace PainterIO.Runtime
         public override void Tick(float dt)
         {
             if (!Visible || map == null) return;
+            RefreshBonus();
             gestures.Tick(dt);
+            int tiltNow = Mathf.RoundToInt(map.Tilt);
+            if (tiltNow != tiltShown)
+            {
+                tiltShown = tiltNow;
+                tiltLabel.text = TiltText(map.Tilt);
+            }
             if (MatchViewport()) mapImage.texture = map.Display;
             if (progressDirty)
             {

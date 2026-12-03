@@ -1,9 +1,9 @@
 // Bot AI v2, iteration 3 (docs/BOT_AI_V2.md section 15.5): naturalness and adaptability.
 // - Attention: each bot follows one or two enemies at a time and reacts later to the others.
 // - Variable reaction time: faster to a close threat in front, slower to one from behind or when busy.
-// - Stalking: a hunter or opportunist at home walks to the point of its own land nearest to the likely way home of a
+// - Stalking: a hunter or opportunist at home walks to the point of its own domain nearest to the likely way home of a
 //   visible enemy out on a loop, before any cut is feasible, so it is in position when the victim turns back.
-// - Intruder interception: aim where the intruder's head is going on the own land, not at its old trail.
+// - Intruder interception: aim where the intruder's head is going on the own domain, not at its old trail.
 // - Model of the human: running stats of its loops and cuts, and a soft rubber band on HumanFocus.
 // - Border hesitation and patrol variety (less robotic patterns).
 // All of it reads SimView only, draws from the bot's own Rng and allocates nothing per decision.
@@ -27,8 +27,8 @@ namespace PainterIO.Core
         // Stalking.
         private const double StalkMinAggression = 0.5;
         private const double StalkMinTrail = 4.0;        // the victim's trail must be at least this long
-        private const double StalkMinHome = 3.0;         // and its head at least this far from its land
-        private const double StalkInset = AiTraits.PatrolInset;   // the stalk point is pulled this far inside the own land
+        private const double StalkMinHome = 3.0;         // and its head at least this far from its domain
+        private const double StalkInset = AiTraits.PatrolInset;   // the stalk point is pulled this far inside the own domain
 
         // Intruder interception.
         private const double InterceptStep = 1.0;
@@ -115,7 +115,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Running stats of the human: mean length of its loops (an EMA of the longest trail of each exit), cuts per minute,
-        /// and its land against the mean land of the bots. They feed the stalk time, the safety margin against the human and
+        /// and its domain against the mean domain of the bots. They feed the stalk time, the safety margin against the human and
         /// a soft rubber band on HumanFocus (more focus when the human leads by a lot, less when it is far behind).
         /// </summary>
         private void TrackHuman(double t)
@@ -169,7 +169,7 @@ namespace PainterIO.Core
         /// <summary>
         /// Every 4 to 7 decisions (or at once when there is no focus, or the focus left the disc), picks the one or two visible
         /// enemies that matter most: danger (a head close to the bot, more when the bot is out) plus temptation (a long trail,
-        /// the human, a grudge, the leader, an intruder on the own land), scaled by Aggression.
+        /// the human, a grudge, the leader, an intruder on the own domain), scaled by Aggression.
         /// </summary>
         private void UpdateAttention(PlayerState me, double t)
         {
@@ -260,8 +260,8 @@ namespace PainterIO.Core
         // Stalking (positioning before the opportunity)
 
         /// <summary>
-        /// At home, a hunter or opportunist picks a focused enemy out on a loop and walks to the point of its own land nearest
-        /// to the likely way home of that enemy (half way between a point a little ahead of its head and its nearest land),
+        /// At home, a hunter or opportunist picks a focused enemy out on a loop and walks to the point of its own domain nearest
+        /// to the likely way home of that enemy (half way between a point a little ahead of its head and its nearest domain),
         /// for a limited time per excursion (longer against a human who makes long loops). It holds the next loop meanwhile.
         /// TryAttack still runs at every decision, so the strike starts as soon as one is feasible.
         /// </summary>
@@ -341,8 +341,8 @@ namespace PainterIO.Core
         // Intruder interception
 
         /// <summary>
-        /// An intruder on the own land leaves trail where its head goes: the nearest point ahead of its head (still on the own
-        /// land) that the bot reaches at most InterceptLate after the trail is drawn there. The earliest such cut wins.
+        /// An intruder on the own domain leaves trail where its head goes: the nearest point ahead of its head (still on the own
+        /// domain) that the bot reaches at most InterceptLate after the trail is drawn there. The earliest such cut wins.
         /// </summary>
         private bool FindIntercept(PlayerState me, PlayerState pv, double vv, out Vec2d point, out double timeToCut)
         {
@@ -356,7 +356,7 @@ namespace PainterIO.Core
             for (double ds = InterceptStep; ds <= InterceptReach; ds += InterceptStep)
             {
                 Vec2d p = pv.Pos + dir * ds;
-                if (g.OwnerAt(p) != myId) break;   // the intruder leaves the land here
+                if (g.OwnerAt(p) != myId) break;   // the intruder leaves the domain here
                 double dist = Vec2d.Distance(p, me.Pos);
                 double tm = Math.Max(0.0, dist - myContact) / speed
                             + AiSenses.TurnTime(me.Heading, me.Pos, p, c.TurnRateRad) + ReactionLatency;

@@ -9,7 +9,8 @@ namespace PainterIO.Runtime
     /// The 3D Europe map of the Pays screen, rendered by its own camera into a texture (docs/europe/PROGRESSION.md).
     /// Extruded country meshes are tinted by campaign state: locked = dimmed slate, unlocked = map palette with a floating
     /// flag on a pole, won = the human's color with a gold medal. The selected country rises (LiftRiseSeconds, small
-    /// overshoot; the lift is done in the vertex shader so its walls stretch up from the sea and turn gold toward the top),
+    /// overshoot, by a share of the view so the rise is as clear at every zoom; the lift is done in the vertex shader so
+    /// its walls stretch up from the sea and turn gold toward a pale hot band under the top edge) and flashes pale gold,
     /// its contour gets a glowing golden ribbon (EuropeSelectionGlow) and it is framed by an easing camera; the previous one
     /// sinks back (LiftFallSeconds). A selected micro-state also gets a pulsing ring; newly unlocked flags rise in a short reveal.
     /// Every flag shares one cloth mesh, one pole mesh and one material: the cloth waves in the vertex shader
@@ -21,17 +22,30 @@ namespace PainterIO.Runtime
         private const float MapScale = 0.01f;
         private const float LandHeight = 0.52f;
         private const float CameraTiltFromVertical = 35f;
+        /// <summary>The camera tilt when the map opens, in degrees from the vertical (0 = seen from straight above).</summary>
+        public const float DefaultTilt = CameraTiltFromVertical;
+        /// <summary>Range of the tilt the keyboard can set (PC): from the top view to a low, grazing view.</summary>
+        public const float MinTilt = 0f, MaxTilt = 65f;
+        private const float CameraYaw = -8f;
         // A broad spherical cap keeps Europe recognisable while giving the horizon depth.
         private const float CurvatureRadius = 110f;
-        private const float SelectedLift = 0.42f;
+        /// <summary>
+        /// Selection lift (map units): a share of the half height of the view that frames the country, so the rise reads
+        /// as clearly for a large country seen from afar as for a small one seen close, within these two bounds.
+        /// </summary>
+        private const float LiftPerViewSize = 0.14f;
+        private const float MinSelectedLift = 1.0f, MaxSelectedLift = 2.2f;
         /// <summary>Selection lift animation: rise (with a small overshoot) and fall times, in seconds.</summary>
-        public const float LiftRiseSeconds = 0.55f;
+        public const float LiftRiseSeconds = 0.65f;
         public const float LiftFallSeconds = 0.3f;
         /// <summary>Half width of the golden contour glow, as a fraction of the view's half height (constant on screen).</summary>
-        private const float GlowWidthPerViewSize = 0.017f;
+        private const float GlowWidthPerViewSize = 0.024f;
         /// <summary>Strength of the gold tint of the raised walls and outline of the selected country.</summary>
-        private const float RimStrength = 0.8f;
+        private const float RimStrength = 1f;
         private static readonly Color RimColor = new Color(1f, 0.80f, 0.32f);
+        /// <summary>The top face of a country flashes toward this color when it is selected, fading as it rises.</summary>
+        private static readonly Color SelectFlashColor = new Color(1f, 0.97f, 0.86f);
+        private const float SelectFlash = 0.6f;
         private const int MapLayer = 30;
         private static readonly int MainTexture = Shader.PropertyToID("_MainTex");
         private static readonly int Tint = Shader.PropertyToID("_Tint");
@@ -118,12 +132,14 @@ namespace PainterIO.Runtime
         private MeshRenderer glow;
         private Mesh glowMesh;
         private int selected = -1;
+        private float selectedLift = MinSelectedLift;   // lift of the selected country (LiftFor, set when the selection changes)
         private bool closeUp;
         private float revealFrameUntil = -1f;
         private float aspect = 1f;
         private Bounds overview;
         private Vector3 focusCenter, viewCenter;
         private float focusSize, viewSize;
+        private float tilt = DefaultTilt;
 
         public RenderTexture Display => display;
 
@@ -206,7 +222,7 @@ namespace PainterIO.Runtime
 
             mapCamera = new GameObject("Europe camera").AddComponent<Camera>();
             mapCamera.transform.SetParent(transform, false);
-            mapCamera.transform.rotation = Quaternion.Euler(90f - CameraTiltFromVertical, -8f, 0);
+            mapCamera.transform.rotation = Quaternion.Euler(90f - tilt, CameraYaw, 0);
             mapCamera.clearFlags = CameraClearFlags.SolidColor;
             mapCamera.backgroundColor = OceanBackground;
             mapCamera.orthographic = true;
@@ -384,6 +400,7 @@ namespace PainterIO.Runtime
             }
             if (previous != index)
             {
+                selectedLift = LiftFor(index);
                 StartLift(index);
                 BuildSelectionGlow(index);
             }
@@ -397,14 +414,28 @@ namespace PainterIO.Runtime
         // ------------------------------------------------------------------------------------------------------------
         // Selection lift and golden contour.
 
-        /// <summary>Starts the country's lift animation toward its target (SelectedLift when selected, else 0).</summary>
+        /// <summary>
+        /// The lift of a country when selected: LiftPerViewSize of the half height of the view that frames it (Focus),
+        /// between MinSelectedLift and MaxSelectedLift.
+        /// </summary>
+        private float LiftFor(int index)
+        {
+            float full = HalfHeight(overview, 1.10f, 1.0f);
+            float size = Mathf.Clamp(HalfHeight(LandBounds(index), FocusGain, FocusMargin), MinFocusSize, full);
+            return Mathf.Clamp(size * LiftPerViewSize, MinSelectedLift, MaxSelectedLift);
+        }
+
+        /// <summary>Starts the country's lift animation toward its target (selectedLift when selected, else 0).</summary>
         private void StartLift(int i)
         {
             liftFrom[i] = liftNow[i];
             liftStart[i] = Time.unscaledTime;
         }
 
-        /// <summary>Advances the running lift animations (rise with a small overshoot, plain ease-out fall).</summary>
+        /// <summary>
+        /// Advances the running lift animations (rise with a small overshoot, plain ease-out fall). A rising country also
+        /// flashes pale gold, fading as it rises (unless its flag reveal is tinting it).
+        /// </summary>
         private void AnimateLift()
         {
             float now = Time.unscaledTime;
@@ -412,17 +443,21 @@ namespace PainterIO.Runtime
             {
                 if (liftStart[i] < 0f) continue;
                 bool rising = i == selected;
-                float target = rising ? SelectedLift : 0f;
+                bool flashing = rising && (pins[i] == null || pins[i].RevealStart < 0f);
+                float target = rising ? selectedLift : 0f;
                 float t = (now - liftStart[i]) / (rising ? LiftRiseSeconds : LiftFallSeconds);
                 if (t >= 1f)
                 {
                     liftNow[i] = target;
                     liftStart[i] = -1f;
+                    if (flashing) TintMesh(countries[i], ColorFor(i));
                 }
                 else
                 {
-                    float e = rising ? EaseOutBack(Mathf.Max(0f, t)) : 1f - Mathf.Pow(1f - Mathf.Max(0f, t), 3f);
+                    float u = Mathf.Max(0f, t);
+                    float e = rising ? EaseOutBack(u) : 1f - Mathf.Pow(1f - u, 3f);
                     liftNow[i] = Mathf.LerpUnclamped(liftFrom[i], target, e);
+                    if (flashing) TintMesh(countries[i], Color.Lerp(ColorFor(i), SelectFlashColor, SelectFlash * (1f - u) * (1f - u)));
                 }
                 ApplyLift(i);
                 if (pins[i] != null && pins[i].Root.gameObject.activeSelf)
@@ -438,7 +473,7 @@ namespace PainterIO.Runtime
             var properties = new MaterialPropertyBlock();
             countries[i].GetPropertyBlock(properties);
             properties.SetFloat(Lift, liftNow[i]);
-            float rim = i == selected ? RimStrength * Mathf.Clamp01(liftNow[i] / SelectedLift) : 0f;
+            float rim = i == selected ? RimStrength * Mathf.Clamp01(liftNow[i] / selectedLift) : 0f;
             properties.SetColor(Rim, new Color(RimColor.r, RimColor.g, RimColor.b, rim));
             countries[i].SetPropertyBlock(properties);
         }
@@ -451,7 +486,7 @@ namespace PainterIO.Runtime
             if (glow.gameObject.activeSelf != show) glow.gameObject.SetActive(show);
             if (!show) return;
             glow.transform.localPosition = Vector3.up * liftNow[selected];
-            float progress = Mathf.Clamp01(liftNow[selected] / SelectedLift);
+            float progress = Mathf.Clamp01(liftNow[selected] / selectedLift);
             float shimmer = 0.88f + 0.12f * Mathf.Sin(Time.unscaledTime * 3.2f);
             glowMaterial.SetFloat(GlowWidth, viewSize * GlowWidthPerViewSize);
             glowMaterial.SetFloat(GlowIntensity, progress * shimmer);
@@ -506,7 +541,7 @@ namespace PainterIO.Runtime
                     Vector2 n0 = new Vector2(e0.y, -e0.x), n1 = new Vector2(e1.y, -e1.x);
                     Vector2 m = n0 + n1;
                     m = m.sqrMagnitude < 1e-6f ? n0 : m.normalized;
-                    float miter = 1f / Mathf.Max(Vector2.Dot(m, n0), 0.4f);   // capped at 2.5x on sharp corners
+                    float miter = 1f / Mathf.Max(Vector2.Dot(m, n0), 0.7f);   // capped at 1.4x: a wide halo must not spike on sharp corners
                     var normal = new Vector3(m.x * miter, 0f, m.y * miter);
                     var center = new Vector3(here.x, SurfaceHeight(here.x, here.y) + LandHeight + 0.006f, here.y);
                     for (int s = -1; s <= 1; s++)
@@ -529,7 +564,7 @@ namespace PainterIO.Runtime
             glowMesh.SetUVs(0, uvs);
             glowMesh.SetTriangles(indices, 0);
             Bounds b0 = glowMesh.bounds;
-            b0.Expand(new Vector3(2f, SelectedLift * 2f, 2f));   // the shader widens the ribbon and the transform lifts it
+            b0.Expand(new Vector3(2f, MaxSelectedLift * 2.4f, 2f));   // the shader widens the ribbon and the transform lifts it
             glowMesh.bounds = b0;
             glow.GetComponent<MeshFilter>().sharedMesh = glowMesh;
         }
@@ -589,7 +624,7 @@ namespace PainterIO.Runtime
                 revealFrameUntil = -1f;
                 float pole = PoleHeight * PoleFactor(entries[index].code) * FlagScale(index);
                 focusSize = CloseUpSize;
-                focusCenter = transform.position + Position(entries[index].label, LandHeight + SelectedLift + pole * 0.8f);
+                focusCenter = transform.position + Position(entries[index].label, LandHeight + selectedLift + pole * 0.8f);
                 return;
             }
             revealFrameUntil = -1f;
@@ -631,6 +666,18 @@ namespace PainterIO.Runtime
             revealFrameUntil = -1f;
             float full = HalfHeight(overview, 1.10f, 1.0f);
             focusSize = Mathf.Clamp(focusSize * Mathf.Exp(-steps * 0.16f), CloseUpSize, full);
+        }
+
+        /// <summary>The camera tilt in degrees from the vertical (0 = top view), between MinTilt and MaxTilt.</summary>
+        public float Tilt => tilt;
+
+        /// <summary>Tilts the camera by some degrees (positive: lower, toward the horizon); the view keeps its centre and size.</summary>
+        public void TiltBy(float degrees)
+        {
+            if (float.IsNaN(degrees) || degrees == 0f) return;
+            tilt = Mathf.Clamp(tilt + degrees, MinTilt, MaxTilt);
+            mapCamera.transform.rotation = Quaternion.Euler(90f - tilt, CameraYaw, 0);
+            ApplyView();
         }
 
         private void ApplyView()
@@ -690,37 +737,57 @@ namespace PainterIO.Runtime
         public int Pick(Vector2 uv, EuropeCatalog.Country[] list)
         {
             Ray ray = mapCamera.ViewportPointToRay(uv);
-            // Intersect the same curved surface used for the land, rather than a flat plane.
-            Vector3 origin = ray.origin - transform.position;
-            Vector3 direction = ray.direction;
-            float a = (direction.x * direction.x + direction.z * direction.z) / (2f * CurvatureRadius);
-            float b = direction.y + (origin.x * direction.x + origin.z * direction.z) / CurvatureRadius;
-            float c = origin.y - LandHeight + (origin.x * origin.x + origin.z * origin.z) / (2f * CurvatureRadius);
-            float discriminant = b * b - 4f * a * c;
-            if (discriminant < 0f || a < 0.000001f) return -1;
-            float hit = (-b - Mathf.Sqrt(discriminant)) / (2f * a);
-            if (hit < 0f) hit = (-b + Mathf.Sqrt(discriminant)) / (2f * a);
-            if (hit < 0f) return -1;
-            Vector3 world = ray.GetPoint(hit) - transform.position;
-            var point = new Vector2(world.x, world.z) / MapScale;
+            // What is seen first: the raised top of the selected country, which hides a strip of the land behind it.
+            if (selected >= 0 && selected < list.Length && liftNow[selected] > 0.01f
+                && Hit(ray, LandHeight + liftNow[selected], out Vector2 raised) && Inside(list[selected], raised)) return selected;
+            if (!Hit(ray, LandHeight, out Vector2 point)) return -1;
             int nearest = -1;
             float best = 110 * 110;
             for (int i = 0; i < list.Length; i++)
             {
                 var entry = list[i];
-                foreach (var part in entry.parts)
-                {
-                    if (!Contains(part.outer, point)) continue;
-                    bool inHole = false;
-                    foreach (var hole in part.holes) inHole |= Contains(hole.points, point);
-                    if (!inHole) return i;
-                }
+                if (Inside(entry, point)) return i;
                 float distance = (entry.label.Vector - point).sqrMagnitude;
                 if (distance >= best) continue;
                 best = distance;
                 nearest = i;
             }
             return nearest;
+        }
+
+        /// <summary>
+        /// Where the ray meets the curved surface used for the land (rather than a flat plane), at that height above
+        /// the sea, in catalog units. False when it misses.
+        /// </summary>
+        private bool Hit(Ray ray, float height, out Vector2 point)
+        {
+            point = default;
+            Vector3 origin = ray.origin - transform.position;
+            Vector3 direction = ray.direction;
+            float a = (direction.x * direction.x + direction.z * direction.z) / (2f * CurvatureRadius);
+            float b = direction.y + (origin.x * direction.x + origin.z * direction.z) / CurvatureRadius;
+            float c = origin.y - height + (origin.x * origin.x + origin.z * origin.z) / (2f * CurvatureRadius);
+            float discriminant = b * b - 4f * a * c;
+            if (discriminant < 0f || a < 0.000001f) return false;
+            float hit = (-b - Mathf.Sqrt(discriminant)) / (2f * a);
+            if (hit < 0f) hit = (-b + Mathf.Sqrt(discriminant)) / (2f * a);
+            if (hit < 0f) return false;
+            Vector3 world = ray.GetPoint(hit) - transform.position;
+            point = new Vector2(world.x, world.z) / MapScale;
+            return true;
+        }
+
+        /// <summary>True when the point (catalog units) is on the land of the country, holes excluded.</summary>
+        private static bool Inside(EuropeCatalog.Country entry, Vector2 point)
+        {
+            foreach (var part in entry.parts)
+            {
+                if (!Contains(part.outer, point)) continue;
+                bool inHole = false;
+                foreach (var hole in part.holes) inHole |= Contains(hole.points, point);
+                if (!inHole) return true;
+            }
+            return false;
         }
 
         private static bool Contains(EuropeCatalog.Point[] ring, Vector2 p)
@@ -808,7 +875,7 @@ namespace PainterIO.Runtime
             mesh.SetIndices(outlines, MeshTopology.Lines, 1);
             // Room for the selection lift (applied in the vertex shader) so a raised country is never culled.
             Bounds bounds = mesh.bounds;
-            bounds.Encapsulate(bounds.max + Vector3.up * (SelectedLift * 1.2f));
+            bounds.Encapsulate(bounds.max + Vector3.up * (MaxSelectedLift * 1.2f));
             mesh.bounds = bounds;
             return mesh;
         }

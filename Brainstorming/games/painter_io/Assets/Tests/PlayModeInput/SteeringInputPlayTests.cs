@@ -143,18 +143,28 @@ namespace PainterIO.Tests
             CameraRig rig = CameraRig.Current;
             var step = typeof(CameraRig).GetMethod("Step", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             for (int i = 0; i < 100; i++) step.Invoke(rig, new object[] { 0.05f });
-            Assert.AreEqual(CameraRig.ZoomFromPreviousScale(1f), rig.AutomaticZoom, 0.01f, "no nearby rival widens to the previous x1 view");
+            Assert.AreEqual(CameraRig.AutoZoomRestTarget, rig.AutomaticZoom, 0.01f, "no nearby rival: the rest view (x2 with the limited range)");
 
             sim.Players[rivalIndex].Pos = sim.Players[rivalIndex].PrevPos = new PainterIO.Core.Vec2d(1, 0);
             for (int i = 0; i < 100; i++) step.Invoke(rig, new object[] { 0.05f });
             Assert.Greater(rig.AutomaticZoom, 2f, "a nearby rival permits a closer view");
+            if (CameraRig.AutoZoomLimited) Assert.LessOrEqual(rig.AutomaticZoom, CameraRig.AutoZoomMax + 1e-4f, "never closer than the maximum");
             Vector3 rival = rig.Camera.WorldToViewportPoint(new Vector3(1, 0, 0));
             Assert.That(rival.x, Is.InRange(0f, 1f));
             Assert.That(rival.y, Is.InRange(0f, 1f));
             sim.Players[rivalIndex].Pos = sim.Players[rivalIndex].PrevPos = new PainterIO.Core.Vec2d(24, 0);
             for (int i = 0; i < 160; i++) step.Invoke(rig, new object[] { 0.05f });
-            Assert.Less(rig.AutomaticZoom, CameraRig.ZoomFromPreviousScale(1f), "a rival beyond the old radius is anticipated");
-            Assert.GreaterOrEqual(rig.AutomaticZoom, 1f);
+            if (CameraRig.AutoZoomLimited)
+            {
+                // Limited range (2026-12-02): a rival too far to be framed at the minimum no longer widens the view.
+                Assert.AreEqual(CameraRig.AutoZoomRest, rig.AutomaticZoom, 0.01f, "a far rival leaves the view at its rest zoom");
+                Assert.That(rig.AutomaticZoom, Is.InRange(CameraRig.AutoZoomMin, CameraRig.AutoZoomMax));
+            }
+            else
+            {
+                Assert.Less(rig.AutomaticZoom, CameraRig.ZoomFromPreviousScale(1f), "a rival beyond the old radius is anticipated");
+                Assert.GreaterOrEqual(rig.AutomaticZoom, 1f);
+            }
             Vector3 playerOnScreen = rig.Camera.WorldToViewportPoint(Vector3.zero);
             rival = rig.Camera.WorldToViewportPoint(new Vector3(24, 0, 0));
             Assert.That(playerOnScreen.x, Is.InRange(0.4f, 0.6f));

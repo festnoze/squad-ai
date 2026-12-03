@@ -1,14 +1,21 @@
 // The skill tree of the campaign (designer validation 2026-12-01, docs/skills/SKILLS_CONTRACT.md). THIS TABLE IS THE
 // SOURCE OF TRUTH for the nodes, their costs, prerequisites and effects (docs/europe/skill-tree.json is superseded).
-// 28 nodes, 129 credits; a first win on a country gives CreditsPerWin credits, so the tree completes at the 43rd of
-// the 46 countries. Pure C#: the runtime (SkillProgress) stores what the human bought, BotSkillDraw draws what a bot has.
+// 41 nodes, 194 credits (rule v2.8); a first win on a country gives CreditsPerWin credits, so the 46 countries give 138 credits: the
+// tree cannot be completed with the wins alone (the bonus credits of the rewarded ads, SkillProgress.BonusCredits, add
+// one credit per conquered country at most).
+// Pure C#: the runtime (SkillProgress) stores what the human bought, BotSkillDraw draws what a bot has.
 using System;
 using System.Collections.Generic;
 
 namespace PainterIO.Core
 {
-    /// <summary>The four branches of the tree (one color each in the screen).</summary>
-    public enum SkillBranch { Mobility = 0, Expansion = 1, Clash = 2, Protection = 3 }
+    /// <summary>
+    /// The branches of the tree (one color each in the screen). The four first grow toward a corner; Consolidation
+    /// (designer request 2026-12-03, Coalescence alone) leaves the core to the right and Tactics (rule v2.8: the safe
+    /// self-crossing, the lasso, the wider bridge and the severed capture) to the left. Values are never renumbered: a
+    /// new branch is appended.
+    /// </summary>
+    public enum SkillBranch { Mobility = 0, Expansion = 1, Clash = 2, Protection = 3, Consolidation = 4, Tactics = 5 }
 
     /// <summary>The PlayerSkills value a node sets.</summary>
     public enum SkillParam
@@ -16,6 +23,9 @@ namespace PainterIO.Core
         HomeSpeedFactor, ContactScale, CoalescenceMaxHoleArea, PropagationInterval, PropagationRings, InheritanceShare,
         KillSpeedBoostPerKill, KillSpeedBoostCap, KillShieldDuration, SelfCross, Lasso,
         BoostDuration, BoostSpawnInterval, ShieldDuration, ShieldSpawnInterval, BorderRideFactor,
+        SeveredCapture, BridgeHalfWidth, BombRadius, BombSpawnInterval,
+        // Rule v2.8 (appended, never renumbered).
+        SparkSpeedFactor, AwaySpeedFactor,
     }
 
     /// <summary>
@@ -36,6 +46,13 @@ namespace PainterIO.Core
         public const string ShieldBonus = "ShieldBonus";
         public const string KillShield = "KillShield";
         public const string BorderRide = "BorderRide";
+        public const string SeveredDomain = "SeveredTerritory";   // value kept for saved data (owned skills, Strings keys, demo video)
+        public const string BridgeBand = "BridgeBand";
+        public const string BombBonus = "BombBonus";
+        /// <summary>Rule v2.8: the spark that chases a cut trail (without it a cut trail eliminates at once, in tree mode).</summary>
+        public const string Spark = "Spark";
+        /// <summary>Rule v2.8: speed outside one's own domain (Conduction is the speed inside it).</summary>
+        public const string AwaySpeed = "AwaySpeed";
     }
 
     /// <summary>One value a node sets (a bool param is on when Value is not 0).</summary>
@@ -99,12 +116,15 @@ namespace PainterIO.Core
         /// <summary>Credits given by the FIRST win on a country (replaying a won country gives none).</summary>
         public const int CreditsPerWin = 3;
 
+        /// <summary>Number of SkillBranch values (6 since the Tactics branch of rule v2.8).</summary>
+        public const int BranchCount = 6;
+
         private static readonly SkillNode[] nodes = Build();
 
         /// <summary>Every node, branch by branch, a prerequisite always before the nodes that need it.</summary>
         public static IReadOnlyList<SkillNode> Nodes => nodes;
 
-        /// <summary>Sum of every cost (129).</summary>
+        /// <summary>Sum of every cost (157).</summary>
         public static int TotalCost
         {
             get
@@ -175,11 +195,11 @@ namespace PainterIO.Core
         }
 
         /// <summary>
-        /// Shared skills (designer rule 2026-12-01): the field bonuses. What the HUMAN buys puts the bonus on the field for
+        /// Shared skills (designer rule 2026-12-01): the field bonuses (Boost, Shield and, rule v2.5, Bomb). What the HUMAN buys puts the bonus on the field for
         /// EVERYONE (same spawn interval, same duration for whoever picks it up), so a bot never buys these nodes and its
         /// budget does not count the credits the human spent on them (BotSkillDraw, SharedCostOf).
         /// </summary>
-        public static bool IsShared(string skill) => skill == SkillIds.BoostBonus || skill == SkillIds.ShieldBonus;
+        public static bool IsShared(string skill) => skill == SkillIds.BoostBonus || skill == SkillIds.ShieldBonus || skill == SkillIds.BombBonus;
 
         /// <summary>Total cost of the owned nodes of the shared skills.</summary>
         public static int SharedCostOf(ICollection<string> owned)
@@ -200,6 +220,8 @@ namespace PainterIO.Core
             to.BoostSpawnInterval = from.BoostSpawnInterval;
             to.ShieldDuration = from.ShieldDuration;
             to.ShieldSpawnInterval = from.ShieldSpawnInterval;
+            to.BombRadius = from.BombRadius;
+            to.BombSpawnInterval = from.BombSpawnInterval;
         }
 
         private static void Apply(PlayerSkills s, SkillEffect e)
@@ -222,6 +244,12 @@ namespace PainterIO.Core
                 case SkillParam.ShieldDuration: s.ShieldDuration = e.Value; break;
                 case SkillParam.ShieldSpawnInterval: s.ShieldSpawnInterval = e.Value; break;
                 case SkillParam.BorderRideFactor: s.BorderRideFactor = e.Value; break;
+                case SkillParam.SeveredCapture: s.SeveredCapture = e.Value != 0.0; break;
+                case SkillParam.BridgeHalfWidth: s.BridgeHalfWidth = e.Value; break;
+                case SkillParam.BombRadius: s.BombRadius = e.Value; break;
+                case SkillParam.BombSpawnInterval: s.BombSpawnInterval = e.Value; break;
+                case SkillParam.SparkSpeedFactor: s.SparkSpeedFactor = e.Value; break;
+                case SkillParam.AwaySpeedFactor: s.AwaySpeedFactor = e.Value; break;
             }
         }
 
@@ -244,10 +272,11 @@ namespace PainterIO.Core
 
         private static SkillNode[] Build()
         {
-            const SkillBranch mob = SkillBranch.Mobility, exp = SkillBranch.Expansion, cla = SkillBranch.Clash, pro = SkillBranch.Protection;
+            const SkillBranch mob = SkillBranch.Mobility, exp = SkillBranch.Expansion, cla = SkillBranch.Clash, pro = SkillBranch.Protection,
+                              con = SkillBranch.Consolidation, tac = SkillBranch.Tactics;
             return new[]
             {
-                // Mobility (27 credits).
+                // Mobility (60 credits).
                 N("conduction-1", mob, SkillIds.Conduction, 1, 3, Req(), E(SkillParam.HomeSpeedFactor, 1.15)),
                 N("conduction-2", mob, SkillIds.Conduction, 2, 4, Req("conduction-1"), E(SkillParam.HomeSpeedFactor, 1.30)),
                 N("conduction-3", mob, SkillIds.Conduction, 3, 6, Req("conduction-2"), E(SkillParam.HomeSpeedFactor, 1.50)),
@@ -256,17 +285,37 @@ namespace PainterIO.Core
                 N("boost-duration-2", mob, SkillIds.BoostBonus, 2, 3, Req("boost-1"), E(SkillParam.BoostDuration, 5)),
                 N("boost-duration-3", mob, SkillIds.BoostBonus, 3, 5, Req("boost-duration-2"), E(SkillParam.BoostDuration, 8)),
                 N("boost-rate-2", mob, SkillIds.BoostBonus, 2, 3, Req("boost-1"), E(SkillParam.BoostSpawnInterval, 20)),
+                // Bomb field bonus (designer request 2026-12-02, rule v2.5): a shared skill like Boost and Shield, a branch
+                // of its own beside the Boost. Its upgrades are the power (the radius of the explosion) and the spawn
+                // rate. It sits in this branch because this is where the tree still fits a phone screen with it
+                // (SkillTreeScreen.FitTree; the other quadrants need a smaller tree or a single line of nodes).
+                N("bomb-1", mob, SkillIds.BombBonus, 1, 4, Req(),
+                    E(SkillParam.BombRadius, 3), E(SkillParam.BombSpawnInterval, 30)),
+                N("bomb-power-2", mob, SkillIds.BombBonus, 2, 4, Req("bomb-1"), E(SkillParam.BombRadius, 4.5)),
+                N("bomb-power-3", mob, SkillIds.BombBonus, 3, 6, Req("bomb-power-2"), E(SkillParam.BombRadius, 6)),
+                N("bomb-rate-2", mob, SkillIds.BombBonus, 2, 3, Req("bomb-1"), E(SkillParam.BombSpawnInterval, 20)),
+                // Away speed (rule v2.8): the speed OUTSIDE one's domain, the counterpart of Conduction (x1.15 to x1.50 at
+                // home for 3, 4, 6). Faster away is worth more (it shortens every exposed trip), so it costs more.
+                N("awayspeed-1", mob, SkillIds.AwaySpeed, 1, 3, Req(), E(SkillParam.AwaySpeedFactor, 1.2)),
+                N("awayspeed-2", mob, SkillIds.AwaySpeed, 2, 5, Req("awayspeed-1"), E(SkillParam.AwaySpeedFactor, 1.5)),
+                N("awayspeed-3", mob, SkillIds.AwaySpeed, 3, 8, Req("awayspeed-2"), E(SkillParam.AwaySpeedFactor, 1.8)),
 
 
-                // Expansion (38 credits).
-                N("coalescence-1", exp, SkillIds.Coalescence, 1, 3, Req(), E(SkillParam.CoalescenceMaxHoleArea, 8)),
-                N("propagation-1", exp, SkillIds.Propagation, 1, 5, Req("coalescence-1"),
+                // Expansion (46 credits). Since 2026-12-03 the first Propagation level needs nothing (Coalescence moved to
+                // the Consolidation branch below), so the chain is one node shorter on screen. Since rule v2.8 the branch
+                // holds Propagation and the Spark; its other two lines moved to the Tactics branch below.
+                N("propagation-1", exp, SkillIds.Propagation, 1, 5, Req(),
                     E(SkillParam.PropagationInterval, 10), E(SkillParam.PropagationRings, 1)),
                 N("propagation-2", exp, SkillIds.Propagation, 2, 5, Req("propagation-1"), E(SkillParam.PropagationInterval, 7)),
                 N("propagation-3", exp, SkillIds.Propagation, 3, 6, Req("propagation-2"), E(SkillParam.PropagationInterval, 5)),
                 N("propagation-rings-2", exp, SkillIds.Propagation, 4, 9, Req("propagation-3"), E(SkillParam.PropagationRings, 2)),
-                N("selfcross-1", exp, SkillIds.SelfCross, 1, 3, Req(), E(SkillParam.SelfCross, 1)),
-                N("lasso-1", exp, SkillIds.Lasso, 1, 7, Req("selfcross-1"), E(SkillParam.Lasso, 1)),
+                // Spark (rule v2.8): without it, a cut trail eliminates at once (tree mode). Level 1 lights a spark that
+                // runs up the cut trail at 4 times its owner's speed (nearly a death sentence, but a chance: so it is
+                // cheap); each level slows it down, down to 1.5 times.
+                N("spark-1", exp, SkillIds.Spark, 1, 2, Req(), E(SkillParam.SparkSpeedFactor, 4.0)),
+                N("spark-2", exp, SkillIds.Spark, 2, 4, Req("spark-1"), E(SkillParam.SparkSpeedFactor, 3.0)),
+                N("spark-3", exp, SkillIds.Spark, 3, 6, Req("spark-2"), E(SkillParam.SparkSpeedFactor, 2.0)),
+                N("spark-4", exp, SkillIds.Spark, 4, 9, Req("spark-3"), E(SkillParam.SparkSpeedFactor, 1.5)),
 
                 // Clash (40 credits).
                 N("arc-1", cla, SkillIds.ArcReach, 1, 3, Req(), E(SkillParam.ContactScale, 1.2)),
@@ -289,6 +338,21 @@ namespace PainterIO.Core
                 N("shield-rate-2", pro, SkillIds.ShieldBonus, 2, 3, Req("shield-1"), E(SkillParam.ShieldSpawnInterval, 20)),
                 N("killshield-1", pro, SkillIds.KillShield, 1, 4, Req("shield-1", "inheritance-1"), E(SkillParam.KillShieldDuration, 3)),
                 N("killshield-2", pro, SkillIds.KillShield, 2, 5, Req("killshield-1"), E(SkillParam.KillShieldDuration, 5)),
+
+                // Consolidation (3 credits; designer request 2026-12-03): Coalescence alone, a branch of its own drawn to
+                // the right of the core (it was the first node of the Propagation chain). Same id and cost, so a saved
+                // purchase stays valid.
+                N("coalescence-1", con, SkillIds.Coalescence, 1, 3, Req(), E(SkillParam.CoalescenceMaxHoleArea, 8)),
+
+                // Tactics (21 credits; rule v2.8): the four nodes that were the two short lines of Expansion, drawn to the
+                // left of the core. Same ids, costs, requirements and skills, so a saved purchase stays valid.
+                N("selfcross-1", tac, SkillIds.SelfCross, 1, 3, Req(), E(SkillParam.SelfCross, 1)),
+                N("lasso-1", tac, SkillIds.Lasso, 1, 7, Req("selfcross-1"), E(SkillParam.Lasso, 1)),
+                // Designer request 2026-12-02 (rule v2.4): a wider bridge band, then the conquest of the domain a capture
+                // cuts off a rival (both were rules of the skills page until then).
+                N("bridge-1", tac, SkillIds.BridgeBand, 1, 4, Req(), E(SkillParam.BridgeHalfWidth, 1.0)),
+                N("severed-1", tac, SkillIds.SeveredDomain, 1, 7, Req("bridge-1"), E(SkillParam.SeveredCapture, 1)),
+
             };
         }
     }

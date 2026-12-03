@@ -11,7 +11,7 @@ namespace PainterIO.Core
     /// enabled type that is not on the field when Time &gt;= its next spawn time (BonusSpawned). At most one bonus of each
     /// type exists. The position is chosen like the ring (RingSpawner): up to 200 deterministic random tries (own Rng seeded
     /// from the round seed) where the disc lies inside the arena, every arena cell within BonusClearance is neutral, every
-    /// live head is at least BonusMinHeadDistance away and the other bonus is at least 2 u away; with a live human the first
+    /// live head is at least BonusMinHeadDistance away and every other bonus is at least 2 u away; with a live human the first
     /// 100 tries sample 6 to 22 u from its head. SimSetup.ForcedBonusPos wins when set. On failure the spawner retries at
     /// the next tick. The pickup itself is an event of the event engine (EventResolver, Kind.BonusPickup).
     /// Rule v2.1 (per-player skills, docs/skills/SKILLS_CONTRACT.md): the config's BoostBonus and ShieldBonus are then the
@@ -40,19 +40,11 @@ namespace PainterIO.Core
         {
             SimConfig cfg = sim.Config;
             double now = sim.Time;
-            IReadOnlyList<PlayerState> players = sim.Players;
-            if (cfg.BoostBonus.Enabled)
-            {
-                for (int i = 0; i < players.Count; i++)
-                {
-                    PlayerState p = players[i];
-                    if (!p.Alive || !p.Boosted || now < p.BoostEnd) continue;
-                    double end = p.BoostEnd;
-                    p.BoostEnd = double.NegativeInfinity;
-                    sim.Emit(new SimEvent { Type = SimEventType.BoostEnded, Time = now, Player = i, Value = end });
-                }
-            }
-            for (int k = 0; k < 2; k++)
+            // Rule v2.6 (3c): a start boost (SimSetup.StartBoostSeconds) is ended the same way when the Boost bonus is off.
+            if (cfg.BoostBonus.Enabled || sim.HasStartBoost) EndBoosts(sim);
+            // Rule v2.5: the three types in ascending order (Boost, Shield, Bomb); a disabled type draws nothing, so a round
+            // without bombs keeps the former random draw order.
+            for (int k = 0; k < BonusTypes.Count; k++)
             {
                 var type = (BonusType)k;
                 BonusSpec spec = cfg.BonusOf(type);
@@ -71,6 +63,24 @@ namespace PainterIO.Core
                 var bonus = new Bonus { Type = type, Pos = pos, SpawnTime = now, ExpireTime = now + cfg.BonusLifetime };
                 sim.SetBonus(type, bonus);
                 sim.Emit(new SimEvent { Type = SimEventType.BonusSpawned, Time = now, Point = pos, Other = k, Value = bonus.ExpireTime });
+            }
+        }
+
+        /// <summary>
+        /// Step (1) of Run: ends the boosts whose end time was reached at the end of this tick (BoostEnded, Value = the end).
+        /// Also called by Simulation.Step without the field bonuses when the round has a start boost (rule v2.6).
+        /// </summary>
+        internal static void EndBoosts(Simulation sim)
+        {
+            double now = sim.Time;
+            IReadOnlyList<PlayerState> players = sim.Players;
+            for (int i = 0; i < players.Count; i++)
+            {
+                PlayerState p = players[i];
+                if (!p.Alive || !p.Boosted || now < p.BoostEnd) continue;
+                double end = p.BoostEnd;
+                p.BoostEnd = double.NegativeInfinity;
+                sim.Emit(new SimEvent { Type = SimEventType.BoostEnded, Time = now, Player = i, Value = end });
             }
         }
 
@@ -125,8 +135,14 @@ namespace PainterIO.Core
             {
                 if (players[i].Alive && Vec2d.Distance(players[i].Pos, p) < min) return false;
             }
-            var other = sim.BonusOnField(type == BonusType.Boost ? BonusType.Shield : BonusType.Boost);
-            if (other != null && Vec2d.Distance(other.Pos, p) < MinBonusSeparation) return false;
+            // Rule v2.5: a new bonus keeps MinBonusSeparation from every other bonus on the field (with only Boost and
+            // Shield this is the former "the other bonus" test, same result).
+            for (int k = 0; k < BonusTypes.Count; k++)
+            {
+                if (k == (int)type) continue;
+                var other = sim.BonusOnField((BonusType)k);
+                if (other != null && Vec2d.Distance(other.Pos, p) < MinBonusSeparation) return false;
+            }
             if (sim.Ring != null && Vec2d.Distance(sim.Ring.Pos, p) < MinBonusSeparation) return false;
             return GridQueries.IsNeutralDisc(sim.Grid, p, cfg.BonusClearance);
         }

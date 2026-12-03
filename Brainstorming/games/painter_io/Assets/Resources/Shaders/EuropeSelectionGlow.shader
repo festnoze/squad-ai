@@ -2,8 +2,9 @@
 // stores, per contour point, its center on the land top (POSITION), the mitered outward direction in the XZ plane (NORMAL)
 // and a signed side in TEXCOORD0.x (-1 = inner halo edge, 0 = contour line, +1 = outer halo edge). The vertex shader pushes
 // each vertex by side x _Width along that direction, so the glow keeps a constant on-screen width whatever the zoom, and
-// the fragment shader draws a bright pale gold core on the contour inside a soft gold halo. _Intensity (0..1) fades it in
-// with the lift of the country and carries the shimmer.
+// the fragment shader draws a bright pale gold core on the contour inside a gold halo that ADDS its light to what is
+// behind it (premultiplied blend), so the raised edge looks lit. _Intensity (0..1) fades it in with the lift of the
+// country and carries the shimmer.
 Shader "PainterIO/EuropeSelectionGlow"
 {
     Properties
@@ -19,7 +20,7 @@ Shader "PainterIO/EuropeSelectionGlow"
         Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" "RenderType" = "Transparent" }
         Pass
         {
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha
             ZWrite Off
             Cull Off
             HLSLPROGRAM
@@ -60,11 +61,12 @@ Shader "PainterIO/EuropeSelectionGlow"
             half4 Frag(Varyings input) : SV_Target
             {
                 float d = saturate(abs(input.side));
-                float core = 1.0 - smoothstep(0.10, 0.24, d);
+                float core = 1.0 - smoothstep(0.12, 0.30, d);
                 float halo = (1.0 - d) * (1.0 - d);
-                float3 color = lerp(_Halo.rgb, _Core.rgb, core);
-                float alpha = saturate(max(core, halo * 0.85)) * saturate(_Intensity);
-                return half4(color, alpha);
+                float k = saturate(_Intensity);
+                // Premultiplied output: the core covers what is behind it, the halo only adds its light to it.
+                float3 color = _Core.rgb * core + _Halo.rgb * (halo * 0.9);
+                return half4(color * k, core * k);
             }
             ENDHLSL
         }

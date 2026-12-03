@@ -1,6 +1,6 @@
 // Owned by BI since wave B-2 (written by B0a). Proves the v1.4 DemoScenario (contract 23.3, 18.2 step 2, 24.1) headless
 // inside Unity: a clean capture without a spark first, then a cut near the loop origin and a saved chased return that
-// captures nothing (territory unchanged), then a LassoPocket over the rival's puddle next to the human's puddle, and the
+// captures nothing (domain unchanged), then a LassoPocket over the rival's domain next to the human's domain, and the
 // human is eliminated by the spark; every checkpoint shows what its name promises. The same round driven as a GameSession
 // at two display cadences gives the same StateHash as the headless run.
 using System.Collections.Generic;
@@ -29,10 +29,10 @@ namespace PainterIO.Tests
             Assert.IsTrue(monitor.SavedReturnChased);
             Assert.AreEqual(0, monitor.SavedReturnCells, "contract 24: a chased return captures nothing");
             Assert.That(monitor.SavedReturnMargin, Is.GreaterThan(0.1), "a readable margin (the toast shows it)");
-            Assert.AreEqual(monitor.CellsBeforeSavedReturn, monitor.CellsAfterSavedReturn, "territory unchanged by the saved return");
+            Assert.AreEqual(monitor.CellsBeforeSavedReturn, monitor.CellsAfterSavedReturn, "domain unchanged by the saved return");
             Assert.That(monitor.PocketTick, Is.GreaterThan(monitor.SavedReturnTick), "phase 3: LassoPocket after the saved return");
-            Assert.That(monitor.PocketCellsOverRival, Is.GreaterThan(0), "pocket over the rival puddle");
-            Assert.That(monitor.PocketDistanceToHome, Is.LessThanOrEqualTo(1.5), "pocket next to the human's puddle");
+            Assert.That(monitor.PocketCellsOverRival, Is.GreaterThan(0), "pocket over the rival domain");
+            Assert.That(monitor.PocketDistanceToHome, Is.LessThanOrEqualTo(1.5), "pocket next to the human's domain");
             Assert.AreEqual(EliminationCause.Spark, monitor.HumanCause, "the human is eliminated by the spark");
             Assert.AreEqual(0, sim.EventCapHits);
         }

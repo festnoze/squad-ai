@@ -7,7 +7,7 @@
 // button show the current biome's colors.
 //
 // Wave C: the cards sit in a CardRow scaled down when a horizontal safe-area inset leaves less than its width (robust-08);
-// a soft navy CardsScrim behind the cards and the swatches and opaque unselected card faces keep the attract puddles out
+// a soft navy CardsScrim behind the cards and the swatches and opaque unselected card faces keep the attract domains out
 // of the picker (feel-06); a full-screen AttractCover fades the ended attract board to navy and the next match back in
 // (rules-11); only the selected card's preview animates, at 15 repaints per second (perf-08).
 //
@@ -296,7 +296,7 @@ namespace PainterIO.Runtime
                 swatches[i] = img;
             }
 
-            // JOUER (rimmed so it stays readable over an attract puddle of the same color).
+            // JOUER (rimmed so it stays readable over an attract domain of the same color).
             playRect = UiKit.PrimaryButton(Safe, "Play", new Vector2(600f, 176f), Palette.ColorOf(0), 84, OnPlay, out playBg, out playLabel);
             UiKit.Place(playRect, UiKit.BottomCenter, new Vector2(0f, PlayY), new Vector2(600f, 176f));
 
@@ -333,7 +333,7 @@ namespace PainterIO.Runtime
             }
             else
             {
-                // No emblem image: the drawn icon of a spreading territory.
+                // No emblem image: the drawn icon of a spreading domain.
                 Image drawn = UiKit.Img(treeFace.transform, "Emblem", TraitIcons.ForPower(PowerIds.Propagation), UiKit.Light);
                 UiKit.Place(drawn.rectTransform, UiKit.Center, Vector2.zero, new Vector2(TreeButtonSize * 0.62f, TreeButtonSize * 0.62f));
             }
@@ -367,6 +367,13 @@ namespace PainterIO.Runtime
         }
 
         protected override bool AcceptsInput => interactable;
+
+        /// <summary>Enter / Space: JOUER (while the menu takes input, so not under a panel or during its fade).</summary>
+        public override bool PrimaryAction()
+        {
+            Press(playRect.GetComponentInChildren<Button>());
+            return true;
+        }
 
         public override void Relabel()
         {
@@ -531,7 +538,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// rules-11: the cover alpha for one frame. While the attract round has ended it rises to AttractCoverMax over
-        /// AttractCoverFadeSeconds; after the restart it holds for AttractCoverRestartHold seconds (the territory field
+        /// AttractCoverFadeSeconds; after the restart it holds for AttractCoverRestartHold seconds (the domain field
         /// rebuilds), then falls to 0 at the same rate. secondsSinceRestart is +infinity when no restart is pending.
         /// </summary>
         internal static float AttractCoverAlpha(bool ended, float secondsSinceRestart, float current, float dt)

@@ -15,10 +15,17 @@ namespace PainterIO.Runtime
         public const int CutReceivedMs = 60;
         public const int CutDealtMs = 30;
 
-        /// <summary>The human is caught by the spark, or eliminated by territory loss (wave C, feel-13).</summary>
+        /// <summary>The human is caught by the spark, or eliminated by domain loss (wave C, feel-13).</summary>
         public const int CaughtMs = 120;
         public const int SavedReturnMs = 40;
         public const int CaptureMs = 20;
+
+        /// <summary>Rule v2.5: the human sets a field bomb off (its pickup), and the human is eliminated by a rival's bomb.</summary>
+        public const int BombPickerMs = 50;
+        public const int BombVictimMs = 200;
+
+        /// <summary>Bonus level: the human picks up a coin (at most one pulse per Sfx.CoinMinIntervalSeconds).</summary>
+        public const int CoinMs = 15;
 
         /// <summary>Longest pulse accepted; longer requests are clamped.</summary>
         public const int MaxPulseMs = 1000;

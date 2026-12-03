@@ -96,6 +96,7 @@ public sealed class EuropeMenuTests
         try
         {
             var director = root.AddComponent<GameDirector>();
+            director.BonusLevelsEnabled = false;   // the map flow alone; the bonus level after a victory is BonusLevelFlowTests' subject
             Assert.That(director.State, Is.EqualTo(GameState.Menu));
             var ui = UiRoot.Instance;
 
@@ -117,6 +118,17 @@ public sealed class EuropeMenuTests
             var screen = EuropeScreen.Active;
             Assert.That(screen, Is.Not.Null);
             Assert.That(map.Display, Is.Not.Null);
+            // PC: the tilt angle is written at the bottom right of the map and follows the camera.
+            if (EuropeScreen.ShowsTilt)
+            {
+                yield return null;
+                Assert.That(screen.TiltLabelText, Is.EqualTo("35°"));
+                map.TiltBy(10f);
+                yield return null;
+                Assert.That(screen.TiltLabelText, Is.EqualTo("45°"));
+                map.TiltBy(-10f);
+                yield return null;
+            }
             if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
             {
                 Assert.That(map.Display.IsCreated(), Is.True);
@@ -220,8 +232,8 @@ public sealed class EuropeMenuTests
             var next = System.Array.Find(resultButtons, b => b.name == "Face" && b.transform.parent.name == "NextCountry");
             Assert.That(replay, Is.Not.Null);
             Assert.That(next, Is.Not.Null);
-            Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("RÉESSAYER"));
-            Assert.That(replay.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("RETOUR À LA CARTE"));
+            Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("REJOUER"));
+            Assert.That(replay.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("RETOUR"));
             next.onClick.Invoke();
             Assert.That(director.State, Is.EqualTo(GameState.Playing));
             Assert.That(director.Session.Sim.Arena.Polygon, Is.Not.Null, "REJOUER keeps the country");
@@ -233,7 +245,7 @@ public sealed class EuropeMenuTests
             replay.onClick.Invoke();
             yield return null;
             Assert.That(director.State, Is.EqualTo(GameState.Menu));
-            Assert.That(EuropeScreen.Active.Visible, Is.True, "PAYS SUIVANT shows the country screen");
+            Assert.That(EuropeScreen.Active.Visible, Is.True, "SUIVANT shows the country screen");
             Assert.That(ui.Menu.Visible, Is.False);
             Assert.That(map.gameObject.activeSelf, Is.True);
             Assert.That(director.Session.IsAttract, Is.True, "the attract match runs behind the country screen");
@@ -243,7 +255,7 @@ public sealed class EuropeMenuTests
             director.ShowResults();
             ui.Results.ShowOutcome(new HumanOutcome { Rank = 1, Reason = RoundEndReason.Conquest });
             yield return new WaitForSecondsRealtime(ResultsScreen.InputGuardSeconds + 0.15f);
-            Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("PAYS SUIVANT"));
+            Assert.That(next.GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("SUIVANT"));
             next.onClick.Invoke();
             yield return null;
             // Rule v2.1: in skill tree mode (the default) a victory shows the skill tree first (SkillTreeFlowTests).
@@ -295,7 +307,8 @@ public sealed class EuropeMenuTests
             root.AddComponent<GameDirector>();
             UiRoot ui = UiRoot.Instance;
             EuropeProgress.RecordWin("FR");
-            SaveData.SoundOn = false;
+            SaveData.MusicVolume = 0.25f;
+            SaveData.SfxVolume = 0f;
             PowerSettings.SetValue(PowerIds.BotDifficulty, PowerIds.Percent, 75);
             ui.OpenOptions();
             yield return null;
@@ -312,13 +325,16 @@ public sealed class EuropeMenuTests
             Assert.That(ui.Settings.ResetConfirmationOpen, Is.False);
             Assert.That(ui.Settings.Visible, Is.True);
             Assert.That(EuropeProgress.Current.WonCount, Is.EqualTo(1));
-            Assert.That(SaveData.SoundOn, Is.False);
+            Assert.That(SaveData.MusicVolume, Is.EqualTo(0.25f).Within(1e-5f));
+            Assert.That(SaveData.SfxVolume, Is.EqualTo(0f));
 
             reset.onClick.Invoke();
             confirm.onClick.Invoke();
             Assert.That(ui.Settings.ResetConfirmationOpen, Is.False);
             Assert.That(reset.GetComponentInParent<CanvasGroup>().interactable, Is.True);
             Assert.That(EuropeProgress.Current.WonCount, Is.EqualTo(0));
+            Assert.That(SaveData.MusicVolume, Is.EqualTo(SaveData.DefaultMusicVolume));
+            Assert.That(SaveData.SfxVolume, Is.EqualTo(SaveData.DefaultSfxVolume));
             Assert.That(SaveData.SoundOn, Is.True);
             Assert.That(PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent), Is.EqualTo(20), "the page's percentage is back to its default");
             // Rule v2.2: the reset also turns the skill tree back on, so the round difficulty is the automatic one (no win: 0).

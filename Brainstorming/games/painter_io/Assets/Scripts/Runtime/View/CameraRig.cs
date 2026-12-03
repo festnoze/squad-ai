@@ -54,7 +54,7 @@ namespace PainterIO.Runtime
         /// <summary>Attract (menu) drift: critically damped follow of the leading bot (s).</summary>
         public const float AttractHalfLife = 0.8f;
         /// <summary>
-        /// Wave C (feel-06): view scale of the attract match behind the menu, so its puddles read as background texture
+        /// Wave C (feel-06): view scale of the attract match behind the menu, so its domains read as background texture
         /// (reached with the ResultsZoomHalfLife ease like the other non-chase zoom targets).
         /// </summary>
         public const float AttractZoom = 1.4f;
@@ -64,7 +64,7 @@ namespace PainterIO.Runtime
         public const float ResultsZoom = 1.1f;
         /// <summary>Results zoom out and other non-chase zoom changes: exponential half-life (s).</summary>
         public const float ResultsZoomHalfLife = 0.5f;
-        /// <summary>Attract: the current leader keeps the camera until another bot owns this much more territory.</summary>
+        /// <summary>Attract: the current leader keeps the camera until another bot owns this much more domain.</summary>
         public const float LeaderHysteresis = 1.1f;
         /// <summary>HomeArrow target search radius (u, GridQueries.NearestOwned).</summary>
         public const double HomeSearchRadius = 40.0;
@@ -96,6 +96,25 @@ namespace PainterIO.Runtime
         private float automaticZoom = 2f;
         private float automaticZoomVelocity;
         private bool wasAutoZoom;
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Range of the automatic zoom (2026-12-02). The four values below are the only thing to edit:
+        // - AutoZoomLimited = false gives back the previous automatic zoom exactly (x1 to x3, x1.65 with no rival near);
+        //   the launch flag "-autozoomwide" does the same for one run, without rebuilding.
+        // - AutoZoomMin / AutoZoomMax bound the zoom the automatic mode may reach (the same "x" as the Zoom option).
+        // - AutoZoomRest is the zoom it comes back to when no rival can be framed (the ideal view).
+        // - AutoZoomFadeOut: a rival too far to fit at AutoZoomMin pulls the zoom less and less; this many "x" below the
+        //   minimum it no longer counts and the zoom is back at AutoZoomRest. Setting AutoZoomRest = AutoZoomMin makes the
+        //   mode a plain clamp (the view stays at the minimum whenever a rival is around).
+        // The chase framing (the view widens while a spark runs after the human) is separate and unchanged.
+        public static bool AutoZoomLimited = true;
+        public static float AutoZoomMin = 1.4f;
+        public static float AutoZoomMax = 2.2f;
+        public static float AutoZoomRest = 2f;
+        public static float AutoZoomFadeOut = 0.4f;
+        /// <summary>The start and rest zoom of the previous automatic mode (AutoZoomLimited false).</summary>
+        public const float WideAutoZoomStart = 2f;
+
         public const float AutoZoomRadius = 32f;
         public const float AutoZoomPadding = 1.5f;
         public const float AutoZoomCenterFraction = 0.7f;
@@ -242,13 +261,41 @@ namespace PainterIO.Runtime
         /// <summary>Closest view that fits the rival while the player is at the center.</summary>
         public static float AutoZoomForPlayers(Vector2 player, Vector2 rival, float aspect)
         {
+            return Mathf.Clamp(AutoZoomFit(player, rival, aspect), SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+        }
+
+        /// <summary>The zoom that just fits the rival with the player at the center, not clamped (below 1 for a far rival).</summary>
+        public static float AutoZoomFit(Vector2 player, Vector2 rival, float aspect)
+        {
             if (!(aspect > 0f)) aspect = 9f / 16f;
             Vector2 offset = rival - player;
             float neededOrtho = Mathf.Max((Mathf.Abs(offset.y) + AutoZoomPadding) / AutoZoomCenterFraction,
                                           (Mathf.Abs(offset.x) + AutoZoomPadding) / (aspect * AutoZoomCenterFraction));
             float magnification = BaseOrthoSize(aspect) / neededOrtho;
-            return Mathf.Clamp(ZoomForMagnification(magnification), SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+            return ZoomForMagnification(magnification);
         }
+
+        /// <summary>
+        /// The limited automatic zoom for a rival that fits at the zoom `fit` (AutoZoomFit): fit itself between AutoZoomMin
+        /// and AutoZoomMax (a close rival zooms in up to the maximum); below the minimum the rival cannot be framed, so the
+        /// zoom eases back from AutoZoomMin to AutoZoomRest over AutoZoomFadeOut. Continuous, always within the range.
+        /// </summary>
+        public static float LimitedAutoZoom(float fit)
+        {
+            float lo = Mathf.Min(AutoZoomMin, AutoZoomMax), hi = Mathf.Max(AutoZoomMin, AutoZoomMax);
+            float rest = Mathf.Clamp(AutoZoomRest, lo, hi);
+            if (float.IsNaN(fit)) return rest;
+            if (fit >= lo) return Mathf.Min(fit, hi);
+            float t = AutoZoomFadeOut > 1e-4f ? Mathf.Clamp01((lo - fit) / AutoZoomFadeOut) : 1f;
+            return Mathf.Lerp(lo, rest, t * t * (3f - 2f * t));
+        }
+
+        /// <summary>The zoom of the automatic mode when no rival counts: AutoZoomRest, or the previous x1 view when not limited.</summary>
+        public static float AutoZoomRestTarget =>
+            AutoZoomLimited ? Mathf.Clamp(AutoZoomRest, Mathf.Min(AutoZoomMin, AutoZoomMax), Mathf.Max(AutoZoomMin, AutoZoomMax)) : ZoomFromPreviousScale(1f);
+
+        /// <summary>The zoom the automatic mode starts a round at.</summary>
+        public static float AutoZoomStart => AutoZoomLimited ? AutoZoomRestTarget : WideAutoZoomStart;
 
         /// <summary>Smoothstep from `from` to `to` over duration seconds; t is the time since the start.</summary>
         public static float SmoothReturn(float from, float to, float t, float duration)
@@ -304,8 +351,14 @@ namespace PainterIO.Runtime
         /// <summary>Contract 34: the arena half size of a session (its Simulation's, a country can be bigger), Tuning's without one.</summary>
         public static float ArenaHalfOf(GameSession s)
         {
-            return s != null && s.Sim != null ? (float)s.Sim.Arena.HalfSize : (float)Tuning.ArenaHalfSize;
+            if (s == null || s.Sim == null) return (float)Tuning.ArenaHalfSize;
+            // Rule v2.7: a bonus level is endless for the player. Its edge is out of the pawn's reach but not of the view's, so
+            // the clamp is pushed away: the camera keeps following to the last instant (the bonus ground covers any view).
+            return (float)s.Sim.Arena.HalfSize + (s.IsBonusLevel ? BonusLevelViewSlack : 0f);
         }
+
+        /// <summary>Extra half size the camera clamp gets in a bonus level, in world units (more than the widest view).</summary>
+        public const float BonusLevelViewSlack = 64f;
 
         private static void Extend(ref float halfW, ref float halfH, Vector2 center, Vector2 p)
         {
@@ -325,7 +378,7 @@ namespace PainterIO.Runtime
             cam.orthographic = true;
             cam.transform.SetPositionAndRotation(new Vector3(0f, 0f, CameraZ), Quaternion.identity);
             cam.depth = 0f;
-            cam.cullingMask = ~(1 << LiquidLayers.Field);
+            cam.cullingMask = ~((1 << LiquidLayers.Field) | (1 << CoinIcon.BakeLayer));   // bonus level: the UI coin bake layer
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Palette.OutsideColor;   // the biome's (LiquidRenderer re-applies it on BiomeTheme.Changed)
             cam.nearClipPlane = 0.1f;
@@ -350,6 +403,7 @@ namespace PainterIO.Runtime
             if (d != null) d.SessionStarted += rig.OnSessionStarted;
             rig.cam.orthographicSize = OrthoSizeFor(Aspect(cam), 1f);
             rig.logCheckpoints = LaunchArgs.Has("-devshot") || LaunchArgs.Has("-camdebug");
+            if (LaunchArgs.Has("-autozoomwide")) AutoZoomLimited = false;   // the previous automatic zoom, for one run
             if (LaunchArgs.Has("-camdebug"))
             {
                 try
@@ -413,7 +467,7 @@ namespace PainterIO.Runtime
             bool useAutoZoom = s != null && !s.IsAttract && s.HumanIndex >= 0 && SaveData.AutoZoomOn;
             if (useAutoZoom && (!wasAutoZoom || snapPending))
             {
-                automaticZoom = 2f;
+                automaticZoom = AutoZoomStart;
                 automaticZoomVelocity = 0f;
             }
             wasAutoZoom = useAutoZoom;
@@ -479,7 +533,7 @@ namespace PainterIO.Runtime
                         centerOnPlayer = true;
                         playerCenter = head;
                         target = head;
-                        float desiredZoom = ZoomFromPreviousScale(1f);
+                        float desiredZoom = AutoZoomRestTarget;
                         float nearestDistance = AutoZoomRadius * AutoZoomRadius;
                         Vector2 rival = head;
                         bool found = false;
@@ -493,15 +547,22 @@ namespace PainterIO.Runtime
                             rival = candidate;
                             found = true;
                         }
-                        if (s.Sim.Time < 1.0) desiredZoom = 2f;
+                        if (s.Sim.Time < 1.0) desiredZoom = AutoZoomStart;
                         else if (found)
                         {
-                            desiredZoom = AutoZoomForPlayers(head, rival, aspect);
+                            desiredZoom = AutoZoomLimited ? LimitedAutoZoom(AutoZoomFit(head, rival, aspect)) : AutoZoomForPlayers(head, rival, aspect);
                         }
                         CriticalSpring(ref automaticZoom, ref automaticZoomVelocity, desiredZoom, AutoZoomHalfLife, dt);
-                        if (automaticZoom < SaveData.MinCameraZoom || automaticZoom > SaveData.MaxCameraZoom)
+                        // The spring may overshoot: the zoom never leaves its range (the limited one when it is on).
+                        float zoomLo = SaveData.MinCameraZoom, zoomHi = SaveData.MaxCameraZoom;
+                        if (AutoZoomLimited)
                         {
-                            automaticZoom = Mathf.Clamp(automaticZoom, SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+                            zoomLo = Mathf.Clamp(Mathf.Min(AutoZoomMin, AutoZoomMax), zoomLo, zoomHi);
+                            zoomHi = Mathf.Clamp(Mathf.Max(AutoZoomMin, AutoZoomMax), zoomLo, zoomHi);
+                        }
+                        if (automaticZoom < zoomLo || automaticZoom > zoomHi)
+                        {
+                            automaticZoom = Mathf.Clamp(automaticZoom, zoomLo, zoomHi);
                             automaticZoomVelocity = 0f;
                         }
                         zoom = automaticZoom;

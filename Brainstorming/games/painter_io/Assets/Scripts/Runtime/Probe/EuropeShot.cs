@@ -186,7 +186,7 @@ namespace PainterIO.Runtime
             steerPhase = 0;
             phaseStart = 0;
             string prefix = BiomeTheme.Current.CommandName + "_round_fr_";
-            // 1. A short loop out of the home and back: the territory fills.
+            // 1. A short loop out of the home and back: the domain fills.
             yield return WaitPhase(s, 3, 0.7);
             yield return Capture(prefix + "capture", s);
             // 2. Out to the nearest border and along it: the country outline in view.

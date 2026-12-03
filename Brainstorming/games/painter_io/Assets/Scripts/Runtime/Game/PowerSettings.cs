@@ -26,12 +26,14 @@ namespace PainterIO.Runtime
         // Field bonuses and lasso.
         public const string BoostBonus = "BoostBonus";
         public const string ShieldBonus = "ShieldBonus";
+        /// <summary>Rule v2.5 (docs/skills/SKILLS_CONTRACT.md section 9): the Bomb field bonus (same string as SkillIds.BombBonus).</summary>
+        public const string BombBonus = "BombBonus";
         public const string Lasso = "Lasso";
         public const string SelfCross = "SelfCross";
         // Base rules.
         public const string SparkSpeed = "SparkSpeed";
         public const string BorderRide = "BorderRide";
-        public const string SeveredTerritory = "SeveredTerritory";
+        public const string SeveredDomain = "SeveredTerritory";   // value kept for saved data (PlayerPrefs, Strings keys, PowerDemos video)
         public const string BridgeBand = "BridgeBand";
         public const string ConquestGoal = "ConquestGoal";
         // Round and bots.
@@ -53,6 +55,8 @@ namespace PainterIO.Runtime
         public const string Delay = "Delay";
         public const string HalfWidth = "HalfWidth";
         public const string Percent = "Percent";
+        /// <summary>Rule v2.5: the radius of the Bomb's explosion (u).</summary>
+        public const string Radius = "Radius";
     }
 
     public enum PowerKind
@@ -63,7 +67,7 @@ namespace PainterIO.Runtime
         SwitchWithValues,
         /// <summary>One value, no switch (spark speed factor, bridge band half width).</summary>
         ValueOnly,
-        /// <summary>One choice among a few options (severed territory, round time, country size).</summary>
+        /// <summary>One choice among a few options (severed domain, round time, country size).</summary>
         Choice,
     }
 
@@ -196,11 +200,16 @@ namespace PainterIO.Runtime
         public bool LassoOn;
         public bool SelfCrossOn = true;
         public BonusSpec Boost, Shield;
+
+        /// <summary>Rule v2.5: the Bomb field bonus (Duration unused, always 0) and the radius of its explosion (SimConfig.BombBonus, SimConfig.BombRadius).</summary>
+        public BonusSpec Bomb = new BonusSpec(false, TraitDefaults.BonusSpawnInterval, 0.0);
+        public double BombRadius = TraitDefaults.BombRadius;
+
         public double SparkSpeedFactor = Tuning.SparkSpeedFactor;
         public double BridgeBandHalfWidth = TraitDefaults.KillInheritanceBandHalfWidth;
         public bool BorderRideOn = true;
         public double BorderRideFactor = 3.0, BorderRideDelay = 1.0;
-        public SeveredTerritoryRule Severed = SeveredTerritoryRule.Neutral;
+        public SeveredDomainRule Severed = SeveredDomainRule.Neutral;
 
         /// <summary>The conquest goal as a share of the conquerable cells, 0 when the goal is off (SimConfig.ConquestShare).</summary>
         public double ConquestShare = Conquest.DefaultShare;
@@ -208,17 +217,21 @@ namespace PainterIO.Runtime
         /// <summary>
         /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the round is played with the skill tree (PowerSettings.TreeActive).
         /// The skill switches of the page are then ignored: Traits is classic (no skill trait, no Inertia), the lasso and
-        /// both bonuses are off here, and the caller gives each participant its own skills (GameSession.TreeSkills, set
-        /// as SimConfig.Skills after CapSpeedFor and ApplyTo). The base rules (spark speed, border ride, severed
-        /// territory, bridge band, conquest goal) are the page's in both modes.
+        /// the field bonuses (Boost, Shield, Bomb) are off here, and the caller gives each participant its own skills (GameSession.TreeSkills, set
+        /// as SimConfig.Skills after CapSpeedFor and ApplyTo). The conquest goal is the page's in both modes; the border
+        /// ride (rule v2.3), the severed domain and the bridge band (rule v2.4) and the spark (rule v2.8) are skills of the
+        /// tree: the round then has the rule on, severed land neutral, the default band and the default spark factor
+        /// (unused: each participant's own spark, or none, applies).
         /// </summary>
         public bool TreeMode;
 
         /// <summary>
         /// Rule v2.1, per player since v2.3: lowers the border ride factor of each of these players that would outrun
         /// what the Simulation's HeadGrace check allows (it throws otherwise). Per player the engine multiplies its own
-        /// skills (PlayerSkills.MaxOwnSpeedFactor: Conduction x (1 + KillSpeedBoost cap)), the Boost factor when that
-        /// player can be boosted and its border ride factor; the product must stay within PowerSettings.MaxSpeedProduct.
+        /// skills (PlayerSkills.MaxOwnSpeedFactor: the larger of Conduction and the away speed of rule v2.8 x (1 +
+        /// KillSpeedBoost cap)), the Boost factor when that player can be boosted and its border ride factor; the product
+        /// must stay within PowerSettings.MaxSpeedProduct. With the tree's largest values (away 1.8, kill cap 0.3, Boost
+        /// 1.3, border ride 3) it is 1.8 x 1.3 x 1.3 x 3 = 9.126 &lt; 9.8, so no factor is lowered today.
         /// Call it before ApplyTo (and before Matches) with the skills of the round: it changes the entries of 'skills'.
         /// A player lowered to 1 or less keeps a factor just above 1, so it still owns the skill (it rides, without gain).
         /// </summary>
@@ -244,7 +257,7 @@ namespace PainterIO.Runtime
             config.Traits = Traits ?? RuleTraits.Classic;
             config.SparkSpeedFactor = SparkSpeedFactor;
             config.InheritanceBandHalfWidth = BridgeBandHalfWidth;
-            config.SeveredTerritory = Severed;
+            config.SeveredDomain = Severed;
             config.ConquestShare = ConquestShare;
             config.BorderRide = BorderRideOn ? BorderRideRule.On : BorderRideRule.Off;
             config.BorderRideFactor = BorderRideFactor;
@@ -254,6 +267,8 @@ namespace PainterIO.Runtime
             config.LassoMode = LassoMode.PerExit;
             config.BoostBonus = Boost;
             config.ShieldBonus = Shield;
+            config.BombBonus = Bomb;
+            config.BombRadius = BombRadius;
         }
 
         /// <summary>Canonical text for logs: the traits, the lasso, the bonuses and the base values that differ.</summary>
@@ -265,7 +280,7 @@ namespace PainterIO.Runtime
                 if (TreeMode)
                 {
                     // The skills are per participant (GameSession.SkillsKey names them); only the base values are global.
-                    sb.Append("skill-tree spark=").Append(Num(SparkSpeedFactor));
+                    sb.Append("skill-tree");   // rule v2.8: the spark too is per participant
                     return sb.ToString();
                 }
                 sb.Append(Traits != null ? Traits.ToString() : "classic");
@@ -273,6 +288,7 @@ namespace PainterIO.Runtime
                 if (LassoOn) sb.Append(" lasso");
                 if (Boost.Enabled) sb.Append(" boost(").Append(Num(Boost.SpawnInterval)).Append(',').Append(Num(Boost.Duration)).Append(')');
                 if (Shield.Enabled) sb.Append(" shield(").Append(Num(Shield.SpawnInterval)).Append(',').Append(Num(Shield.Duration)).Append(')');
+                if (Bomb.Enabled) sb.Append(" bomb(").Append(Num(Bomb.SpawnInterval)).Append(',').Append(Num(BombRadius)).Append(')');
                 sb.Append(" spark=").Append(Num(SparkSpeedFactor));
                 return sb.ToString();
             }
@@ -295,10 +311,11 @@ namespace PainterIO.Runtime
                 if (applied.SelfCrossAllowed != SelfCrossOn) return false;
                 if (applied.LassoEnabled != (LassoOn && SelfCrossOn)) return false;
                 if (!SameBonus(applied.BoostBonus, Boost) || !SameBonus(applied.ShieldBonus, Shield)) return false;
+                if (!SameBonus(applied.BombBonus, Bomb) || (Bomb.Enabled && applied.BombRadius != BombRadius)) return false;
             }
             if (applied.BorderRide != (BorderRideOn ? BorderRideRule.On : BorderRideRule.Off)) return false;
             if (BorderRideOn && (applied.BorderRideFactor != BorderRideFactor || applied.BorderRideDelay != BorderRideDelay)) return false;
-            if (applied.SeveredTerritory != Severed || applied.ConquestShare != ConquestShare) return false;
+            if (applied.SeveredDomain != Severed || applied.ConquestShare != ConquestShare) return false;
             if (applied.InheritanceBandHalfWidth != BridgeBandHalfWidth) return false;
             if (!want.Has(TraitId.SparkSpeed) && applied.SparkSpeedFactor != SparkSpeedFactor) return false;
             return true;
@@ -451,7 +468,7 @@ namespace PainterIO.Runtime
         /// <summary>
         /// Applies a preset by id (Classic, Liquid, Fire or Electric; case-insensitive): every biome power, bonus and the lasso
         /// goes to its default values, the preset's powers are switched on and the spark speed factor is set. Border ride,
-        /// severed territory, bridge band, conquest goal, round time, country size and bot difficulty are not touched. One
+        /// severed domain, bridge band, conquest goal, round time, country size and bot difficulty are not touched. One
         /// SaveData.Changed. Returns false for an unknown name.
         /// </summary>
         public static bool ApplyPreset(string name)
@@ -489,7 +506,7 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Every power, base rule and the bot difficulty back to its default (every biome power, both bonuses and the lasso on,
+        /// Every power, base rule and the bot difficulty back to its default (every biome power, the three bonuses and the lasso on,
         /// border ride and conquest goal on, bot difficulty 20 percent, spark factor 1.8, ...). The round time and the country size (SaveData) are not
         /// touched. One SaveData.Changed.
         /// </summary>
@@ -545,12 +562,15 @@ namespace PainterIO.Runtime
             r.LassoOn = On(PowerIds.Lasso);
             r.Boost = Bonus(PowerIds.BoostBonus);
             r.Shield = Bonus(PowerIds.ShieldBonus);
+            // Rule v2.5: the Bomb has a radius instead of a duration (its BonusSpec.Duration stays 0, as SimConfig's).
+            r.Bomb = new BonusSpec(On(PowerIds.BombBonus), GetValue(PowerIds.BombBonus, PowerIds.SpawnInterval), 0.0);
+            r.BombRadius = GetValue(PowerIds.BombBonus, PowerIds.Radius);
             r.SparkSpeedFactor = GetValue(PowerIds.SparkSpeed, PowerIds.Factor);
             r.BridgeBandHalfWidth = GetValue(PowerIds.BridgeBand, PowerIds.HalfWidth);
             r.BorderRideOn = IsOn(PowerIds.BorderRide);
             r.BorderRideFactor = GetValue(PowerIds.BorderRide, PowerIds.Factor);
             r.BorderRideDelay = GetValue(PowerIds.BorderRide, PowerIds.Delay);
-            r.Severed = SeveredOf(GetChoice(PowerIds.SeveredTerritory));
+            r.Severed = SeveredOf(GetChoice(PowerIds.SeveredDomain));
             r.ConquestShare = IsOn(PowerIds.ConquestGoal) ? GetValue(PowerIds.ConquestGoal, PowerIds.Share) : 0.0;
 
             if (commandLine)
@@ -560,6 +580,7 @@ namespace PainterIO.Runtime
                     r.LassoOn = false;
                     r.Boost.Enabled = false;
                     r.Shield.Enabled = false;
+                    r.Bomb.Enabled = false;
                 }
                 string key = LaunchArgs.TraitsKey;
                 if (BiomeTraitTable.IsDefaultKeyword(key)) key = null;
@@ -578,9 +599,19 @@ namespace PainterIO.Runtime
                 r.LassoOn = false;
                 r.Boost.Enabled = false;
                 r.Shield.Enabled = false;
+                // Rule v2.5: the Bomb is a shared skill too; each participant carries the human's values (SkillTree.CopyShared).
+                r.Bomb.Enabled = false;
+                r.BombRadius = TraitDefaults.BombRadius;
                 // Rule v2.3: the border ride is a skill of the tree. The rule stays on (the mechanic) and each participant
                 // rides at its own factor (PlayerSkills.BorderRideFactor), not at all without the skill.
                 r.BorderRideOn = true;
+                // Rule v2.4: the conquest of severed land and the wider bridge are skills of the tree. The round keeps the
+                // base behaviour (severed land turns neutral, the default band) and each participant adds its own.
+                r.Severed = SeveredDomainRule.Neutral;
+                r.BridgeBandHalfWidth = TraitDefaults.KillInheritanceBandHalfWidth;
+                // Rule v2.8: the spark is a skill of the tree (PlayerSkills.SparkSpeedFactor of each participant); the
+                // round's factor is never read by the engine then, it keeps the default so the page's value does not leak.
+                r.SparkSpeedFactor = Tuning.SparkSpeedFactor;
                 return r;
             }
 
@@ -604,14 +635,27 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// True when the row is ignored while the skill tree is on (the page shows it disabled): the biome powers, both
-        /// field bonuses, safe self-crossing, the lasso, the border ride (a skill of the tree since rule v2.3) and the bot
-        /// difficulty (automatic, rule v2.2). The other base rules and the round rows stay active in both modes.
+        /// True when the row is ignored while the skill tree is on (the page shows it disabled): the biome powers, the
+        /// field bonuses (Boost, Shield, Bomb), safe self-crossing, the lasso, the border ride (a skill of the tree since rule v2.3), the severed
+        /// domain and the bridge band (skills of the tree since rule v2.4), the bot difficulty (automatic, rule
+        /// v2.2) and the spark speed (a skill of the tree since rule v2.8: each participant's PlayerSkills.SparkSpeedFactor,
+        /// none = a cut kills at once). The conquest goal stays active in both modes.
         /// </summary>
         public static bool OverriddenByTree(PowerDef def)
         {
             return def != null && (def.Group == PowerGroup.BiomePower || def.Group == PowerGroup.FieldBonus || def.Group == PowerGroup.Lasso
-                                   || def.Id == PowerIds.BotDifficulty || def.Id == PowerIds.BorderRide);
+                                   || def.Id == PowerIds.BotDifficulty || def.Id == PowerIds.BorderRide
+                                   || def.Id == PowerIds.SeveredDomain || def.Id == PowerIds.BridgeBand
+                                   || def.Id == PowerIds.SparkSpeed);   // rule v2.8: the spark is a skill of the tree
+        }
+
+        /// <summary>
+        /// False for the rows that are not on the skills page: the round time and the country size are settings of the
+        /// Options panel since 2026-12-02 (SettingsPanel). Their definitions stay in the table (texts, help, choices).
+        /// </summary>
+        public static bool OnPage(PowerDef def)
+        {
+            return def != null && def.Group != PowerGroup.Round;
         }
 
         /// <summary>
@@ -642,13 +686,13 @@ namespace PainterIO.Runtime
         // ------------------------------------------------------------------------------------------------------------
         // Internals.
 
-        private static SeveredTerritoryRule SeveredOf(int choice)
+        private static SeveredDomainRule SeveredOf(int choice)
         {
             switch (choice)
             {
-                case 1: return SeveredTerritoryRule.Capturer;
-                case 2: return SeveredTerritoryRule.Off;
-                default: return SeveredTerritoryRule.Neutral;
+                case 1: return SeveredDomainRule.Capturer;
+                case 2: return SeveredDomainRule.Off;
+                default: return SeveredDomainRule.Neutral;
             }
         }
 
@@ -757,8 +801,8 @@ namespace PainterIO.Runtime
             Text("power.option.tree.desc", "Chacun joue les compétences de son arbre : les tiennes, et celles de chaque adversaire",
                  "Everyone plays the skills of their own tree: yours, and each opponent's");
             Text("power.option.mix.name", "Mélange de biomes", "Biome mix");
-            Text("power.option.mix.desc", "Chaque adversaire prend le personnage d’un biome au hasard",
-                 "Each opponent takes the character of a random biome");
+            Text("power.option.mix.desc", "Chaque adversaire prend le personnage et le terrain d’un biome au hasard",
+                 "Each opponent takes the character and the ground of a random biome");
             // Description shown on a row the skill tree overrides (greyed, does not react).
             Text("power.tree_overrides", "Géré par l’arbre de compétences", "Set by the skill tree");
             // Description of the bot difficulty row while the skill tree is on (rule v2.2: the value follows the campaign).
@@ -820,6 +864,13 @@ namespace PainterIO.Runtime
                     "A shield bonus appears on the field, for everyone: invincible for a moment",
                     V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
                     V(PowerIds.Duration, "Durée", "Duration", 2, 15, 1, TraitDefaults.ShieldBonusDuration, PowerUnit.Seconds, 0)),
+                // Rule v2.5 (docs/skills/SKILLS_CONTRACT.md section 9): no duration, the radius of the explosion instead.
+                Row(PowerIds.BombBonus, sw, PowerGroup.FieldBonus, true, null,
+                    "Bombe", "Bomb",
+                    "Une bombe apparaît sur le terrain, pour tout le monde : celui qui la ramasse élimine les rivaux dans le cercle et prend le terrain",
+                    "A bomb appears on the field, for everyone: whoever picks it up eliminates the rivals in the circle and takes the land",
+                    V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
+                    V(PowerIds.Radius, "Rayon", "Radius", 2, 8, 0.5, TraitDefaults.BombRadius, PowerUnit.Distance, 1)),
 
                 // Lasso.
                 Row(PowerIds.SelfCross, PowerKind.Switch, PowerGroup.Lasso, true, null,
@@ -836,7 +887,7 @@ namespace PainterIO.Runtime
                     "Glisse sur le bord", "Border ride", "Longer le bord de l’arène te fait accélérer", "Running along the arena edge speeds you up",
                     V(PowerIds.Factor, "Vitesse", "Speed", 1.5, 5.0, 0.5, 3.0, PowerUnit.Factor, 1),
                     V(PowerIds.Delay, "Délai", "Delay", 0.5, 3.0, 0.5, 1.0, PowerUnit.Seconds, 1)),
-                ChoiceRow(PowerIds.SeveredTerritory, PowerGroup.BaseRule, "Terrain coupé", "Severed territory",
+                ChoiceRow(PowerIds.SeveredDomain, PowerGroup.BaseRule, "Terrain coupé", "Severed territory",
                     "Ce que devient un morceau de terrain coupé du reste", "What becomes of a piece of land cut off from the rest",
                     0, new[] { 0.0, 1.0, 2.0 },
                     new[] { "Neutre", "Au preneur", "Aucun effet" }, new[] { "Neutral", "Capturer", "Off" }),
@@ -854,7 +905,7 @@ namespace PainterIO.Runtime
                     new[] { "5 min", "10 min", "15 min" }, new[] { "5 min", "10 min", "15 min" }),
                 ChoiceRow(PowerIds.CountryScale, PowerGroup.Round, "Taille des pays", "Country size",
                     "La surface des pays par rapport à l’écran", "The area of the countries compared with the screen",
-                    0, new[] { 1.0, 2.0, 3.0, 5.0 },
+                    1, new[] { 1.0, 2.0, 3.0, 5.0 },
                     new[] { "×1", "×2", "×3", "×5" }, new[] { "×1", "×2", "×3", "×5" }),
                 Row(PowerIds.BotDifficulty, PowerKind.ValueOnly, PowerGroup.Bots, false, null,
                     "Difficulté des bots", "Bot difficulty", "Plus c’est haut, plus les bots sont forts", "The higher it is, the stronger the bots",
@@ -869,7 +920,7 @@ namespace PainterIO.Runtime
             {
                 new PowerPreset("Classic", Tuning.SparkSpeedFactor),
                 new PowerPreset("Liquid", Tuning.SparkSpeedFactor, PowerIds.Inertia, PowerIds.Coalescence, PowerIds.ShieldBonus),
-                new PowerPreset("Fire", 2.1, PowerIds.Propagation, PowerIds.KillInheritance),
+                new PowerPreset("Fire", 2.1, PowerIds.Propagation, PowerIds.KillInheritance, PowerIds.BombBonus),
                 new PowerPreset("Electric", 1.5, PowerIds.Conduction, PowerIds.ArcReach, PowerIds.BoostBonus),
             };
         }

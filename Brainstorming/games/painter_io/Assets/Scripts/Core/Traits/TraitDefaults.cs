@@ -71,6 +71,9 @@ namespace PainterIO.Core
         /// <summary>Speed factor of a boosted player (a constant, not a setting).</summary>
         public const double BoostSpeedFactor = 1.3;
 
+        /// <summary>Rule v2.5: default radius (u) of the explosion of a Bomb bonus.</summary>
+        public const double BombRadius = 3.0;
+
         /// <summary>Seconds a bonus stays on the field before it vanishes.</summary>
         public const double BonusLifetime = 25.0;
 

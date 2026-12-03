@@ -9,7 +9,7 @@ namespace PainterIO.Tests
     public class ArcReachTraitTests
     {
         // Victim (player 0): home far away, trailing East on y = H from (-10, H) to (0, H). Attacker (player 1): leaves its
-        // land heading North on x = -5 + H from y = StartY. With reach R the cut happens when H - y(t) = R:
+        // domain heading North on x = -5 + H from y = StartY. With reach R the cut happens when H - y(t) = R:
         // t = (H - StartY - R) / 6 = 0.513 s for R = 0.882 (ArcReach 1.4) and 0.555 s for R = 0.63 (classic).
         private const double StartY = H - 0.882 - 6.0 * 0.513;
 

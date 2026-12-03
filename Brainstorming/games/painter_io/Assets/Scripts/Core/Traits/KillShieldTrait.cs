@@ -7,7 +7,7 @@ namespace PainterIO.Core
     /// KillShield: after a kill, the killer (alive after the group) is invincible until t_kill + Duration: enemy heads
     /// cannot cut its trail (the Simulation computes no Cut candidate on a shielded trail and re-checks it when applying a
     /// cut), and a spark already on its trail is extinguished at the kill instant. Its loop stays lost (PlayerState.
-    /// ExitWasCut stays set: the return captures nothing, Return.Chased = true). Territory loss to 0 cells still eliminates.
+    /// ExitWasCut stays set: the return captures nothing, Return.Chased = true). Domain loss to 0 cells still eliminates.
     /// A second kill during the shield extends it to the new t_kill + Duration. The shield ends exactly at its end time
     /// through the ShieldEnd candidate of section 6 (the Simulation emits ShieldEnded); after that the player is
     /// vulnerable again under the normal rules (a cut on a still running, already cut exit spawns a new spark).

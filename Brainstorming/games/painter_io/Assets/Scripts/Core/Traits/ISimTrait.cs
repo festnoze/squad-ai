@@ -81,7 +81,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v1.6: the victim's trail from its exit to the cut point P = PointAt(SCut) (the part that tied it to its
-        /// land), copied before the elimination cleared the trail. Set only in single-domain rounds, else null.
+        /// domain), copied before the elimination cleared the trail. Set only in single-domain rounds, else null.
         /// </summary>
         internal List<Vec2d> VictimPrefix;
     }
@@ -92,7 +92,7 @@ namespace PainterIO.Core
     /// a player, so "alive after step b" = "alive after the group"), the Simulation calls OnKill once per kill whose killer
     /// is alive, in elimination order (ascending victim index), and for each kill every attached kill trait in TraitId order.
     /// Kills whose killer is dead or was eliminated in the same group get no call (their cells stay neutral, R13). A
-    /// TerritoryLost elimination is never a kill. Simulation.TraitTime is the group time. Events added to 'raised' are
+    /// DomainLost elimination is never a kill. Simulation.TraitTime is the group time. Events added to 'raised' are
     /// emitted right after the call, in list order. A kill trait may change the killer's state and the victim's freed
     /// cells; the next candidate computation (section 6, uCur = uG) sees the result, so for example an inherited cell under
     /// the killer's trailing head returns it at that instant through the normal state check.

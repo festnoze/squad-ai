@@ -2,8 +2,8 @@
 // First version by B0b (editor and shader tooling); owned by B1 (liquid render) since wave B. BI (wave B-2) added the
 // biome globals (_PIO_RevealTime, _PIO_RevealTexel, _PIO_Now, _PIO_SecondaryColors, _PIO_BiomeParams). LIQ (wave B-2)
 // owns it now and retuned PIO_ShadeLiquid; the fire and electric graphs include this file, so every global and both
-// function signatures stay as they are (additions only). Wave D liq-drop added the dome field (_PIO_TerritoryDome,
-// _PIO_TerritoryDomeTexel, PIO_DOME_*), read only by TerritoryBlur and LiquidComposite.
+// function signatures stay as they are (additions only). Wave D liq-drop added the dome field (_PIO_DomainDome,
+// _PIO_DomainDomeTexel, PIO_DOME_*), read only by DomainBlur and LiquidComposite.
 //
 // Rules:
 // - This file is the ONLY place that declares the _PIO_* globals. A _PIO_* global is never a Shader Graph property and
@@ -24,16 +24,16 @@
 // Globals (set from C# with Shader.SetGlobal* or CommandBuffer.SetGlobal*; an unset global reads as 0).
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Territory field, world space over _PIO_ArenaRect (TerritoryField, B1).
-TEXTURE2D(_PIO_TerritoryField);    SAMPLER(sampler_PIO_TerritoryField);    // RGBA: t_i per player channel
-TEXTURE2D(_PIO_TerritoryHeight);   SAMPLER(sampler_PIO_TerritoryHeight);   // (H_T, dH_T/dx, dH_T/dy, max t), world units
-float4 _PIO_TerritoryTexel;        // (1/w, 1/h, w, h) of the territory field and height textures
+// Domain field, world space over _PIO_ArenaRect (DomainField, B1).
+TEXTURE2D(_PIO_DomainField);    SAMPLER(sampler_PIO_DomainField);    // RGBA: t_i per player channel
+TEXTURE2D(_PIO_DomainHeight);   SAMPLER(sampler_PIO_DomainHeight);   // (H_T, dH_T/dx, dH_T/dy, max t), world units
+float4 _PIO_DomainTexel;        // (1/w, 1/h, w, h) of the domain field and height textures
 float4 _PIO_ArenaRect;             // (minX, minY, sizeX, sizeY) = (-32, -32, 64, 64)
-float _PIO_TerritoryUnorm;         // B1: 1 when the field and height RTs fell back to R8G8B8A8_UNorm (contract 19):
+float _PIO_DomainUnorm;         // B1: 1 when the field and height RTs fell back to R8G8B8A8_UNorm (contract 19):
                                    // the height texture then stores (H / h0, dH/dx and dH/dy remapped by
                                    // PIO_GRAD_RANGE, max t); 0 with half-float RTs (raw world units)
 
-// Territory blur passes (TerritoryBlur.shader, procedural full-screen triangle).
+// Domain blur passes (DomainBlur.shader, procedural full-screen triangle).
 TEXTURE2D(_PIO_BlurSource);        SAMPLER(sampler_PIO_BlurSource);
 float4 _PIO_BlurTexel;             // (1/w, 1/h, w, h) of _PIO_BlurSource
 
@@ -52,7 +52,7 @@ float4 _PIO_Colors[4];             // linear RGB of each sim player's displayed 
 float4 _PIO_PlayerFade;            // per player channel: 1 visible, fades to 0 on evaporation
 float4 _PIO_ShadowOffset;          // xy = 0.12 * normalize(L.xy) = (-0.072, 0.096) u (toward the light); zw unused
 float4 _PIO_Quality;               // x = specular lobes (1 or 2), y = shadow taps on (0 or 1),
-                                   // z = bicubic territory (0 or 1), w = central differences (0 or 1)
+                                   // z = bicubic domain (0 or 1), w = central differences (0 or 1)
 
 // Table (B1 additions).
 float4 _PIO_GroundColor;           // linear RGB of the arena ground (Palette.Background)
@@ -60,7 +60,7 @@ float4 _PIO_OutsideColor;          // linear RGB outside the arena (Palette.Outs
 float4 _PIO_ArenaShape;            // (half size, corner radius, country mask enabled, 0)
 float4 _PIO_Time;                  // x = seconds since the current session started (unscaled), wraps at 4096 s; yzw unused
 
-// Biomes (contract 25.2; set by BI's TerritoryField and LiquidRenderer, shared by every biome's composite).
+// Biomes (contract 25.2; set by BI's DomainField and LiquidRenderer, shared by every biome's composite).
 TEXTURE2D(_PIO_RevealTime);        SAMPLER(sampler_PIO_RevealTime);        // R: visual clock time each cell was last revealed
                                    // or changed owner (512 x 512 RHalf over _PIO_ArenaRect, bilinear); -1000 for cells
                                    // present at session start. Front age = _PIO_Now - reveal (rolling epoch: only the
@@ -70,26 +70,33 @@ float _PIO_Now;                    // the same clock now (stops in pause, slows 
 float4 _PIO_SecondaryColors[4];    // linear RGB per sim player: the biome's secondary color (fire hot core, neon core, liquid tint)
 float4 _PIO_BiomeParams;           // free per-biome parameters (BiomeTheme.ShaderParams)
 
-// Dome field (wave D liq-drop, contract 28 F2; built by TerritoryField in the same scissored command buffer as the
-// territory blur). A much wider Gaussian of the visual mask (sigma 0.8 u, blurred on a 256 x 256 grid, published at the
+// Dome field (wave D liq-drop, contract 28 F2; built by DomainField in the same scissored command buffer as the
+// domain blur). A much wider Gaussian of the visual mask (sigma 0.8 u, blurred on a 256 x 256 grid, published at the
 // mask size over _PIO_ArenaRect, bilinear): it keeps rising over 1.5 - 2 u inside a large puddle, so LiquidComposite
 // shades each puddle as one domed drop while the narrow fields keep its edge sharp.
-TEXTURE2D(_PIO_TerritoryDome);     SAMPLER(sampler_PIO_TerritoryDome);     // x = t_dome (max over the channels),
+TEXTURE2D(_PIO_DomainDome);     SAMPLER(sampler_PIO_DomainDome);     // x = t_dome (max over the channels),
                                    // yz = dt_dome/dx, dt_dome/dy per world unit, w = t_dome sampled
                                    // PIO_DOME_SHADOW_REACH toward the key light (the soft contact shadow source)
-float4 _PIO_TerritoryDomeTexel;    // (1/w, 1/h, w, h) of _PIO_TerritoryDome
+float4 _PIO_DomainDomeTexel;    // (1/w, 1/h, w, h) of _PIO_DomainDome
 
-// Biome traits (wave D-2 traits-fx, docs/BIOME_TRAITS.md sections 5 and 7; set by TerritoryField, read by the three
+// Biome traits (wave D-2 traits-fx, docs/BIOME_TRAITS.md sections 5 and 7; set by DomainField, read by the three
 // composites). An unset global reads as 0, which turns every trait effect off.
 // - Scorched ground (ScorchedEarth): the scorch level of each cell (1 = scorched, fading to 0 over the last
 //   PIO_SCORCH_FADE seconds) is the G channel of _PIO_RevealTime (an RG texture since wave D-2), so LiquidComposite and
 //   ElectricComposite read it from the reveal fetch they already make and the 12.2 item 4 fetch budgets are unchanged.
 //   This stands for the "_PIO_ScorchMask" of BIOME_TRAITS 5 (same grid, same meaning, same fade).
 float _PIO_ScorchOn;               // 1 while at least one cell is scorched (gates FireComposite's scorch fetch), else 0
-// - Propagation (TerritoryGrew): a slow, subtle edge front. Per sim player channel, an envelope in [0, 1] that rises in
-//   about 0.15 s when that player's territory grows and decays over about 1.2 s; each composite draws its own soft edge
+// - Propagation (DomainGrew): a slow, subtle edge front. Per sim player channel, an envelope in [0, 1] that rises in
+//   about 0.15 s when that player's domain grows and decays over about 1.2 s; each composite draws its own soft edge
 //   accent with it (liquid creep, flames licking a little higher, rim crackle). Never as bright as a capture front.
 float4 _PIO_GrowPulse;
+
+// Ground picture (2026-12-02; set by LiquidRenderer from GroundPictures, read by the three composites through
+// PIO_GroundPicture of CountryDistance.hlsl): an optional repeatable picture of the free ground (what no domain covers),
+// in place of the biome's procedural ground. World mapped, so it never slides under the camera.
+TEXTURE2D(_PIO_GroundTex);         SAMPLER(sampler_PIO_GroundTex);         // sRGB picture, repeat, mip mapped
+float4 _PIO_GroundTexParams;       // x = 1 while a picture is set (0: the biome's own ground), y = tiles per world unit,
+                                   // z = brightness factor, w = side of the picture in texels (for the mip level)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Constants
@@ -105,9 +112,9 @@ float4 _PIO_GrowPulse;
 // Gaussian edge of sigma 0.8 u peaks at 0.5 per u) and the distance toward the light (-0.6, 0.8) of its shadow sample.
 #define PIO_DOME_GRAD_RANGE 1.0
 #define PIO_DOME_SHADOW_REACH 0.32
-// Biome traits (wave D-2): seconds over which a scorched cell fades out before its scorch ends (TerritoryField writes
+// Biome traits (wave D-2): seconds over which a scorched cell fades out before its scorch ends (DomainField writes
 // the faded level, this is for reference), and the Gaussian sigmas, in world units, of the edge profiles the composites
-// rebuild where a territory reaches the border of the grid (_PIO_ArenaRect): with Propagation a puddle may reach the
+// rebuild where a domain reaches the border of the grid (_PIO_ArenaRect): with Propagation a puddle may reach the
 // arena rim, and the clamped fields would otherwise smear it past the rim. Narrow field, relief field, dome field.
 #define PIO_SCORCH_FADE 2.0
 #define PIO_WALL_SIGMA_NARROW 0.16

@@ -37,7 +37,7 @@
     "home_arrow": "HomeArrow NearestOwned radius 100 u -> max(100, CoverRadius). CameraRig.HomeSearchRadius 40 u (framing only) unchanged.",
     "render": {
       "TerritoryField": "Already allocated from the grid size at Bind (VisualMask, PocketMask, RevealTime, ping A/B/C, field, height, dome, dome H/V) and published _PIO_ArenaRect from the grid. Added the MaxFieldSide cap on the x2 field/height upsample.",
-      "LiquidSurface": "Static [-40, 40]^2 quad (did not cover a x5 arena) -> FitArena(max(40, half + 8)).",
+      "DomainArea": "Static [-40, 40]^2 quad (did not cover a x5 arena) -> FitArena(max(40, half + 8)).",
       "LiquidRenderer": "_PIO_ArenaShape static default used Tuning (frame globals already used the session arena) -> bound arena; country border distance texture fixed 384^2 (0.37 u texels at x5) -> 6 texels per u, 858^2 at x5, saturated blocks skipped.",
       "shaders": "Composites (Liquid, Fire, Electric) and CountryDistance.hlsl read _PIO_ArenaRect, _PIO_ArenaShape and the published texel sizes: no 32 / 64 / 512 constant. TerritoryBlur passes take _PIO_BlurTexel and work at any field scale. No change needed.",
       "ActorFieldCamera": "Covers the camera view rect: independent of the arena.",
@@ -64,7 +64,7 @@
     "Assets/Scripts/Runtime/UI/SettingsPanel.cs (Country size row)",
     "Assets/Scripts/Runtime/Render/TerritoryField.cs (MaxFieldSide, FieldScaleInUse)",
     "Assets/Scripts/Runtime/Render/LiquidRenderer.cs (FitArena call, _PIO_ArenaShape, country distance texture size and block skip)",
-    "Assets/Scripts/Runtime/Render/LiquidSurface.cs (FitArena)",
+    "Assets/Scripts/Runtime/Render/DomainArea.cs (FitArena)",
     "Assets/Scripts/Runtime/View/CameraRig.cs (ArenaHalfOf, clamp, debug overlay)",
     "Assets/Scripts/Runtime/Actors/HomeArrow.cs (search radius)",
     "Assets/Tests/EditMode/Core/CountryScaleTests.cs (new)",

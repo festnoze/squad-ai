@@ -1,5 +1,5 @@
 // Bot AI v2 (docs/BOT_AI_V2.md, simplified build): smoke tests. Bot-only rounds with the four archetypes must run without
-// exception, grow the territory, be deterministic from the seed, and the presets must follow the personality table.
+// exception, grow the domain, be deterministic from the seed, and the presets must follow the personality table.
 using System;
 using System.Text;
 using NUnit.Framework;
@@ -55,10 +55,10 @@ namespace PainterIO.Tests
                           .Append(" decisions=").Append(bots[i].Decisions).Append("; ");
                 }
                 report.AppendLine();
-                Assert.Greater(totalCaptures, 3, "the bots capture land, seed " + seed);
+                Assert.Greater(totalCaptures, 3, "the bots grow their domains, seed " + seed);
                 int owned = 0;
                 for (int i = 0; i < Lineup.Length; i++) owned += sim.Players[i].OwnedCells(sim.Grid);
-                Assert.Greater(owned, Lineup.Length * start, "total territory grew, seed " + seed);
+                Assert.Greater(owned, Lineup.Length * start, "total domain grew, seed " + seed);
             }
             TestContext.WriteLine(report.ToString());
             TestContext.WriteLine("total cuts " + cuts + ", kills " + kills);

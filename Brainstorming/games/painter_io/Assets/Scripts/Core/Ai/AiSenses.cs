@@ -12,7 +12,7 @@ namespace PainterIO.Core
         internal const int SectorHalfRays = 4;
         internal const double SectorRadialStep = 1.0;
 
-        /// <summary>Holes in the own land shorter than this along the ray (rim notches, one-cell gaps) are not an edge.</summary>
+        /// <summary>Holes in the own domain shorter than this along the ray (rim notches, one-cell gaps) are not an edge.</summary>
         internal const double MinEdgeRun = 1.0;
 
         /// <summary>
@@ -213,7 +213,7 @@ namespace PainterIO.Core
             PlayerState player = view.Player(index);
             SimConfig config = view.Config;
             double dt = config.Dt;
-            double speed = config.PawnSpeed * view.MoveSpeedMultiplier(index);   // the bot's real speed (its difficulty handicap included)
+            double speed = view.AwaySpeedOf(index);   // the bot's real trailing speed (its difficulty handicap and, rule v2.8, its away speed included)
             Vec2d position = player.Pos;
             projected.Heading = player.Heading;
             projected.DesiredHeading = desired;

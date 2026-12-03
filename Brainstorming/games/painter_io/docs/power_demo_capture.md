@@ -36,6 +36,11 @@ Le facteur ×2,5 est propre à la capture de conduction. Lance le joueur avec `-
 `-powerdemorules` dans l'exemple ci-dessus, puis encode le dossier de capture et son `capture.log` avec `python
 tools/encode_power_effect_demos.py $captureDir Assets/Resources/PowerDemos`.
 
+`SeveredTerritory` (refaite le 2026-12-02) montre la règle « au preneur » : le morceau coupé clignote puis prend la
+couleur de celui qui l'a coupé. Elle se capture dans l'éditeur, sans construire le joueur, avec le test outil
+`PowerDemoTool_SeveredDomain` (variable d'environnement `PIO_DEMO_CAPTURE` = dossier de sortie, voir
+`Assets/Tests/PlayMode/PowerDemoToolTests.cs`), puis s'encode avec la commande ffmpeg ci-dessous et `-crf 18`.
+
 Après vérification des événements et des images, les autres PNG peuvent être
 encodés en H.264, sans audio et avec les métadonnées BT.709, par exemple :
 

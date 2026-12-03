@@ -3,7 +3,7 @@
 //
 // Geometry conventions used by the tests (contract 10.0 item 2): the grid has Origin -32 and CellSize 0.125, so the
 // cell-center lines are at n + 0.0625 (H) for integer n and every integer coordinate is a cell edge. Axis-aligned paths
-// run on cell-center lines; rectangle territories have integer bounds, so their borders lie on cell edges.
+// run on cell-center lines; rectangle domains have integer bounds, so their borders lie on cell edges.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,7 +41,7 @@ namespace PainterIO.Tests
         public static Vec2d V(double x, double y) => new Vec2d(x, y);
 
         // ------------------------------------------------------------------------------------------------------------
-        // Territory painting.
+        // Domain painting.
 
         /// <summary>Sets owner on every cell whose center lies in [x0, x1] x [y0, y1] (Void cells are ignored by Set).</summary>
         public static void FillRect(OwnerGrid g, byte owner, double x0, double y0, double x1, double y1)
@@ -109,13 +109,16 @@ namespace PainterIO.Tests
         // ------------------------------------------------------------------------------------------------------------
         // Simulation builder.
 
-        /// <summary>Builds a Simulation from players added in index order, each with its own territory painter.</summary>
+        /// <summary>Builds a Simulation from players added in index order, each with its own domain painter.</summary>
         public sealed class SimBuilder
         {
             public readonly SimConfig Config;
             public int HumanIndex = -1;
             public Vec2d? ForcedRingPos;
             public Vec2d? ForcedBonusPos;
+            public CollectibleSpec[] Collectibles;        // rule v2.6 (null = none)
+            public double[] StartBoostSeconds;            // rule v2.6 (null = none)
+            public double[] StartShieldSeconds;           // rule v2.6 (null = none)
             private readonly List<Vec2d> starts = new List<Vec2d>();
             private readonly List<double> headings = new List<double>();
             private readonly List<IController> controllers = new List<IController>();
@@ -128,13 +131,13 @@ namespace PainterIO.Tests
 
             public int Count => starts.Count;
 
-            /// <summary>Player with a rectangle territory (cells whose center lies inside). Returns its index.</summary>
+            /// <summary>Player with a rectangle domain (cells whose center lies inside). Returns its index.</summary>
             public int AddRect(double x0, double y0, double x1, double y1, Vec2d start, double heading, IController controller)
             {
                 return Add(start, heading, controller, (g, id) => FillRect(g, id, x0, y0, x1, y1));
             }
 
-            /// <summary>Player with a disc territory. Returns its index.</summary>
+            /// <summary>Player with a disc domain. Returns its index.</summary>
             public int AddDisc(Vec2d center, double radius, Vec2d start, double heading, IController controller)
             {
                 return Add(start, heading, controller, (g, id) => g.FillDisc(center, radius, id));
@@ -163,13 +166,16 @@ namespace PainterIO.Tests
                     PlayerCount = starts.Count,
                     StartPositions = starts.ToArray(),
                     StartHeadings = headings.ToArray(),
-                    Territory = g =>
+                    Domain = g =>
                     {
                         for (int i = 0; i < paint.Length; i++) paint[i](g, (byte)(i + 1));
                     },
                     HumanIndex = HumanIndex,
                     ForcedRingPos = ForcedRingPos,
                     ForcedBonusPos = ForcedBonusPos,
+                    Collectibles = Collectibles,
+                    StartBoostSeconds = StartBoostSeconds,
+                    StartShieldSeconds = StartShieldSeconds,
                 };
                 return new Simulation(Config, controllers.ToArray(), setup);
             }

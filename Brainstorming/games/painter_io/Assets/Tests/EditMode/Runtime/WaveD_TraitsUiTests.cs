@@ -41,7 +41,7 @@ namespace PainterIO.Tests
         [Test]
         public void Options_CountryDifficultyAndCameraZoom()
         {
-            Assert.AreEqual(1, CountryScale.Default);
+            Assert.AreEqual(2, CountryScale.Default, "x2 by default since 2026-12-02");
             Assert.IsTrue(SaveData.DefaultAutoZoomOn);
             SaveData.AutoZoomOn = true;
             Assert.IsTrue(SaveData.AutoZoomOn);
@@ -223,8 +223,8 @@ namespace PainterIO.Tests
                 }
             }
             foreach (PowerDef d in PowerSettings.All) Assert.IsTrue(TraitIcons.PowerHasOwnShape(d.Id), d.Id + " has its own icon");
-            Assert.AreEqual("Compétences", Strings.Get("menu.powers", Fr));   // rule v2.1: powers are called skills
-            Assert.AreEqual("Skills", Strings.Get("menu.powers", En));
+            Assert.AreEqual("Admin", Strings.Get("menu.powers", Fr));   // the menu button of the skills page reads "Admin" since 2026-12-02
+            Assert.AreEqual("Admin", Strings.Get("menu.powers", En));
         }
 
         [Test]
@@ -265,7 +265,8 @@ namespace PainterIO.Tests
             {
                 EuropeProgress.RecordWin("FR");
                 Strings.Language = Strings.French;
-                SaveData.SoundOn = false;
+                SaveData.MusicVolume = 0.3f;
+                SaveData.SfxVolume = 0f;
                 SaveData.Wins = 7;
                 SaveData.TutExitDone = true;
                 SaveData.AutoZoomOn = false;
@@ -292,12 +293,15 @@ namespace PainterIO.Tests
                 Assert.IsFalse(ui.Settings.ResetConfirmationOpen);
                 Assert.AreEqual(1, EuropeProgress.Current.WonCount);
                 Assert.AreEqual(75, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent));
-                Assert.IsFalse(SaveData.SoundOn);
+                Assert.AreEqual(0.3f, SaveData.MusicVolume, 1e-5f);
+                Assert.AreEqual(0f, SaveData.SfxVolume, 1e-5f);
 
                 reset.onClick.Invoke();
                 confirm.onClick.Invoke();
                 Assert.IsFalse(ui.Settings.ResetConfirmationOpen);
                 Assert.AreEqual(0, EuropeProgress.Current.WonCount);
+                Assert.AreEqual(SaveData.DefaultMusicVolume, SaveData.MusicVolume, 1e-5f);
+                Assert.AreEqual(SaveData.DefaultSfxVolume, SaveData.SfxVolume, 1e-5f);
                 Assert.IsTrue(SaveData.SoundOn);
                 Assert.AreEqual(7, SaveData.Wins);
                 Assert.IsTrue(SaveData.TutExitDone);
@@ -324,8 +328,14 @@ namespace PainterIO.Tests
             {
                 PowersPanel page = ui.Powers;
                 Assert.IsNotNull(page);
-                Assert.AreEqual(PowerSettings.All.Count, page.Rows.Count, "every power is listed");
-                for (int i = 0; i < page.Rows.Count; i++) Assert.AreSame(PowerSettings.All[i], page.Rows[i].Def);
+                // Every power is listed, but the round settings (round time, country size): those are in the Options panel.
+                var listed = new System.Collections.Generic.List<PowerDef>();
+                foreach (PowerDef def in PowerSettings.All) if (PowerSettings.OnPage(def)) listed.Add(def);
+                Assert.AreEqual(PowerSettings.All.Count - 2, listed.Count);
+                Assert.IsFalse(PowerSettings.OnPage(PowerSettings.Get(PowerIds.RoundDuration)));
+                Assert.IsFalse(PowerSettings.OnPage(PowerSettings.Get(PowerIds.CountryScale)));
+                Assert.AreEqual(listed.Count, page.Rows.Count, "every power of the page is listed");
+                for (int i = 0; i < page.Rows.Count; i++) Assert.AreSame(listed[i], page.Rows[i].Def);
                 Assert.IsNotNull(page.Scroll);
                 Assert.IsTrue(page.Scroll.vertical);
                 Assert.IsFalse(page.Scroll.horizontal);
@@ -373,15 +383,14 @@ namespace PainterIO.Tests
                 page.Relabel();
                 Assert.AreEqual(PowerSettings.FormatValue(turn, PowerSettings.GetValue(PowerIds.Inertia, PowerIds.TurnRateDeg)), inertia.NumberText(0));
 
-                // A choice row (severed territory) and the external rows (round time, country size) use their segments.
-                PowerRowView severed = page.Rows[IndexOf(page, PowerIds.SeveredTerritory)];
+                // A choice row (severed domain) uses its segments.
+                PowerRowView severed = page.Rows[IndexOf(page, PowerIds.SeveredDomain)];
                 Assert.IsNotNull(severed.Segments);
                 Assert.IsNull(severed.Switch, "a choice has no switch");
-                PowerSettings.SetChoice(PowerIds.SeveredTerritory, 2);
+                PowerSettings.SetChoice(PowerIds.SeveredDomain, 2);
                 page.Relabel();
                 Assert.AreEqual(2, severed.Segments.Selected);
-                Assert.AreEqual(PowerSettings.GetChoice(PowerIds.RoundDuration), page.Rows[IndexOf(page, PowerIds.RoundDuration)].Segments.Selected);
-                Assert.AreEqual(PowerSettings.GetChoice(PowerIds.CountryScale), page.Rows[IndexOf(page, PowerIds.CountryScale)].Segments.Selected);
+
 
                 // Spark speed and bot difficulty have a value and no switch (no Auto mode).
                 PowerRowView spark = page.Rows[IndexOf(page, PowerIds.SparkSpeed)];
@@ -426,8 +435,8 @@ namespace PainterIO.Tests
                 string name = Strings.PlayerName(victim, h);
                 hud.OnSimEvent(s, new SimEvent { Type = SimEventType.Eliminated, Player = victim, Other = h, Cause = EliminationCause.Spark, Time = 10.0 }, false);
                 Assert.AreEqual(Strings.Format("toast.spark_kill", name), hud.CurrentToast);
-                hud.OnSimEvent(s, new SimEvent { Type = SimEventType.TerritoryInherited, Player = h, Other = victim, Time = 10.0, Cells = new[] { 1, 2, 3 } }, false);
-                Assert.AreEqual(Strings.Format("toast.inherit", name), hud.CurrentToast, "the land reward replaces the kill toast");
+                hud.OnSimEvent(s, new SimEvent { Type = SimEventType.DomainInherited, Player = h, Other = victim, Time = 10.0, Cells = new[] { 1, 2, 3 } }, false);
+                Assert.AreEqual(Strings.Format("toast.inherit", name), hud.CurrentToast, "the domain reward replaces the kill toast");
                 Assert.IsNull(hud.CurrentToastSub);
                 hud.OnSimEvent(s, new SimEvent { Type = SimEventType.SpeedBoosted, Player = h, Other = victim, Time = 10.0, Value = 1.1 }, false);
                 hud.OnSimEvent(s, new SimEvent { Type = SimEventType.ShieldStarted, Player = h, Other = victim, Time = 10.0, Value = 13.0 }, false);

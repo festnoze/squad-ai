@@ -1,0 +1,85 @@
+// Display texts of the bonus level (docs/BONUS_LEVEL_PLAN.md section 9, rule v2.7), French and English together, merged
+// into Strings by its static constructor (as SkillTreeTexts). Every "bonus.*" key lives here, never in Strings.cs: the
+// bonus level HUD and its intro card (BonusLevelHud), the post-level screen (BonusSummaryScreen), the coin shop
+// (BonusShopPanel, also in the CONVERTIR popup of SkillTreeScreen) and the start stock line of the country screen
+// (EuropeScreen). The currency of the level is the "pièce" / "coin", never to be confused with the skill "crédit".
+using System.Collections.Generic;
+
+namespace PainterIO.Runtime
+{
+    public static class BonusLevelTexts
+    {
+        private static readonly Dictionary<string, string> fr = new Dictionary<string, string>();
+        private static readonly Dictionary<string, string> en = new Dictionary<string, string>();
+
+        static BonusLevelTexts()
+        {
+            // The currency: "12 pièces" (Strings.Count: French 0 and 1 are singular).
+            Text("bonus.coins.one", "{0} pièce", "{0} coin");
+            Text("bonus.coins.other", "{0} pièces", "{0} coins");
+
+            // Intro card (shown while the level waits at its ready gate). {0} = the length of the level in seconds.
+            Text("bonus.intro.title", "NIVEAU BONUS", "BONUS LEVEL");
+            Text("bonus.intro.text", "Ramasse un maximum de pièces en {0} s !", "Grab as many coins as you can in {0} s!");
+            Text("bonus.intro.use", "Échange-les ensuite contre des crédits ou des bonus.", "Then trade them for credits or bonuses.");
+            Text("bonus.intro.swipe", "Glisse pour commencer", "Swipe to start");
+            // The kind of the level (BonusLevelRules.KindOf), under the intro card's title: its name and a one-line tip.
+            Text("bonus.kind.race", "COURSE", "RACE");
+            Text("bonus.kind.race_tip", "Suis les lignes de pièces sans en sortir.", "Follow the coin lines without leaving them.");
+            Text("bonus.kind.hunt", "CHASSE AU TRÉSOR", "TREASURE HUNT");
+            Text("bonus.kind.hunt_tip", "Trouve les cachettes : les petites pistes y mènent.", "Find the caches: the thin trails lead to them.");
+            Text("bonus.kind.mixed", "COURSE AU TRÉSOR", "TREASURE RACE");
+            Text("bonus.kind.mixed_tip", "Suis les lignes : elles mènent aux cachettes.", "Follow the lines: they lead to the caches.");
+
+            // HUD counter: the coins collected in this level.
+            Text("bonus.hud.coins", "{0}", "{0}");
+
+            // Post-level screen.
+            Text("bonus.summary.title", "Niveau bonus terminé !", "Bonus level complete!");
+            Text("bonus.summary.gain.one", "+{0} pièce", "+{0} coin");
+            Text("bonus.summary.gain.other", "+{0} pièces", "+{0} coins");
+            Text("bonus.summary.none", "Aucune pièce cette fois", "No coin this time");
+            Text("bonus.summary.kept", "Les pièces non dépensées sont conservées.", "Unspent coins are kept.");
+            Text("bonus.summary.next", "CONTINUER", "CONTINUE");
+
+            // Shop (BonusShopPanel). {0} of wallet = "125 pièces" (bonus.coins).
+            Text("bonus.shop.wallet", "Tu as {0}", "You have {0}");
+            Text("bonus.shop.credit.one", "{0} crédit", "{0} credit");
+            Text("bonus.shop.credit.other", "{0} crédits", "{0} credits");
+            Text("bonus.shop.credit_detail", "À dépenser dans l’arbre de compétences", "To spend in the skill tree");
+            Text("bonus.shop.speed", "Vitesse : {0} s", "Speed: {0} s");
+            Text("bonus.shop.shield", "Immunité : {0} s", "Immunity: {0} s");
+            Text("bonus.shop.next_round", "au début de la prochaine manche", "at the start of your next round");
+            // Why an offer cannot be bought: coins missing ({0} = how many), the stock would pass its cap ({0} = the cap in s).
+            Text("bonus.shop.missing.one", "Il te manque {0} pièce", "{0} more coin needed");
+            Text("bonus.shop.missing.other", "Il te manque {0} pièces", "{0} more coins needed");
+            Text("bonus.shop.full", "Stock plein ({0} s max)", "Stock full ({0} s max)");
+            Text("bonus.shop.unavailable", "Indisponible", "Unavailable");
+            // The start stock waiting for the next country round ({0} boost seconds, {1} shield seconds).
+            Text("bonus.shop.stock", "Au départ : vitesse {0} s · immunité {1} s", "At the start: speed {0} s · immunity {1} s");
+            Text("bonus.shop.stock_boost", "Au départ : vitesse {0} s", "At the start: speed {0} s");
+            Text("bonus.shop.stock_shield", "Au départ : immunité {0} s", "At the start: immunity {0} s");
+            // The shop popup of the skill tree.
+            Text("bonus.shop.title", "CONVERTIR TES PIÈCES", "CONVERT YOUR COINS");
+            Text("bonus.shop.close", "FERMER", "CLOSE");
+
+            // Skill tree (SkillTreeScreen): the button next to the wallet that opens the shop popup.
+            Text("bonus.tree.convert", "CONVERTIR", "CONVERT");
+
+            // Country screen (EuropeScreen, Flow agent): the stock line under the difficulty line ({0} boost seconds,
+            // {1} shield seconds).
+            Text("bonus.europe.stock", "Bonus de départ : vitesse {0} s · bouclier {1} s", "Starting bonus: speed {0} s · shield {1} s");
+            Text("bonus.europe.stock_boost", "Bonus de départ : vitesse {0} s", "Starting bonus: speed {0} s");
+            Text("bonus.europe.stock_shield", "Bonus de départ : bouclier {0} s", "Starting bonus: shield {0} s");
+        }
+
+        /// <summary>The French (0) or English (1) texts.</summary>
+        public static IReadOnlyDictionary<string, string> Texts(int language) => language == Strings.English ? en : fr;
+
+        private static void Text(string key, string french, string english)
+        {
+            fr[key] = french;
+            en[key] = english;
+        }
+    }
+}

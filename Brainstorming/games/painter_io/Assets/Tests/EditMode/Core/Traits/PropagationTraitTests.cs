@@ -72,8 +72,8 @@ namespace PainterIO.Tests
             SimEvent found = null;
             foreach (SimEvent e in sim.LastEvents)
             {
-                if (e.Type != SimEventType.TerritoryGrew || e.Player != player) continue;
-                Assert.IsNull(found, "one TerritoryGrew per player and instant");
+                if (e.Type != SimEventType.DomainGrew || e.Player != player) continue;
+                Assert.IsNull(found, "one DomainGrew per player and instant");
                 found = e;
             }
             return found;
@@ -99,7 +99,7 @@ namespace PainterIO.Tests
             RuleTraits traits = TraitTestKit.One(TraitId.Propagation, interval, rings);
             TraitTestKit.CrossRate("Propagation " + interval + " x " + rings, rate => TwoRects(rate, traits), 2.0 * interval + 0.5, run =>
             {
-                List<SimEvent> grew = run.Log.Of(SimEventType.TerritoryGrew);
+                List<SimEvent> grew = run.Log.Of(SimEventType.DomainGrew);
                 Assert.AreEqual(4, grew.Count, run.Rate + " Hz: two instants, one event per player each\n" + TraitTestKit.Dump(grew));
                 Assert.AreEqual(interval, grew[0].Time, 1e-12);
                 Assert.AreEqual(0, grew[0].Player);
@@ -118,7 +118,7 @@ namespace PainterIO.Tests
                 for (int i = 0; i < 2; i++)
                 {
                     SimEvent e = Grew(sim, i);
-                    Assert.IsNotNull(e, "TerritoryGrew of player " + i + " at instant " + instant);
+                    Assert.IsNotNull(e, "DomainGrew of player " + i + " at instant " + instant);
                     Assert.AreEqual(expected[i].ToArray(), e.Cells, "grown cells of player " + i + " at instant " + instant);
                 }
                 Assert.AreEqual(before0 + expected[0].Count, sim.Players[0].OwnedCells(sim.Grid));
@@ -128,7 +128,7 @@ namespace PainterIO.Tests
         [Test]
         public void Propagation_CellsClaimedByTwoPlayersStayNeutral()
         {
-            // Lands separated by one neutral cell column (centers x = -0.0625): both claim it, so it stays neutral.
+            // Domains separated by one neutral cell column (centers x = -0.0625): both claim it, so it stays neutral.
             var sb = new SimBuilder(60);
             sb.Config.Traits = TraitTestKit.One(TraitId.Propagation);
             sb.AddRect(-6, -3, -0.125, 3, V(-3, 0), 0.0, new HomeCirclerController(V(-3, 0)));
@@ -149,7 +149,7 @@ namespace PainterIO.Tests
 
         /// <summary>
         /// Player 0 owns [-10, -2] x [-4, 4]; it leaves East (1 u) and then shuttles North / South on x = -1.9375, the cell
-        /// column right next to its land, so at t = 4 its head is at (-1.9375, -0.4375) and its trail lies along its edge.
+        /// column right next to its domain, so at t = 4 its head is at (-1.9375, -0.4375) and its trail lies along its edge.
         /// Player 1 idles far away.
         /// </summary>
         private static Simulation EdgeShuttle(int rate, RuleTraits traits)
@@ -170,7 +170,7 @@ namespace PainterIO.Tests
                 Simulation sim = run.Sim;
                 Assert.AreEqual(0, run.Log.Count(SimEventType.Return, 0), run.Rate + " Hz: propagation never returns the player");
                 Assert.IsFalse(sim.Players[0].Home);
-                SimEvent grew = run.Log.Single(SimEventType.TerritoryGrew, 0);
+                SimEvent grew = run.Log.Single(SimEventType.DomainGrew, 0);
                 // The claimant's own trail raster and its 4-neighbours are excluded.
                 var raster = new CellMask(sim.Grid.Size);
                 GridRaster.RasterPolyline(sim.Grid, sim.Players[0].Trail.Points, raster);
@@ -195,15 +195,15 @@ namespace PainterIO.Tests
         [Test]
         public void Propagation_SkipsTheCellsUnderLiveHeads()
         {
-            // Player 1 (land far away) starts trailing on the column next to player 0's land and shuttles along it: at t = 4
-            // its head is at (-1.9375, 1.5625). Player 0 idles in its land.
+            // Player 1 (domain far away) starts trailing on the column next to player 0's domain and shuttles along it: at t = 4
+            // its head is at (-1.9375, 1.5625). Player 0 idles in its domain.
             var sb = new SimBuilder(60);
             sb.Config.Traits = TraitTestKit.One(TraitId.Propagation);
             sb.AddRect(-10, -4, -2, 4, V(-6, 0), 0.0, new HomeCirclerController(V(-6, 0)));
             sb.Add(V(-2 + H, -2.4375), North, Legs((North, 5), (South, 5), (North, 5), (South, 5), (North, 5)),
                    (g, id) => FillRect(g, id, 20, -3, 26, 3));
             Simulation sim = sb.Build();
-            Assert.IsFalse(sim.Players[1].Home, "custom start off its land: trailing");
+            Assert.IsFalse(sim.Players[1].Home, "custom start off its domain: trailing");
             byte[] before = StepTo(sim, 4.0);
             Vec2d head = sim.Players[1].Pos;
             AssertNear(V(-2 + H, 1.5625), head, 1e-9, "head at t = 4");
@@ -226,7 +226,7 @@ namespace PainterIO.Tests
         [Test]
         public void Propagation_SkipsScorchedCellsUntilTheScorchEnds()
         {
-            // Player 1's land touches player 0's; player 1 dies at t = 0.1. With ScorchedEarth its freed land cannot be grown
+            // Player 1's domain touches player 0's; player 1 dies at t = 0.1. With ScorchedEarth its freed land cannot be grown
             // into before t = 15.1; without it player 0 grows into it at t = 4.
             Func<RuleTraits, Simulation> make = traits =>
             {
@@ -246,7 +246,7 @@ namespace PainterIO.Tests
             };
             Simulation scorched = make(RuleTraits.Parse("Propagation;ScorchedEarth"));
             Simulation plain = make(TraitTestKit.One(TraitId.Propagation));
-            int[] column = TraitTestKit.RectCells(scorched.Grid, -2, -3.9, -1.9, 3.9);   // first column of the dead land
+            int[] column = TraitTestKit.RectCells(scorched.Grid, -2, -3.9, -1.9, 3.9);   // first column of the dead domain
             StepTo(scorched, 4.0);
             StepTo(plain, 4.0);
             Assert.IsFalse(scorched.Players[1].Alive);
@@ -271,7 +271,7 @@ namespace PainterIO.Tests
             RunUntilTime(sim, 9.0);
             Assert.IsTrue(sim.Ended);
             Assert.AreEqual(RoundEndReason.TimeUp, sim.Result.Reason);
-            List<SimEvent> grew = log.Of(SimEventType.TerritoryGrew);
+            List<SimEvent> grew = log.Of(SimEventType.DomainGrew);
             Assert.AreEqual(2, grew.Count, "only the t = 4 instant: at t = RoundDuration the scores are final\n" + log.Dump());
             foreach (SimEvent e in grew) Assert.AreEqual(4.0, e.Time, 1e-12);
         }

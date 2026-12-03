@@ -1,7 +1,7 @@
 // Rule v1.7 (contract 31): the conquest goal. The conquerable mask (what can really be owned), the threshold logic, and
 // scripted rounds that end by conquest on the default square arena and on a non-convex country polygon with a thin neck.
 // The scripted RimFollower makes short excursions along the border (it leans into the wall, so the border motion of R4
-// keeps its head on the inset line), each one closed by a return straight inward to its land, until the whole rim band
+// keeps its head on the inset line), each one closed by a return straight inward to its domain, until the whole rim band
 // is painted: this is the reachability proof that the goal shown as 100 % can be met by real captures.
 using System;
 using System.Collections.Generic;
@@ -265,7 +265,7 @@ namespace PainterIO.Tests
                 PlayerCount = 2,
                 StartPositions = new[] { V(-10, -10), V(0.0625, 0.0625) },
                 StartHeadings = new[] { East, East },
-                Territory = g =>
+                Domain = g =>
                 {
                     FillInner(g, 1, 2.0, null);
                     g.FillDisc(V(0.0625, 0.0625), 1.7, 2);
@@ -297,7 +297,7 @@ namespace PainterIO.Tests
                 PlayerCount = 1,
                 StartPositions = new[] { V(-10, -10) },
                 StartHeadings = new[] { East },
-                Territory = g => FillInner(g, 1, 2.0, c => c.Y < 19.0, arena),
+                Domain = g => FillInner(g, 1, 2.0, c => c.Y < 19.0, arena),
                 HumanIndex = -1,
             };
             var sim = new Simulation(config, new IController[] { new RimFollower() }, setup);

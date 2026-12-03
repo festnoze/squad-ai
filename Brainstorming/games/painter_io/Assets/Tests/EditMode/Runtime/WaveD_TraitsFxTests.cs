@@ -1,7 +1,7 @@
 // Owned by the wave D-2 traits-fx package (docs/BIOME_TRAITS.md sections 5 and 7.2: the generic trait visuals). EditMode
 // checks of:
-// - TerritoryField (CPU side, on the scripted demo round under a trait set): a Propagation ring is revealed as a slow
-//   creep (several angular steps over GrowSeconds, never all at once) with a _PIO_GrowPulse envelope; an inherited land
+// - DomainField (CPU side, on the scripted demo round under a trait set): a Propagation ring is revealed as a slow
+//   creep (several angular steps over GrowSeconds, never all at once) with a _PIO_GrowPulse envelope; an inherited domain
 //   (KillInheritance) is swept in the killer's color from the kill point after InheritDelaySeconds; scorched cells
 //   (ScorchedEarth) fade in, hold, fade out over the last 2 s and leave; a classic round touches none of it;
 // - the shader sources: no fetch added to any composite (the scorch rides the reveal fetch, FireComposite reuses the
@@ -55,18 +55,18 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // TerritoryField on the demo round.
+        // DomainField on the demo round.
 
         private sealed class Run : IDisposable
         {
             public readonly GameSession Session;
-            public readonly TerritoryField Field;
+            public readonly DomainField Field;
             public readonly List<SimEvent> Events = new List<SimEvent>();
 
             public Run(string traits)
             {
                 Session = DemoScenario.CreateSession(out _, null, RuleTraits.Parse(traits));
-                Field = new TerritoryField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
+                Field = new DomainField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
                 Field.Bind(Session);
                 Session.EventRaised += Field.OnSimEvent;
                 Session.EventRaised += e => Events.Add(e);
@@ -107,11 +107,11 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void WaveD2_TerritoryGrew_CreepsInSteps_WithAGrowPulse()
+        public void WaveD2_DomainGrew_CreepsInSteps_WithAGrowPulse()
         {
             using (var run = new Run("Propagation(4,1)"))
             {
-                Assert.IsTrue(run.StepUntil(e => e.Type == SimEventType.TerritoryGrew && e.Cells != null && e.Cells.Length > 100,
+                Assert.IsTrue(run.StepUntil(e => e.Type == SimEventType.DomainGrew && e.Cells != null && e.Cells.Length > 100,
                                             60 * 9, out SimEvent grew), "a Propagation ring of more than 100 cells");
                 int owner = grew.Player + 1;
                 int[] cells = grew.Cells;
@@ -124,7 +124,7 @@ namespace PainterIO.Tests
                 float pulse = run.Field.GrowPulse[grew.Player];
                 Assert.That(pulse, Is.GreaterThan(0.3f), "the grow pulse is up 0.2 s after the growth");
 
-                run.Step(Mathf.CeilToInt(TerritoryField.GrowSeconds * 60f) + 6);
+                run.Step(Mathf.CeilToInt(DomainField.GrowSeconds * 60f) + 6);
                 OwnerGrid g = run.Session.Sim.Grid;
                 var ages = new HashSet<int>();
                 int owned = 0, shown = 0;
@@ -139,17 +139,17 @@ namespace PainterIO.Tests
                 Assert.Greater(owned, 0);
                 Assert.AreEqual(owned, shown, "every grown cell still owned shows after GrowSeconds");
                 Assert.GreaterOrEqual(ages.Count, 3, "the creep reveals the ring in several steps");
-                run.Step(Mathf.CeilToInt(TerritoryField.GrowPulseSeconds * 60f));
+                run.Step(Mathf.CeilToInt(DomainField.GrowPulseSeconds * 60f));
                 Assert.AreEqual(0f, run.Field.GrowPulse[grew.Player], 1e-6f, "the pulse is over");
             }
         }
 
         [Test]
-        public void WaveD2_TerritoryInherited_SweepsTheKillersColorFromTheKillPoint()
+        public void WaveD2_DomainInherited_SweepsTheKillersColorFromTheKillPoint()
         {
             using (var run = new Run("KillInheritance(1,0)"))
             {
-                Assert.IsTrue(run.StepUntil(e => e.Type == SimEventType.TerritoryInherited, 60 * 16, out SimEvent inherited),
+                Assert.IsTrue(run.StepUntil(e => e.Type == SimEventType.DomainInherited, 60 * 16, out SimEvent inherited),
                               "the demo's fatal cut pays the killer");
                 int killer = inherited.Player + 1;
                 int[] cells = inherited.Cells;
@@ -158,7 +158,7 @@ namespace PainterIO.Tests
                 foreach (int c in cells) if (run.Field.VisualOwner(c) == killer) early++;
                 Assert.AreEqual(0, early, "nothing is taken before the sweep starts");
 
-                run.Step(Mathf.CeilToInt((TerritoryField.InheritDelaySeconds + TerritoryField.InheritMaxSeconds) * 60f) + 6);
+                run.Step(Mathf.CeilToInt((DomainField.InheritDelaySeconds + DomainField.InheritMaxSeconds) * 60f) + 6);
                 OwnerGrid g = run.Session.Sim.Grid;
                 float now = run.Field.RevealNow;
                 double cs = g.CellSize, org = g.Origin;
@@ -166,7 +166,7 @@ namespace PainterIO.Tests
                 foreach (int c in cells)
                 {
                     if (g.Cells[c] != killer) continue;
-                    Assert.AreEqual(killer, run.Field.VisualOwner(c), "the inherited land shows the killer's color");
+                    Assert.AreEqual(killer, run.Field.VisualOwner(c), "the inherited domain shows the killer's color");
                     double dx = org + (c % g.Size + 0.5) * cs - inherited.Point.X;
                     double dy = org + (c / g.Size + 0.5) * cs - inherited.Point.Y;
                     pairs.Add(new KeyValuePair<double, float>(Math.Sqrt(dx * dx + dy * dy), now - run.Field.RevealTimeOf(c)));
@@ -175,8 +175,8 @@ namespace PainterIO.Tests
                 pairs.Sort((a, b) => a.Key.CompareTo(b.Key));
                 float nearAge = pairs[0].Value, farAge = pairs[pairs.Count - 1].Value;
                 Assert.Greater(nearAge, farAge, "the sweep reaches the near cells first");
-                Assert.LessOrEqual(nearAge - farAge, TerritoryField.InheritMaxSeconds + 0.02f, "the sweep lasts at most InheritMaxSeconds");
-                Assert.GreaterOrEqual(nearAge - farAge, TerritoryField.InheritMinSeconds - 0.05f, "and at least InheritMinSeconds");
+                Assert.LessOrEqual(nearAge - farAge, DomainField.InheritMaxSeconds + 0.02f, "the sweep lasts at most InheritMaxSeconds");
+                Assert.GreaterOrEqual(nearAge - farAge, DomainField.InheritMinSeconds - 0.05f, "and at least InheritMinSeconds");
             }
         }
 
@@ -186,7 +186,7 @@ namespace PainterIO.Tests
             using (var run = new Run("ScorchedEarth(15,0)"))
             {
                 Assert.IsTrue(run.StepUntil(e => e.Type == SimEventType.Eliminated && e.Cells != null && e.Cells.Length > 0, 60 * 16,
-                                            out SimEvent eliminated), "the demo's fatal cut frees the victim's land");
+                                            out SimEvent eliminated), "the demo's fatal cut frees the victim's domain");
                 SimView view = run.Session.Sim.View;
                 int probe = -1;
                 foreach (int c in eliminated.Cells)
@@ -197,7 +197,7 @@ namespace PainterIO.Tests
                 }
                 Assert.GreaterOrEqual(probe, 0, "the freed land is scorched");
                 double end = view.ScorchEndTime(probe);
-                run.Step(Mathf.CeilToInt(TerritoryField.ScorchFadeInSeconds * 60f) + 4);
+                run.Step(Mathf.CeilToInt(DomainField.ScorchFadeInSeconds * 60f) + 4);
                 Assert.IsTrue(run.Field.ScorchActive, "_PIO_ScorchOn is set");
                 Assert.AreEqual(1f, Shader.GetGlobalFloat("_PIO_ScorchOn"), 1e-6f);
                 Assert.That(run.Field.ScorchOf(probe), Is.GreaterThan(0.9f), "fully scorched after the fade in");
@@ -288,7 +288,7 @@ namespace PainterIO.Tests
             {
                 Assert.IsTrue(Regex.IsMatch(code, @"#define\s+" + d + @"\s"), d);
             }
-            Assert.AreEqual(TerritoryField.ScorchFadeSeconds, ParseDefine(code, "PIO_SCORCH_FADE"), 1e-6f, "same fade as TerritoryField");
+            Assert.AreEqual(DomainField.ScorchFadeSeconds, ParseDefine(code, "PIO_SCORCH_FADE"), 1e-6f, "same fade as DomainField");
         }
 
         private static float ParseDefine(string code, string name)
@@ -361,7 +361,7 @@ namespace PainterIO.Tests
             string root = Application.dataPath;
             var files = new List<string>
             {
-                Path.Combine(root, "Scripts", "Runtime", "Render", "TerritoryField.cs"),
+                Path.Combine(root, "Scripts", "Runtime", "Render", "DomainField.cs"),
                 Path.Combine(root, "Scripts", "Runtime", "Actors", "TraitFxView.cs"),
                 Path.Combine(root, "Scripts", "Runtime", "Actors", "ActorViews.cs"),
                 Path.Combine(root, "Scripts", "Runtime", "Actors", "QuadBatch.cs"),

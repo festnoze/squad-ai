@@ -100,7 +100,7 @@ namespace PainterIO.Core
         }
 
         /// <summary>
-        /// Rule v1.6 (KillInheritance bridge, contract 30): the part [0, s] of the trail became territory. The trail now
+        /// Rule v1.6 (KillInheritance bridge, contract 30): the part [0, s] of the trail became domain. The trail now
         /// starts at PointAt(s) and keeps every later stored point (same last point, so the head bookkeeping of section 6 is
         /// unchanged); Epoch stays (same exit) and Dropped grows by s. Version changes (cut and lasso candidates computed on
         /// the old trail are dropped by their re-validation). No-op when s &lt;= 0 or the trail is empty; s beyond Length

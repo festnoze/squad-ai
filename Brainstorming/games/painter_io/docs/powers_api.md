@@ -50,7 +50,7 @@ keys, `BiomeTraitTable` or `RuleTraits` directly.
 | `Lasso` | Switch | Lasso | on | none |
 | `SparkSpeed` | ValueOnly | BaseRule | always | `Factor`: 1.4..3.0 step 0.1, 1.8 |
 | `BorderRide` | SwitchWithValues | BaseRule | ON | `Factor`: 1.5..5 step 0.5, 3.0; `Delay`: 0.5..3 step 0.5, 1.0 s |
-| `SeveredTerritory` | Choice | BaseRule | Neutral | options 0 Neutral, 1 Capturer, 2 Off |
+| `SeveredTerritory` (constant `PowerIds.SeveredDomain`, id string kept for saved data) | Choice | BaseRule | Neutral | options 0 Neutral, 1 Capturer, 2 Off |
 | `BridgeBand` | ValueOnly | BaseRule | always | `HalfWidth`: 0.2..1.0 step 0.05, 0.45 u |
 | `ConquestGoal` | SwitchWithValues | BaseRule | ON | `Share`: 0.2..1.0 step 0.05, 1.0 (a fraction, unit Percent) |
 | `RoundDuration` | Choice (external) | Round | 15 min | options 300 / 600 / 900 s (index 0..2), stored in `SaveData.RoundSeconds` |
@@ -69,8 +69,8 @@ bool on = PowerSettings.IsOn(PowerIds.Inertia);
 PowerSettings.SetOn(PowerIds.Inertia, true);
 double v = PowerSettings.GetValue(PowerIds.Inertia, PowerIds.TurnRateDeg);   // snapped to the step
 PowerSettings.SetValue(PowerIds.Inertia, PowerIds.TurnRateDeg, 380);          // clamped and snapped
-int k = PowerSettings.GetChoice(PowerIds.SeveredTerritory);
-PowerSettings.SetChoice(PowerIds.SeveredTerritory, 1);
+int k = PowerSettings.GetChoice(PowerIds.SeveredDomain);
+PowerSettings.SetChoice(PowerIds.SeveredDomain, 1);
 string text = PowerSettings.FormatValue(valueDef, v);            // "420°", "× 1,30", "5 s", "100 %" in the current language
 ```
 
@@ -89,12 +89,12 @@ Data: `PowerSettings.Presets` (`PowerPreset`: `Id`, `NameKey`, `On`, `SparkFacto
 |---|---|---|
 | `Classic` | none | 1.8 |
 | `Liquid` | Inertia, Coalescence, ShieldBonus | 1.8 |
-| `Fire` | Propagation, KillInheritance | 2.1 |
+| `Fire` | Propagation, KillInheritance, BombBonus | 2.1 |
 | `Electric` | Conduction, ArcReach, BoostBonus | 1.5 |
 
 `PowerSettings.ApplyPreset("Fire")` (case-insensitive, returns false for an unknown name) puts every BiomePower, FieldBonus and Lasso
 row to its default values, switches on the preset's rows, switches off the others (the lasso is off in every preset) and sets the
-spark factor, in ONE `SaveData.Changed`. It does not touch border ride, severed territory, bridge band, conquest goal, round time,
+spark factor, in ONE `SaveData.Changed`. It does not touch border ride, severed domain, bridge band, conquest goal, round time,
 country size or bot difficulty. `PowerSettings.MatchingPreset()` returns the id whose switches and spark factor equal the current
 ones (value tweaks are ignored), else null: use it for the highlight of the preset buttons.
 
@@ -143,7 +143,7 @@ Core trait, give the row its `TraitId` and `traitParam` 1 / 2 on its values; `Re
 - Biome powers: the Core traits (`RuleTraits`), same as before, whatever the biome.
 - Bonuses: `SimConfig.BoostBonus` / `ShieldBonus` (`BonusSpec`: Enabled, SpawnInterval, Duration). Contract section 35.
 - Lasso: `SimConfig.LassoEnabled` with `LassoMode.PerExit`: one charge at each exit, unused charge dropped at the return, no pocket when off.
-- Border ride, severed territory, bridge band, conquest goal, spark factor: the matching `SimConfig` fields.
+- Border ride, severed domain, bridge band, conquest goal, spark factor: the matching `SimConfig` fields.
 - Bot difficulty: `AiTraits.ApplyDifficulty` (see BOT_AI_V2.md section 15.6).
 
 ## Skill tree mode (rule v2.1, 2026-12-01)
@@ -168,7 +168,7 @@ so probes and scripted runs are unchanged.
 When the tree is active:
 
 - `PowerSettings.Resolve()` returns `TreeMode == true`, `Traits` classic (no skill trait, no Inertia), lasso and bonuses off;
-  the base rules (spark speed, border ride, severed territory, bridge band, conquest goal) are still the page's.
+  the base rules (spark speed, border ride, severed domain, bridge band, conquest goal) are still the page's.
 - `GameSession.RoundConfig(seed, lasso)`, `CreateRound` and the attract match set `SimConfig.Skills` with
   `GameSession.TreeSkills(seed, playerCount, humanIndex)`: the human gets `SkillProgress.HumanSkills()`, every other player
   `BotSkillDraw.Skills(seed, index, SkillProgress.BotCredits, humanSkills)` (its own draw, plus the human's field bonus
@@ -197,8 +197,17 @@ answer for both ids.
 
 Biome mix: `GameSession.CharacterBiome(playerIndex)` is the biome whose character a player shows (`PearlView`: portrait,
 face texture, face geometry, recolor rules). The round's biome for the human and whenever the option is off; with the option
-on, the bots share a shuffle of the three biomes seeded by the round seed (`GameSession.CharacterDraw`). The territory
-material, the decor, the sounds and the palette keep the round's biome.
+on, the bots share a shuffle of the three biomes seeded by the round seed (`GameSession.CharacterDraw`).
+
+Since 2026-12-02 the bot's DOMAIN follows the same biome (`BiomeMixRenderer`, created by `LiquidRenderer`). Just before the
+main camera renders, each other biome present has its own composite drawn into a picture of the camera's view (one render
+texture per biome, with that biome's palette, ground and parameters, and `_PIO_PlayerFade` zeroed for the players of the
+other biomes); the round's composite then renders with `_PIO_PlayerFade` zeroed for those bots, and a quad right after it
+(`Resources/Shaders/BiomeMixOverlay.shader`, queue 1901+) copies each picture where its players own the ground, fading out
+about 0.3 u past their contour. The three composites are unchanged. What stays the round's biome: the ground between the
+domains, the frame of the arena, a bot's trail outside its domain, the effects (BiomeFx), the sounds, the HUD colors. Rim
+effects wider than the fade band (the fire's flames) are cut short around a domain of another biome. Cost: one more
+full-screen composite per other biome (at most two), only while the option is on and a bot's biome differs.
 
 ## Stale runtime tests (not run, not rewritten)
 

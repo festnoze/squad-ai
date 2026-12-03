@@ -53,20 +53,38 @@ namespace PainterIO.Core
             }
             else
             {
+                // The rounded square (rule v2.7: the bonus level grid is 3040 x 3040). Per row the arena cells form ONE
+                // interval, found by two binary searches on Arena.Contains, so the result is bit-identical to testing every
+                // centre in O(Size log Size): at a fixed y, Arena.SignedDistance is non-decreasing in |x| in floating point
+                // too (|x| - innerHalf, max with 0, the square, the sum with constants and sqrt, the sum of two
+                // non-decreasing terms and the subtraction of CornerRadius are all monotone roundings), and the centre x =
+                // Origin + (i + 0.5) CellSize is non-decreasing in i. So Contains goes false ... true on the cells left of
+                // x = 0 and true ... false from there on.
+                int mid = 0;
+                while (mid < Size && CellCenter(mid, 0).X < 0.0) mid++;
                 for (int j = 0; j < Size; j++)
                 {
                     int row = j * Size;
-                    for (int i = 0; i < Size; i++)
+                    int a = 0, b = mid;                      // the first arena cell of [0, mid), mid when none
+                    while (a < b)
                     {
-                        if (arena.Contains(CellCenter(i, j)))
-                        {
-                            arenaCells++;
-                        }
-                        else
-                        {
-                            cells[row + i] = Void;
-                        }
+                        int m = (a + b) >> 1;
+                        if (arena.Contains(CellCenter(m, j))) b = m;
+                        else a = m + 1;
                     }
+                    int lo = a;
+                    a = mid;
+                    b = Size;                                // the first Void cell of [mid, Size), Size when none
+                    while (a < b)
+                    {
+                        int m = (a + b) >> 1;
+                        if (!arena.Contains(CellCenter(m, j))) b = m;
+                        else a = m + 1;
+                    }
+                    int hi = a;
+                    arenaCells += hi - lo;
+                    for (int i = 0; i < lo; i++) cells[row + i] = Void;
+                    for (int i = hi; i < Size; i++) cells[row + i] = Void;
                 }
             }
             ArenaCellCount = arenaCells;
@@ -142,6 +160,23 @@ namespace PainterIO.Core
             cells[index] = owner;
             counts[old]--;
             counts[owner]++;
+            unchecked { Version++; }
+        }
+
+        /// <summary>
+        /// Rule v2.7 (bonus level): every arena (non-Void) cell becomes owner's, in one pass: the same cells and counts as a
+        /// Set(c, owner) on every cell, with Version incremented once when anything changed. Setting Void throws.
+        /// </summary>
+        public void FillArena(byte owner)
+        {
+            if (owner == Void) throw new ArgumentException("Void is fixed by the arena shape and cannot be assigned", nameof(owner));
+            if (counts[owner] == ArenaCellCount) return;
+            for (int k = 0; k < cells.Length; k++)
+            {
+                if (cells[k] != Void) cells[k] = owner;
+            }
+            for (int v = 0; v < Void; v++) counts[v] = 0;
+            counts[owner] = ArenaCellCount;
             unchecked { Version++; }
         }
 

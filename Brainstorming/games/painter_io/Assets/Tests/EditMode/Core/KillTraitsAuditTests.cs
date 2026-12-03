@@ -6,7 +6,7 @@
 //      per-event oracle holds, and switching it off gives back the biome set bit for bit;
 //   3. kill attribution: the cut retained by R11 (largest s_cut, ties to the lowest index), a killer captured to death
 //      before or in the same group, two victims at once, a chain inside one group, transitive inheritance, and
-//      TerritoryLost never rewarding;
+//      DomainLost never rewarding;
 //   4. KillInheritance against ScorchedEarth (Share 0.5), Propagation (same tick), a pending lasso pocket and the
 //      trailing killer's head in the TimeUp group;
 //   5. KillSpeedBoost: the HeadGrace check at 30 Hz uses the product of the maxima, the reachable step, and the spark
@@ -223,7 +223,7 @@ namespace PainterIO.Tests
                             kills.Add(new KillRecord { Victim = e.Player, Killer = e.Other, Time = e.Time, Cells = e.Cells });
                         }
                         break;
-                    case SimEventType.TerritoryInherited:
+                    case SimEventType.DomainInherited:
                     {
                         KillRecord k = Find(e);
                         PlayerState killer = sim.Players[e.Player];
@@ -391,7 +391,7 @@ namespace PainterIO.Tests
 
         private static void AssertNoReward(EventLog log, int player, string message)
         {
-            Assert.AreEqual(0, log.Count(SimEventType.TerritoryInherited, player), message + ": TerritoryInherited\n" + log.Dump());
+            Assert.AreEqual(0, log.Count(SimEventType.DomainInherited, player), message + ": DomainInherited\n" + log.Dump());
             Assert.AreEqual(0, log.Count(SimEventType.SpeedBoosted, player), message + ": SpeedBoosted");
             Assert.AreEqual(0, log.Count(SimEventType.ShieldStarted, player), message + ": ShieldStarted");
         }
@@ -405,7 +405,7 @@ namespace PainterIO.Tests
         /// ExitWasCut equals "has a spark", every spark runs at exactly SimConfig.SparkSpeed (bit for bit) and no event
         /// has a trait type or a Value. (b) The three kill traits present but DISABLED with parameters that would be
         /// invalid, with SparkFollowsVictimSpeed false, reproduce the classic rolling hash (C042710F17995DCB since rule v1.5,
-        /// the pre-trait 8CB763231AC73608 with SeveredTerritory = Off).
+        /// the pre-trait 8CB763231AC73608 with SeveredDomain = Off).
         /// </summary>
         [Test]
         public void KillAudit_1_ClassicRoundsNeverTouchTheKillStateAndKeepThePreTraitHash()
@@ -437,9 +437,9 @@ namespace PainterIO.Tests
                     IReadOnlyList<SimEvent> events = sim.LastEvents;
                     for (int k = 0; k < events.Count; k++)
                     {
-                        // TerritorySevered (appended after the trait events) is the core rule v1.5 (contract 29), not a trait
+                        // DomainSevered (appended after the trait events) is the core rule v1.5 (contract 29), not a trait
                         // event: it belongs to classic rounds too.
-                        bool traitType = events[k].Type >= SimEventType.TerritoryGrew && events[k].Type != SimEventType.TerritorySevered;
+                        bool traitType = events[k].Type >= SimEventType.DomainGrew && events[k].Type != SimEventType.DomainSevered;
                         if (traitType || events[k].Value != 0.0)
                             Assert.Fail(rate + " Hz tick " + sim.Tick + ": trait event in a classic round: " + events[k]);
                     }
@@ -462,8 +462,8 @@ namespace PainterIO.Tests
             var config = new SimConfig { Seed = 1UL, TickRate = 60, LassoEnabled = true, Traits = disabled, SparkFollowsVictimSpeed = false };
             var round = new Simulation(config, controllers, new SimSetup { HumanIndex = -1 });
             Assert.AreEqual(0, round.KillTraitCount(), "no kill trait attached");
-            // Rule v1.5 (contract 29): the default SeveredTerritory (Neutral) severs territory in this round, so the classic
-            // rolling hash is C042710F17995DCB; with SeveredTerritory = Off it is the pre-trait 8CB763231AC73608
+            // Rule v1.5 (contract 29): the default SeveredDomain (Neutral) severs domain in this round, so the classic
+            // rolling hash is C042710F17995DCB; with SeveredDomain = Off it is the pre-trait 8CB763231AC73608
             // (TraitsClassicTests pins both). Rule v1.8 (contract 32): C042710F17995DCB is now the value with SingleDomain =
             // Off; the default is TraitsClassicTests.ClassicSeed1V18.
             Assert.AreEqual(TraitsClassicTests.ClassicSeed1V18.ToString("X16"), TraitTestKit.RollingRoundHash(round, 30, false).ToString("X16"),
@@ -551,9 +551,9 @@ namespace PainterIO.Tests
         private const double KillTime = 1.013;
 
         /// <summary>
-        /// Victim (player 0, land [-28, -24] x [20, 24]) trails East on y = H from x = -10 (L = 10 at t = 0). Players 1 and 2
+        /// Victim (player 0, domain [-28, -24] x [20, 24]) trails East on y = H from x = -10 (L = 10 at t = 0). Players 1 and 2
         /// head North on x1 and x2 and come within ContactRadius of the line y = H at t = 0.5. With sharedPath, player 2
-        /// starts trailing at player 1's start (its land is a disc far away) and moves in lockstep with it: its exposed
+        /// starts trailing at player 1's start (its domain is a disc far away) and moves in lockstep with it: its exposed
         /// trail stays 1.0 behind both heads, so neither cuts the other, and both touch the victim's trail at the same point
         /// at the same instant. Player 3 idles.
         /// </summary>
@@ -596,7 +596,7 @@ namespace PainterIO.Tests
                 Assert.That(caught.Time, Is.EqualTo(TwoCuttersCatch + Eps).Within(1e-6), at + "catch");
                 SimEvent dead = run.Log.Single(SimEventType.Eliminated, 0);
                 Assert.AreEqual(1024, dead.Cells.Length);
-                Assert.IsTrue(SameCells(dead.Cells, run.Log.Single(SimEventType.TerritoryInherited, winner).Cells), at + "the winner inherits");
+                Assert.IsTrue(SameCells(dead.Cells, run.Log.Single(SimEventType.DomainInherited, winner).Cells), at + "the winner inherits");
                 Assert.AreEqual(1.1, run.Log.Single(SimEventType.SpeedBoosted, winner).Value, 1e-12, at + "the winner is boosted");
                 Assert.AreEqual(1, run.Log.Count(SimEventType.ShieldStarted, winner), at + "the winner is shielded");
                 AssertNoReward(run.Log, loser, at + "the other cutter");
@@ -606,22 +606,22 @@ namespace PainterIO.Tests
                 Assert.AreEqual(0, sim.Players[loser].Kills);
                 Assert.AreEqual(1.0, sim.Players[loser].SpeedMultiplier);
                 Assert.IsFalse(sim.View.IsShielded(loser));
-                // Rule v1.6 (contract 30): the victim's trail was teleported away from its land (DebugSetTrail), so the kill
-                // line does not reach the inherited land: no bridge, the single-domain rule severs it from the winner.
+                // Rule v1.6 (contract 30): the victim's trail was teleported away from its domain (DebugSetTrail), so the kill
+                // line does not reach the inherited domain: no bridge, the single-domain rule severs it from the winner.
                 Assert.AreEqual(0, run.Log.Count(SimEventType.InheritanceBridged), at + "no bridge");
-                SimEvent severed = run.Log.Single(SimEventType.TerritorySevered, winner);
+                SimEvent severed = run.Log.Single(SimEventType.DomainSevered, winner);
                 Assert.AreEqual(-1, severed.Other, at + "severed by the single-domain rule");
-                Assert.IsTrue(SameCells(dead.Cells, severed.Cells), at + "the inherited land is severed");
+                Assert.IsTrue(SameCells(dead.Cells, severed.Cells), at + "the inherited domain is severed");
                 Assert.AreEqual(1024, TraitTestKit.CountOwned(sim.Grid, dead.Cells, OwnerGrid.Neutral));
             });
         }
 
-        /// <summary>A crosses x = 0 into its land at t = 2.0925 / 6 and its return encloses all of B's land (R9).</summary>
+        /// <summary>A crosses x = 0 into its domain at t = 2.0925 / 6 and its return encloses all of B's domain (R9).</summary>
         private const double CaptureTime = 2.0925 / 6.0;
 
         /// <summary>
-        /// A (player 0) returns at CaptureTime and encloses the whole land of B (player 1, home, heading North): B is
-        /// eliminated by TerritoryLost. With catchIn &gt; 0, B's spark catches V (player 2, land [20, 24] x [-24, -20])
+        /// A (player 0) returns at CaptureTime and encloses the whole domain of B (player 1, home, heading North): B is
+        /// eliminated by DomainLost. With catchIn &gt; 0, B's spark catches V (player 2, domain [20, 24] x [-24, -20])
         /// catchIn seconds after t = 0. Player 3 idles.
         /// </summary>
         private static Simulation KillerCaptured(int rate, RuleTraits traits, double catchIn,
@@ -647,13 +647,13 @@ namespace PainterIO.Tests
         [Test]
         public void KillAudit_3_AKillerCapturedToDeathBeforeOrInTheSameGroupIsNotRewarded()
         {
-            // (i) B dies (TerritoryLost) at CaptureTime, its spark catches V later: Kills credited (R12), nothing paid, the
-            // land stays neutral and is scorched.
+            // (i) B dies (DomainLost) at CaptureTime, its spark catches V later: Kills credited (R12), nothing paid, the
+            // domain stays neutral and is scorched.
             CrossRateAudit("killer captured before", rate => KillerCaptured(rate, AllKillScorched, 0.6), 0.7, run =>
             {
                 string at = At(run) + "before: ";
                 Simulation sim = run.Sim;
-                Assert.AreEqual(EliminationCause.TerritoryLost, run.Log.Single(SimEventType.Eliminated, 1).Cause, at);
+                Assert.AreEqual(EliminationCause.DomainLost, run.Log.Single(SimEventType.Eliminated, 1).Cause, at);
                 SimEvent dead = run.Log.Single(SimEventType.Eliminated, 2);
                 Assert.AreEqual(1, dead.Other, at + "killed by B's spark");
                 Assert.That(dead.Time, Is.EqualTo(0.6 + Eps).Within(1e-6));
@@ -671,7 +671,7 @@ namespace PainterIO.Tests
                 Simulation sim = run.Sim;
                 SimEvent lost = run.Log.Single(SimEventType.Eliminated, 1);
                 SimEvent dead = run.Log.Single(SimEventType.Eliminated, 2);
-                Assert.AreEqual(EliminationCause.TerritoryLost, lost.Cause, at);
+                Assert.AreEqual(EliminationCause.DomainLost, lost.Cause, at);
                 Assert.AreEqual(lost.Time, dead.Time, at + "one group");
                 Assert.That(run.Log.IndexOf(lost), Is.LessThan(run.Log.IndexOf(dead)), at + "step a before step b");
                 Assert.AreEqual(1, dead.Other);
@@ -679,35 +679,35 @@ namespace PainterIO.Tests
                 Assert.AreEqual(dead.Cells.Length, TraitTestKit.CountOwned(sim.Grid, dead.Cells, OwnerGrid.Neutral), at + "neutral land");
             });
 
-            // (iii) Control: the kill comes first (t = 0.2). B inherits V's land, so A's capture of its own land no longer
-            // eliminates it: its home cell is stolen, it exits and survives with the inherited land. Run with the pre-v1.6
-            // island behaviour (InheritanceBridge = Off): under rule v1.6 the far inherited land (a forced cut makes no
+            // (iii) Control: the kill comes first (t = 0.2). B inherits V's domain, so A's capture of its own domain no longer
+            // eliminates it: its home cell is stolen, it exits and survives with the inherited domain. Run with the pre-v1.6
+            // island behaviour (InheritanceBridge = Off): under rule v1.6 the far inherited domain (a forced cut makes no
             // bridge) is severed at once and A's capture then eliminates B, which would remove the control.
             CrossRateAudit("killer rewarded before the capture", rate => KillerCaptured(rate, AllKillScorched, 0.2, InheritanceBridgeRule.Off), 0.6, run =>
             {
                 string at = At(run) + "control: ";
                 Simulation sim = run.Sim;
                 SimEvent dead = run.Log.Single(SimEventType.Eliminated, 2);
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 1);
-                Assert.IsTrue(SameCells(dead.Cells, inherited.Cells), at + "B inherits V's land");
-                Assert.AreEqual(0, run.Log.Count(SimEventType.Eliminated, 1), at + "the inheritance saved B from TerritoryLost");
-                Assert.AreEqual(1, run.Log.Count(SimEventType.TerritoryStolen, 1), at + "its home cell was taken");
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 1);
+                Assert.IsTrue(SameCells(dead.Cells, inherited.Cells), at + "B inherits V's domain");
+                Assert.AreEqual(0, run.Log.Count(SimEventType.Eliminated, 1), at + "the inheritance saved B from DomainLost");
+                Assert.AreEqual(1, run.Log.Count(SimEventType.DomainStolen, 1), at + "its home cell was taken");
                 Assert.IsTrue(sim.Players[1].Alive);
                 Assert.IsFalse(sim.Players[1].Home, at + "B exited");
-                Assert.AreEqual(dead.Cells.Length, sim.Grid.CountOf(sim.Players[1].Id), at + "B owns exactly the inherited land");
-                foreach (int c in dead.Cells) Assert.IsFalse(sim.View.IsScorched(c), at + "inherited land is not scorched");
+                Assert.AreEqual(dead.Cells.Length, sim.Grid.CountOf(sim.Players[1].Id), at + "B owns exactly the inherited domain");
+                foreach (int c in dead.Cells) Assert.IsFalse(sim.View.IsScorched(c), at + "inherited domain is not scorched");
             });
         }
 
         [Test]
-        public void KillAudit_3_ATerritoryLostEliminationNeverPaysAnyKillReward()
+        public void KillAudit_3_ADomainLostEliminationNeverPaysAnyKillReward()
         {
-            CrossRateAudit("TerritoryLost", rate => KillerCaptured(rate, AllKillScorched, -1.0), 0.5, run =>
+            CrossRateAudit("DomainLost", rate => KillerCaptured(rate, AllKillScorched, -1.0), 0.5, run =>
             {
                 string at = At(run);
                 Simulation sim = run.Sim;
                 SimEvent lost = run.Log.Single(SimEventType.Eliminated, 1);
-                Assert.AreEqual(EliminationCause.TerritoryLost, lost.Cause, at);
+                Assert.AreEqual(EliminationCause.DomainLost, lost.Cause, at);
                 Assert.AreEqual(0, lost.Other, at + "A took the last cell");
                 AssertNoReward(run.Log, 0, at + "the capturer");
                 Assert.AreEqual(0, sim.Players[0].Kills, at + "not a kill");
@@ -747,11 +747,11 @@ namespace PainterIO.Tests
                 int first = run.Log.IndexOf(run.Log.Single(SimEventType.SparkCaught, 1));
                 for (int k = first; k < run.Log.All.Count && run.Log.All[k].Time == d1.Time; k++)
                     order.Add(run.Log.All[k].Type + "(" + run.Log.All[k].Player + "," + run.Log.All[k].Other + ")");
-                // Rule v1.6 (contract 30): victim 1's land touches the killer's, victim 2's does not and a forced cut makes
-                // no bridge, so it is severed right after its rewards (TerritorySevered, Other = -1).
+                // Rule v1.6 (contract 30): victim 1's domain touches the killer's, victim 2's does not and a forced cut makes
+                // no bridge, so it is severed right after its rewards (DomainSevered, Other = -1).
                 Assert.AreEqual(
-                    "SparkCaught(1,0) Eliminated(1,0) SparkCaught(2,0) Eliminated(2,0) TerritoryInherited(0,1) SpeedBoosted(0,1) "
-                    + "ShieldStarted(0,1) TerritoryInherited(0,2) SpeedBoosted(0,2) TerritorySevered(0,-1)", string.Join(" ", order),
+                    "SparkCaught(1,0) Eliminated(1,0) SparkCaught(2,0) Eliminated(2,0) DomainInherited(0,1) SpeedBoosted(0,1) "
+                    + "ShieldStarted(0,1) DomainInherited(0,2) SpeedBoosted(0,2) DomainSevered(0,-1)", string.Join(" ", order),
                     at + "every elimination of the group, then the rewards in kill order and TraitId order");
                 List<SimEvent> boosts = run.Log.Of(SimEventType.SpeedBoosted, 0);
                 Assert.AreEqual(1.1, boosts[0].Value, 1e-12);
@@ -759,15 +759,15 @@ namespace PainterIO.Tests
                 Assert.AreEqual(1.2, sim.Players[0].SpeedMultiplier, 1e-12);
                 SimEvent shield = run.Log.Single(SimEventType.ShieldStarted, 0);
                 Assert.AreEqual(d1.Time + 3.0, shield.Value, 1e-12, at + "one shield, t_kill + Duration");
-                Assert.AreEqual(d1.Cells.Length, TraitTestKit.CountOwned(sim.Grid, d1.Cells, sim.Players[0].Id), at + "land of 1");
-                Assert.IsTrue(SameCells(d2.Cells, run.Log.Single(SimEventType.TerritorySevered, 0).Cells), at + "land of 2 severed (v1.6)");
-                Assert.AreEqual(d2.Cells.Length, TraitTestKit.CountOwned(sim.Grid, d2.Cells, OwnerGrid.Neutral), at + "land of 2 neutral");
+                Assert.AreEqual(d1.Cells.Length, TraitTestKit.CountOwned(sim.Grid, d1.Cells, sim.Players[0].Id), at + "domain of 1");
+                Assert.IsTrue(SameCells(d2.Cells, run.Log.Single(SimEventType.DomainSevered, 0).Cells), at + "domain of 2 severed (v1.6)");
+                Assert.AreEqual(d2.Cells.Length, TraitTestKit.CountOwned(sim.Grid, d2.Cells, OwnerGrid.Neutral), at + "domain of 2 neutral");
                 Assert.AreEqual(2, sim.Players[0].Kills);
             });
         }
 
         /// <summary>
-        /// Player 0 (A) circles at home; player 2 (B, land [0, 8] x [-4, 4]) is chased by A's spark and player 1 (C, land
+        /// Player 0 (A) circles at home; player 2 (B, domain [0, 8] x [-4, 4]) is chased by A's spark and player 1 (C, domain
         /// [10, 14] x [10, 14]) by B's spark, both caught at the same instant. C has the lower index: step b eliminates it
         /// first, while B is still alive, then B. Player 3 idles.
         /// </summary>
@@ -798,18 +798,18 @@ namespace PainterIO.Tests
                 Assert.AreEqual(2, dc.Other);
                 Assert.AreEqual(0, db.Other);
                 AssertNoReward(run.Log, 2, at + "B was alive at C's elimination but not after the group");
-                Assert.IsTrue(SameCells(db.Cells, run.Log.Single(SimEventType.TerritoryInherited, 0).Cells), at + "A takes B's land only");
+                Assert.IsTrue(SameCells(db.Cells, run.Log.Single(SimEventType.DomainInherited, 0).Cells), at + "A takes B's domain only");
                 Assert.AreEqual(1, run.Log.Count(SimEventType.SpeedBoosted, 0), at + "one boost for A");
                 Assert.AreEqual(1, run.Log.Count(SimEventType.ShieldStarted, 0), at + "one shield for A");
-                Assert.AreEqual(dc.Cells.Length, TraitTestKit.CountOwned(sim.Grid, dc.Cells, OwnerGrid.Neutral), at + "C's land is neutral");
+                Assert.AreEqual(dc.Cells.Length, TraitTestKit.CountOwned(sim.Grid, dc.Cells, OwnerGrid.Neutral), at + "C's domain is neutral");
                 foreach (int c in dc.Cells) Assert.IsTrue(sim.View.IsScorched(c), at + "and scorched");
                 Assert.AreEqual(1, sim.Players[2].Kills, at + "B's kill is still credited");
             });
         }
 
         /// <summary>
-        /// K (player 0, land [-10, 0] x [-4, 4]) trails and is chased by X (player 2, idle at home) with a catch at t = 2.0;
-        /// meanwhile K's spark kills V (player 1, land [0, 8] x [-4, 4]) at KillTime. Player 3 idles.
+        /// K (player 0, domain [-10, 0] x [-4, 4]) trails and is chased by X (player 2, idle at home) with a catch at t = 2.0;
+        /// meanwhile K's spark kills V (player 1, domain [0, 8] x [-4, 4]) at KillTime. Player 3 idles.
         /// </summary>
         private static Simulation Transitive(int rate, RuleTraits traits)
         {
@@ -832,19 +832,19 @@ namespace PainterIO.Tests
             {
                 string at = At(run);
                 Simulation sim = run.Sim;
-                SimEvent first = run.Log.Single(SimEventType.TerritoryInherited, 0);
-                SimEvent second = run.Log.Single(SimEventType.TerritoryInherited, 2);
+                SimEvent first = run.Log.Single(SimEventType.DomainInherited, 0);
+                SimEvent second = run.Log.Single(SimEventType.DomainInherited, 2);
                 Assert.AreEqual(1, first.Other, at + "the chased killer K inherits V");
                 Assert.AreEqual(0, second.Other, at + "X inherits K");
                 Assert.That(second.Time, Is.EqualTo(2.0 + Eps).Within(1e-6));
-                int[] kLand = TraitTestKit.RectCells(sim.Grid, -10, -4, 0, 4), vLand = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
-                Assert.AreEqual(kLand.Length + vLand.Length, second.Cells.Length, at + "K's land plus V's former land");
-                // Rule v1.6 (contract 30): K inherits V's adjacent land (one domain); X's inheritance lies far from X's land
+                int[] kDomain = TraitTestKit.RectCells(sim.Grid, -10, -4, 0, 4), vDomain = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
+                Assert.AreEqual(kDomain.Length + vDomain.Length, second.Cells.Length, at + "K's domain plus V's former domain");
+                // Rule v1.6 (contract 30): K inherits V's adjacent domain (one domain); X's inheritance lies far from X's domain
                 // and X's spark was forced (no bridge): the single-domain rule severs all of it, plain neutral.
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritorySevered, 0), at + "K's domain stayed one piece");
-                Assert.IsTrue(SameCells(second.Cells, run.Log.Single(SimEventType.TerritorySevered, 2).Cells), at + "X's inheritance is severed");
-                Assert.AreEqual(vLand.Length, TraitTestKit.CountOwned(sim.Grid, vLand, OwnerGrid.Neutral), at + "V's former land is neutral");
-                Assert.AreEqual(kLand.Length, TraitTestKit.CountOwned(sim.Grid, kLand, OwnerGrid.Neutral));
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainSevered, 0), at + "K's domain stayed one piece");
+                Assert.IsTrue(SameCells(second.Cells, run.Log.Single(SimEventType.DomainSevered, 2).Cells), at + "X's inheritance is severed");
+                Assert.AreEqual(vDomain.Length, TraitTestKit.CountOwned(sim.Grid, vDomain, OwnerGrid.Neutral), at + "V's former domain is neutral");
+                Assert.AreEqual(kDomain.Length, TraitTestKit.CountOwned(sim.Grid, kDomain, OwnerGrid.Neutral));
                 foreach (int c in second.Cells) Assert.IsFalse(sim.View.IsScorched(c), at + "severed cells are never scorched");
             });
         }
@@ -877,19 +877,19 @@ namespace PainterIO.Tests
         [Test]
         public void KillAudit_4_AShareKeepsTheRimScorchedAndPropagationNeverFillsIt()
         {
-            // Share 0.5: the core of the land goes to the killer (owned, never scorched), the rim stays neutral and
-            // scorched; the Propagation ring at t = 4 grows the killer's land (inherited core included) but never into a
+            // Share 0.5: the core of the domain goes to the killer (owned, never scorched), the rim stays neutral and
+            // scorched; the Propagation ring at t = 4 grows the killer's domain (inherited core included) but never into a
             // scorched rim cell. With the pre-v1.6 island behaviour (InheritanceBridge = Off): under rule v1.6 the core,
-            // which does not touch the killer's land, is severed at once (KillInheritanceTraitTests covers that case).
+            // which does not touch the killer's domain, is severed at once (KillInheritanceTraitTests covers that case).
             RuleTraits traits = RuleTraits.Parse("Propagation(4,1);ScorchedEarth(15);KillInheritance(0.5)");
             CrossRateAudit("share + scorch + propagation", rate => HomeKiller(rate, traits, KillTime, 10.0, -15 + H, InheritanceBridgeRule.Off), 4.2, run =>
             {
                 string at = At(run);
                 Simulation sim = run.Sim;
                 SimEvent dead = run.Log.Single(SimEventType.Eliminated, 0);
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 1);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 1);
                 Assert.AreEqual(dead.Cells.Length / 2, inherited.Cells.Length, at + "round(0.5 x n)");
-                SimEvent grew = run.Log.Single(SimEventType.TerritoryGrew, 1);
+                SimEvent grew = run.Log.Single(SimEventType.DomainGrew, 1);
                 Assert.That(grew.Time, Is.EqualTo(4.0).Within(1e-12));
                 Assert.That(grew.Cells.Length, Is.GreaterThan(0));
                 int rimLeft = 0;
@@ -910,28 +910,28 @@ namespace PainterIO.Tests
                     }
                 }
                 Assert.AreEqual(dead.Cells.Length - inherited.Cells.Length, rimLeft);
-                Assert.IsTrue(TraitTestKit.Contains(grew.Cells, CellIndex(sim.Grid, -10 - H, H)), at + "the killer's own land still grows");
+                Assert.IsTrue(TraitTestKit.Contains(grew.Cells, CellIndex(sim.Grid, -10 - H, H)), at + "the killer's own domain still grows");
             });
         }
 
         [Test]
-        public void KillAudit_4_PropagationGrowsTheInheritedLandInTheSameTick()
+        public void KillAudit_4_PropagationGrowsTheInheritedDomainInTheSameTick()
         {
             // The kill lands in the last tick before t = 4 at every rate (3.995 + eps): the growth at that tick end already
-            // starts from the inherited land (step 2 before step 3). Without the inheritance that cell stays neutral.
+            // starts from the inherited domain (step 2 before step 3). Without the inheritance that cell stays neutral.
             RuleTraits traits = RuleTraits.Parse("Propagation(4,1);KillInheritance");
             CrossRateAudit("propagation same tick", rate => HomeKiller(rate, traits, 3.995, 25.0, -30 + H), 4.05, run =>
             {
                 string at = At(run);
                 Simulation sim = run.Sim;
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 1);
-                SimEvent grew = run.Log.Single(SimEventType.TerritoryGrew, 1);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 1);
+                SimEvent grew = run.Log.Single(SimEventType.DomainGrew, 1);
                 // Same tick: the inheritance lies in the last tick before the growth instant (EventLog.Ticks cannot tell, the
                 // Tick counter advances before the step 3 hooks run).
                 Assert.That(inherited.Time, Is.GreaterThan(4.0 - 1.0 / run.Rate), at + "the kill is in the tick that ends at 4.0");
                 Assert.That(run.Log.IndexOf(grew), Is.GreaterThan(run.Log.IndexOf(inherited)), at + "growth after the inheritance");
                 int beyond = CellIndex(sim.Grid, 8 + H, H);
-                Assert.IsTrue(TraitTestKit.Contains(grew.Cells, beyond), at + "the ring around the inherited land");
+                Assert.IsTrue(TraitTestKit.Contains(grew.Cells, beyond), at + "the ring around the inherited domain");
                 Assert.AreEqual(sim.Players[1].Id, sim.Grid.Cells[beyond]);
             });
             Simulation control = HomeKiller(60, RuleTraits.Parse("Propagation(4,1)"), 3.995, 25.0, -30 + H);
@@ -941,8 +941,8 @@ namespace PainterIO.Tests
 
         /// <summary>
         /// The S5 / S6 lasso path (SimTestKit.PocketScenario) with traits and two idle players: A (player 0, charged)
-        /// closes a pocket at t = 3.5 over part of B's land (player 1, [6, 13] x [-6, -1]); its S leg runs through B's
-        /// land from t = 4.344 to 4.677; it returns at x = 0 at PocketReturnTime. B is killed by A's spark at killAt
+        /// closes a pocket at t = 3.5 over part of B's domain (player 1, [6, 13] x [-6, -1]); its S leg runs through B's
+        /// domain from t = 4.344 to 4.677; it returns at x = 0 at PocketReturnTime. B is killed by A's spark at killAt
         /// (teleported far away, caught at that tick start).
         /// </summary>
         private static Simulation PocketKill(int rate, RuleTraits traits, double killAt,
@@ -966,19 +966,19 @@ namespace PainterIO.Tests
 
         [TestCase(5.0)]
         [TestCase(4.5)]
-        public void KillAudit_4_APendingPocketOverInheritedLandCapturesOnlyWhatWasNotOwned(double killAt)
+        public void KillAudit_4_APendingPocketOverInheritedDomainCapturesOnlyWhatWasNotOwned(double killAt)
         {
-            // 5.0: A is off B's land, it inherits and returns later at x = 0 with its pocket. 4.5: A's head is inside B's
-            // land, so the inheritance returns it at that instant (7.2) with its trail and its pocket. Either way the
+            // 5.0: A is off B's domain, it inherits and returns later at x = 0 with its pocket. 4.5: A's head is inside B's
+            // domain, so the inheritance returns it at that instant (7.2) with its trail and its pocket. Either way the
             // Return never lists a cell A already owned, and the whole pocket square ends up A's. With the pre-v1.6 island
-            // behaviour (InheritanceBridge = Off): B's land does not touch A's and the forced kill makes no bridge, so under
+            // behaviour (InheritanceBridge = Off): B's domain does not touch A's and the forced kill makes no bridge, so under
             // rule v1.6 it would be severed at the kill (InheritanceBridgeTests covers the bridge and the severance).
             CrossRateAudit("pocket kill at " + killAt, rate => PocketKill(rate, TraitTestKit.One(TraitId.KillInheritance), killAt, InheritanceBridgeRule.Off), 5.9, run =>
             {
                 string at = At(run);
                 Simulation sim = run.Sim;
                 Assert.AreEqual(1, run.Log.Count(SimEventType.LassoPocket, 0), at + "the pocket was made");
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 0);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 0);
                 // At 4.5 the scripted path goes on after the same-instant return: it exits at x = 4 and comes back at x = 0
                 // between two own regions (nothing enclosed, 0 cells). The first Return is the one with the pocket.
                 SimEvent ret = run.Log.First(SimEventType.Return, 0);
@@ -990,11 +990,11 @@ namespace PainterIO.Tests
                 else Assert.That(ret.Time, Is.EqualTo(PocketReturnTime).Within(1e-6), at + "returns at x = 0");
                 Assert.IsFalse(ret.Chased);
                 Assert.That(ret.Cells.Length, Is.GreaterThan(0));
-                int[] ownLand = TraitTestKit.RectCells(sim.Grid, -12, -4, 0, 4);
+                int[] ownDomain = TraitTestKit.RectCells(sim.Grid, -12, -4, 0, 4);
                 foreach (int c in ret.Cells)
                 {
                     Assert.IsFalse(TraitTestKit.Contains(inherited.Cells, c), at + "the Return lists an inherited (already owned) cell");
-                    Assert.IsFalse(TraitTestKit.Contains(ownLand, c), at + "the Return lists a cell of A's land");
+                    Assert.IsFalse(TraitTestKit.Contains(ownDomain, c), at + "the Return lists a cell of A's domain");
                 }
                 int[] square = TraitTestKit.RectCells(sim.Grid, 4.0625, -3.9375, 8.0625, 0.0625);
                 Assert.AreEqual(square.Length, TraitTestKit.CountOwned(sim.Grid, square, sim.Players[0].Id), at + "the pocket square is A's");
@@ -1008,7 +1008,7 @@ namespace PainterIO.Tests
         {
             // RoundDuration 2.0, the impact at 2.0 - 0.5 eps fires at the final instant (R13 + R19 rule) in the TimeUp group,
             // with two idle survivors: the round ends by TimeUp, not LastSurvivor. The trailing killer is over the victim's
-            // land then: its same-instant return must still be applied before RoundEnded.
+            // domain then: its same-instant return must still be applied before RoundEnded.
             CrossRateAudit("TimeUp group", rate =>
             {
                 var sb = new SimBuilder(rate);
@@ -1032,7 +1032,7 @@ namespace PainterIO.Tests
                 SimEvent ended = run.Log.Single(SimEventType.RoundEnded);
                 Assert.AreEqual(2.0, caught.Time, 1e-12, at + "the kill at the final instant");
                 Assert.AreEqual(2.0, ret.Time, 1e-12, at + "the return at the final instant");
-                Assert.That(run.Log.IndexOf(run.Log.Single(SimEventType.TerritoryInherited, 1)), Is.LessThan(run.Log.IndexOf(ret)));
+                Assert.That(run.Log.IndexOf(run.Log.Single(SimEventType.DomainInherited, 1)), Is.LessThan(run.Log.IndexOf(ret)));
                 Assert.That(run.Log.IndexOf(ret), Is.LessThan(run.Log.IndexOf(ended)), at + "before the round end");
                 Assert.IsFalse(ret.Chased);
                 Assert.That(ret.Cells.Length, Is.GreaterThan(300), at + "the strip is captured");
@@ -1158,7 +1158,7 @@ namespace PainterIO.Tests
         }
 
         /// <summary>
-        /// K (player 0, land far NW) trails East on y = H from x = -20 (L = 10 at t = 0, head at x = -10 + 6 t). It kills
+        /// K (player 0, domain far NW) trails East on y = H from x = -20 (L = 10 at t = 0, head at x = -10 + 6 t). It kills
         /// player 1 at t = 0 (forced catch at the first tick start), so it is shielded until 3.0. At t = 1.0 the enemy E
         /// (player 2) is placed on K's trail line 'gap' behind K's head and runs East at the same speed: its head stays
         /// gap behind K's head on K's trail, at 1.0 - gap from the exposed part (HeadGrace 1.0). Player 3 idles.
@@ -1296,7 +1296,7 @@ namespace PainterIO.Tests
         {
             // 7.2 (Liquide): the chased killer loses its spark and survives, its loop stays lost (ExitWasCut) and the pending
             // lasso pocket of the cut exit is erased at the return. With KillInheritance too: rule v1.6 (contract 30), B's
-            // land does not touch A's and a cut exit can never become a bridge, so the inherited land is severed at the
+            // domain does not touch A's and a cut exit can never become a bridge, so the inherited domain is severed at the
             // kill and no pocket cell ends up A's.
             CrossRateAudit("pocket of a cut exit", rate => PocketCutKill(rate, RuleTraits.Parse("KillInheritance;KillShield")), 5.9, run =>
             {
@@ -1314,12 +1314,12 @@ namespace PainterIO.Tests
                 Assert.AreEqual(0, sim.Players[0].Pocket.Count, at + "the pocket is erased");
                 Assert.AreEqual(0, sim.Players[0].Captures);
                 int[] pocket = run.Log.Single(SimEventType.LassoPocket, 0).Cells;
-                int[] inherited = run.Log.Single(SimEventType.TerritoryInherited, 0).Cells;
+                int[] inherited = run.Log.Single(SimEventType.DomainInherited, 0).Cells;
                 int inheritedInPocket = TraitTestKit.CountIn(inherited, pocket);
                 Assert.That(inheritedInPocket, Is.GreaterThan(0));
                 Assert.AreEqual(0, run.Log.Count(SimEventType.InheritanceBridged), at + "a cut exit makes no bridge");
-                SimEvent severed = run.Log.Single(SimEventType.TerritorySevered, 0);
-                Assert.IsTrue(SameCells(inherited, severed.Cells), at + "the inherited land is severed at the kill");
+                SimEvent severed = run.Log.Single(SimEventType.DomainSevered, 0);
+                Assert.IsTrue(SameCells(inherited, severed.Cells), at + "the inherited domain is severed at the kill");
                 Assert.AreEqual(0, TraitTestKit.CountOwned(sim.Grid, pocket, sim.Players[0].Id), at + "no pocket cell is A's");
             });
             Simulation classic = PocketCutKill(60, RuleTraits.Classic);
@@ -1328,7 +1328,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(1, log.Count(SimEventType.SparkCaught, 0), "classic: A is caught before its return");
         }
         /// <summary>
-        /// K (player 0, land [-10, 0] x [-4, 4]) trails a U from its land edge: (0, 3 + H) East to x = 6 + 3e-7, South to
+        /// K (player 0, domain [-10, 0] x [-4, 4]) trails a U from its domain edge: (0, 3 + H) East to x = 6 + 3e-7, South to
         /// y = H, then West home: it crosses x = 0 at t = 1 + 5e-8, 0.5 eps after the tick boundary t = 1. X (player 2)
         /// cut it at t = 0 (its spark would catch it at 0.8 s); K kills V (player 1) at t = 1/6, so KillShield(0.3)
         /// extinguishes that spark and the shield ends at 1/6 + 0.3. With reCut, Y (player 3) cuts K again at the start of

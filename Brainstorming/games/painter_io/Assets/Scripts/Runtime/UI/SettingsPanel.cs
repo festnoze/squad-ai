@@ -1,8 +1,11 @@
-// Owned by B4. Contract 15.2: the Options panel (opened from the menu). Son, Vibrations, Langue FR/EN, Qualité
-// Auto/Haute/Moyenne/Basse and a version label. Closing the panel flushes SaveData.
+// Owned by B4. Contract 15.2: the Options panel (opened from the menu). Musique and Bruitages (two volume sliders with a
+// speaker icon, UiVolumeSlider, since 2026-12-02; they replaced the "Son" switch), Vibrations, Langue FR/EN, Qualité
+// Auto/Haute/Moyenne/Basse, the zoom, the size of the in-round mini-map (Petite/Moyenne/Grande), the ground picture, the
+// round settings (round time 5/10/15 min, country size x1/x2/x3/x5: back here from the skills page on 2026-12-02) and a
+// version label. Closing the panel flushes SaveData.
 // Rule v2.0 (contract 35, docs/powers_ui.json): every power and rule (lasso, spark speed, round time, country size, ...) moved
 // to the Powers page (PowersPanel, opened from the menu), so the hidden test settings, the "Règles des biomes" switch, the trait
-// matrix button, the lasso switch and the country size row are gone from here. The country size lives only in the Powers page.
+// matrix button and the lasso switch are gone from here.
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,12 +20,24 @@ namespace PainterIO.Runtime
         private readonly RectTransform panel;
         private readonly Text title, versionText, closeLabel, resetLabel, resetTitle, resetWarning, resetConfirmLabel, resetCancelLabel;
         private Text zoomLabel;
+        private readonly Text groundLabel;
+        public const float GroundButtonWidth = 440f;
         private static readonly float[] ZoomChoices = { 1f, 2f, 3f };
         private readonly List<KeyValuePair<Text, string>> rowLabels = new List<KeyValuePair<Text, string>>();
-        private readonly UiSwitch sound, haptics, autoZoom, characters;
-        private readonly UiSegments language, quality, zoom;
+        private readonly UiSwitch haptics, autoZoom, characters;
+        // 2026-12-02: the "Son" switch became two volume rows, "Musique" and "Bruitages" (UiVolumeSlider).
+        private readonly UiVolumeSlider music, effects;
+        private UiVolumeSlider keyFocus;
+        private int seenPresses;
+        public const float VolumeLabelFontSize = 42f;
+        private readonly UiSegments language, quality, zoom, miniMap, roundTime, countrySize;
         private readonly RectTransform closeRect;
         private readonly CanvasGroup panelGroup;
+        // Ads (docs/ADS.md): the privacy button sits beside "Reset all" when the ad provider offers a consent form.
+        private readonly RectTransform resetRect;
+        private readonly Button privacyButton;
+        private readonly Text privacyLabel;
+        private readonly float resetRowY;
         private readonly GameObject resetOverlay;
         private readonly RectTransform resetDialog;
 
@@ -50,7 +65,8 @@ namespace PainterIO.Runtime
             UiKit.Place(title.rectTransform, UiKit.TopCenter, new Vector2(0f, y), new Vector2(PanelWidth, 110f));
             y -= 120f;
 
-            sound = Switch(panel, "options.sound", ref y, v => SaveData.SoundOn = v);
+            music = VolumeRow(panel, "options.music", "Music", ref y, () => SaveData.MusicVolume, v => SaveData.MusicVolume = v, null);
+            effects = VolumeRow(panel, "options.sfx", "Sfx", ref y, () => SaveData.SfxVolume, v => SaveData.SfxVolume = v, PlayLevelClick);
             haptics = Switch(panel, "options.haptics", ref y, v => SaveData.HapticsOn = v);
             characters = Switch(panel, "options.characters", ref y, v => SaveData.CharactersOn = v);
             language = Segments(panel, "options.language", ref y, new[] { "options.lang_fr", "options.lang_en" }, 110f,
@@ -65,10 +81,36 @@ namespace PainterIO.Runtime
             zoom = Segments(panel, "options.zoom", ref y, new[] { "options.country_size_1", "options.country_size_2", "options.country_size_3" }, 100f,
                             i => { SaveData.AutoZoomOn = false; autoZoom.Set(false); SaveData.CameraZoom = ZoomChoices[i]; });
             zoomLabel = rowLabels[rowLabels.Count - 1].Key;
+            miniMap = Segments(panel, "options.minimap", ref y, new[] { "options.minimap_small", "options.minimap_medium", "options.minimap_large" }, 170f,
+                               i => SaveData.MiniMapSize = i);
+            // The picture of the free ground: one button that shows the current choice and steps to the next one.
+            RowLabel(panel, "options.ground", y);
+            Button ground = UiKit.Btn(panel, "Ground picture", new Vector2(GroundButtonWidth, 84f), UiKit.NavyLight, 42f, 38, UiKit.Light, NextGround, out groundLabel);
+            UiKit.Place((RectTransform)ground.transform, UiKit.TopCenter, new Vector2(PanelWidth * 0.5f - 64f - GroundButtonWidth * 0.5f, y), new Vector2(GroundButtonWidth, 84f));
+            groundLabel.resizeTextForBestFit = true;
+            groundLabel.resizeTextMinSize = 24;
+            groundLabel.resizeTextMaxSize = 38;
+            y -= RowHeight;
+            // The round settings (they were rows of the skills page until 2026-12-02).
+            roundTime = Segments(panel, "options.round_time", ref y, new[] { "options.round_5", "options.round_10", "options.round_15" }, 130f,
+                                 i => SaveData.RoundSeconds = SaveData.RoundSecondsChoices[i]);
+            // Its label is the longest of the panel: a smaller size keeps it clear of the three segments.
+            rowLabels[rowLabels.Count - 1].Key.fontSize = 40;
+            countrySize = Segments(panel, "options.country_size", ref y,
+                                   new[] { "options.country_size_1", "options.country_size_2", "options.country_size_3", "options.country_size_5" }, 100f,
+                                   i => SaveData.CountryScale = CountryScale.Choices[i]);
 
             y -= 68f;
             Button reset = UiKit.Btn(panel, "Reset all", new Vector2(450f, 88f), UiKit.NavyLight, 44f, 40, UiKit.Light, OpenReset, out resetLabel);
-            UiKit.Place((RectTransform)reset.transform, UiKit.TopCenter, new Vector2(0f, y), new Vector2(450f, 88f));
+            resetRect = (RectTransform)reset.transform;
+            resetRowY = y;
+            UiKit.Place(resetRect, UiKit.TopCenter, new Vector2(0f, y), new Vector2(450f, 88f));
+            privacyButton = UiKit.Btn(panel, "Ad privacy", new Vector2(410f, 88f), UiKit.NavyLight, 44f, 36, UiKit.Light, aOnPrivacy, out privacyLabel);
+            UiKit.Place((RectTransform)privacyButton.transform, UiKit.TopCenter, new Vector2(218f, y), new Vector2(410f, 88f));
+            privacyLabel.resizeTextForBestFit = true;
+            privacyLabel.resizeTextMinSize = 24;
+            privacyLabel.resizeTextMaxSize = 36;
+            privacyButton.gameObject.SetActive(false);
             y -= 110f;
 
             // Version label (plain text, no hidden gesture any more).
@@ -118,6 +160,7 @@ namespace PainterIO.Runtime
             versionText.text = Strings.Format("options.version", Application.version);
             closeLabel.text = Strings.Get("options.close");
             resetLabel.text = Strings.Get("options.reset_all");
+            privacyLabel.text = Strings.Get("ads.privacy.button");
             resetTitle.text = Strings.Get("options.reset_title");
             resetWarning.text = Strings.Get("options.reset_warning");
             resetConfirmLabel.text = Strings.Get("options.reset_confirm");
@@ -125,6 +168,9 @@ namespace PainterIO.Runtime
             language.Relabel();
             quality.Relabel();
             zoom.Relabel();
+            miniMap.Relabel();
+            roundTime.Relabel();
+            countrySize.Relabel();
             Refresh();
         }
 
@@ -139,7 +185,9 @@ namespace PainterIO.Runtime
             panel.localScale = new Vector3(s, s, 1f);
             resetDialog.localScale = new Vector3(s, s, 1f);
             ((Image)closeRect.GetComponent<Button>().targetGraphic).color = Palette.ColorAt(Palette.HumanColor);
-            sound.Tick(dt);
+            music.Tick();
+            effects.Tick();
+            TickVolumeKeys();
             haptics.Tick(dt);
             characters.Tick(dt);
             autoZoom.Tick(dt);
@@ -150,13 +198,43 @@ namespace PainterIO.Runtime
 
         private void Refresh()
         {
-            sound.Set(SaveData.SoundOn);
+            music.Refresh();
+            effects.Refresh();
             haptics.Set(SaveData.HapticsOn);
             characters.Set(SaveData.CharactersOn);
             autoZoom.Set(SaveData.AutoZoomOn);
             language.Select(Strings.Language);
             quality.Select(SaveData.Quality);
+            miniMap.Select(SaveData.MiniMapSize);
+            groundLabel.text = GroundPictures.Label(SaveData.GroundPicture);
+            int round = 0;
+            for (int i = 1; i < SaveData.RoundSecondsChoices.Length; i++)
+                if (Mathf.Abs(SaveData.RoundSeconds - SaveData.RoundSecondsChoices[i]) < Mathf.Abs(SaveData.RoundSeconds - SaveData.RoundSecondsChoices[round])) round = i;
+            roundTime.Select(round);
+            countrySize.Select(CountryScale.IndexOf(SaveData.CountryScale));
             RefreshZoom();
+            RefreshPrivacy();
+        }
+
+        /// <summary>Ads: the privacy button shows beside "Reset all" when the provider offers a consent form (GDPR), else "Reset all" keeps the row.</summary>
+        private void RefreshPrivacy()
+        {
+            bool privacy = AdService.PrivacyOptionsAvailable;
+            if (privacyButton.gameObject.activeSelf != privacy) privacyButton.gameObject.SetActive(privacy);
+            resetRect.sizeDelta = new Vector2(privacy ? 410f : 450f, 88f);
+            resetRect.anchoredPosition = new Vector2(privacy ? -218f : 0f, resetRowY);
+        }
+
+        private async void aOnPrivacy()
+        {
+            try
+            {
+                await AdService.aShowPrivacyOptions();
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Ad privacy options failed: " + e.Message);
+            }
         }
 
         private void RefreshZoom()
@@ -174,7 +252,25 @@ namespace PainterIO.Runtime
             if (Root != null) Root.CloseOptions();
         }
 
+        /// <summary>The ground picture button: the next choice of GroundPictures (Random, Auto, Classic, then each picture), around.</summary>
+        private void NextGround()
+        {
+            SaveData.GroundPicture = GroundPictures.Next(SaveData.GroundPicture);
+            groundLabel.text = GroundPictures.Label(SaveData.GroundPicture);
+        }
+
         public bool ResetConfirmationOpen => resetOverlay.activeSelf;
+
+        /// <summary>The round time and country size rows (tests).</summary>
+        public UiSegments RoundTime => roundTime;
+        public UiSegments CountrySize => countrySize;
+
+        /// <summary>Enter / Space: Close. Nothing while the reset confirmation is open (a reset is never confirmed from the keyboard).</summary>
+        public override bool PrimaryAction()
+        {
+            if (!ResetConfirmationOpen) Press(closeRect.GetComponent<Button>());
+            return true;
+        }
 
         private void OpenReset()
         {
@@ -199,7 +295,11 @@ namespace PainterIO.Runtime
             Relabel();
         }
 
-        protected override void OnHide() => CancelReset();
+        protected override void OnHide()
+        {
+            CancelReset();
+            SetKeyFocus(null);
+        }
 
         /// <summary>Rule v1.7: the round time limit in minutes ("15 min"). Public static for tests.</summary>
         public static string RoundValueText(float seconds, int language)
@@ -216,6 +316,73 @@ namespace PainterIO.Runtime
             t.rectTransform.anchoredPosition = new Vector2(64f, y);
             rowLabels.Add(new KeyValuePair<Text, string>(t, key));
             return t;
+        }
+
+        /// <summary>The music and sound effects rows (tests).</summary>
+        public UiVolumeSlider MusicSlider => music;
+        public UiVolumeSlider EffectsSlider => effects;
+
+        /// <summary>
+        /// A volume row: the label on the left, then the speaker icon and the slider up to the right margin of the panel
+        /// (the switches' right edge). The label is a little smaller than the others so "Sound effects" stays clear of the icon.
+        /// </summary>
+        private UiVolumeSlider VolumeRow(RectTransform parent, string key, string name, ref float y, System.Func<float> read,
+                                         System.Action<float> write, System.Action released)
+        {
+            Text label = RowLabel(parent, key, y);
+            label.fontSize = (int)VolumeLabelFontSize;
+            float right = PanelWidth * 0.5f - 64f - UiVolumeSlider.KnobSize * 0.5f;
+            float left = right - 310f;
+            float iconX = left - 26f - UiVolumeSlider.IconSize * 0.5f;
+            var slider = new UiVolumeSlider(parent, name, y, iconX, left, right, read, write, released);
+            y -= RowHeight;
+            return slider;
+        }
+
+        /// <summary>
+        /// Keyboard for the volume rows while the panel is open (and no confirmation is): Left / Right move the focused row
+        /// by 10 %, Up / Down pick the row (the music row first; a pointer press on a slider also gives it the focus). The focus
+        /// ring shows from the first key press until the panel closes or a pointer takes over.
+        /// </summary>
+        private void TickVolumeKeys()
+        {
+            if (UiSliderInput.PressCount != seenPresses)
+            {
+                // A pointer took over: hide the keyboard focus ring (the pressed row gets the focus for the next key).
+                seenPresses = UiSliderInput.PressCount;
+                SetKeyFocus(null);
+            }
+            if (!Visible || ResetConfirmationOpen) return;
+            UnityEngine.InputSystem.Keyboard kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb == null) return;
+            bool up = kb.upArrowKey.wasPressedThisFrame, down = kb.downArrowKey.wasPressedThisFrame;
+            int step = kb.leftArrowKey.wasPressedThisFrame ? -1 : (kb.rightArrowKey.wasPressedThisFrame ? 1 : 0);
+            if (!up && !down && step == 0) return;
+            UiVolumeSlider current = keyFocus ?? (UiSliderInput.LastPressed == effects ? effects : music);
+            if (up) current = music;
+            else if (down) current = effects;
+            SetKeyFocus(current);
+            if (step != 0) current.Step(step);
+        }
+
+        private void SetKeyFocus(UiVolumeSlider slider)
+        {
+            keyFocus = slider;
+            music.SetFocused(slider == music);
+            effects.SetFocused(slider == effects);
+        }
+
+        /// <summary>The effects row plays the UI click at its new level when a drag or a key step ends.</summary>
+        private static void PlayLevelClick()
+        {
+            try
+            {
+                Sfx.PlayUiClick();
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Options level click failed: " + e.Message);
+            }
         }
 
         private UiSwitch Switch(RectTransform parent, string key, ref float y, System.Action<bool> onChange)

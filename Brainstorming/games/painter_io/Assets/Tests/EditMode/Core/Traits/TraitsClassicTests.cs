@@ -12,8 +12,8 @@ namespace PainterIO.Tests
         /// <summary>
         /// Rolling StateHash (every 30 ticks and at the end) of full bot rounds. Columns: seed, tick rate, lasso spawns, human
         /// index, the hash recorded with the Core of Gate C (before any trait code existed), which every later Core must still
-        /// give with SimConfig.SeveredTerritory = Off, and the hash with the default rules (rule v1.5, contract 29: severed
-        /// territory Neutral). Rule v1.5 changed every row whose round contains a split (all but seed 2). Rule v1.8 (contract
+        /// give with SimConfig.SeveredDomain = Off, and the hash with the default rules (rule v1.5, contract 29: severed
+        /// domain Neutral). Rule v1.5 changed every row whose round contains a split (all but seed 2). Rule v1.8 (contract
         /// 31): both older columns are read with SimConfig.SingleDomain = Off (bit-identical), and the last column is the
         /// default (single domain in every round type); it changed every row whose round contains a closure that would have
         /// left a domain in pieces.
@@ -39,7 +39,7 @@ namespace PainterIO.Tests
         internal const ulong ClassicSeed1V18 = 0x474509F44E0715B8UL;
 
         private static ulong Rolling(ulong seed, int rate, bool lasso, int human, RuleTraits traits,
-                                     SeveredTerritoryRule? severed = null, SingleDomainRule? domain = null)
+                                     SeveredDomainRule? severed = null, SingleDomainRule? domain = null)
         {
             BotStyle[] styles = TraitTestKit.Lineup;
             var controllers = new IController[4];
@@ -47,7 +47,7 @@ namespace PainterIO.Tests
                 controllers[i] = new BotController(BotPersonality.Preset(styles[i]), seed * 7919UL + (ulong)i * 104729UL + 17UL);
             var config = new SimConfig { Seed = seed, TickRate = rate, LassoEnabled = lasso };
             if (traits != null) config.Traits = traits;
-            if (severed.HasValue) config.SeveredTerritory = severed.Value;
+            if (severed.HasValue) config.SeveredDomain = severed.Value;
             if (domain.HasValue) config.SingleDomain = domain.Value;
             var sim = new Simulation(config, controllers, new SimSetup { HumanIndex = human });
             return TraitTestKit.RollingRoundHash(sim, 30, false);
@@ -62,12 +62,12 @@ namespace PainterIO.Tests
             if (seed > 2UL) return;
 #endif
             Assert.AreEqual(preV15.ToString("X16"),
-                            Rolling(seed, rate, lasso, human, null, SeveredTerritoryRule.Off, SingleDomainRule.Off).ToString("X16"),
-                            "SeveredTerritory = Off and SingleDomain = Off must reproduce the pre-trait (pre-v1.5) hash exactly");
+                            Rolling(seed, rate, lasso, human, null, SeveredDomainRule.Off, SingleDomainRule.Off).ToString("X16"),
+                            "SeveredDomain = Off and SingleDomain = Off must reproduce the pre-trait (pre-v1.5) hash exactly");
             Assert.AreEqual(v15.ToString("X16"), Rolling(seed, rate, lasso, human, null, null, SingleDomainRule.Off).ToString("X16"),
                             "SingleDomain = Off must reproduce the rule v1.5 hash exactly");
             Assert.AreEqual(expected.ToString("X16"), Rolling(seed, rate, lasso, human, null).ToString("X16"),
-                            "default SimConfig (Traits = Classic, SeveredTerritory = Neutral, SingleDomain = On)");
+                            "default SimConfig (Traits = Classic, SeveredDomain = Neutral, SingleDomain = On)");
             Assert.AreEqual(expected.ToString("X16"), Rolling(seed, rate, lasso, human, RuleTraits.Parse("classic")).ToString("X16"),
                             "RuleTraits.Parse(\"classic\")");
         }
@@ -86,8 +86,8 @@ namespace PainterIO.Tests
             Assert.AreEqual(ClassicSeed1.ToString("X16"), Rolling(1UL, 60, true, -1, allOff, null, SingleDomainRule.Off).ToString("X16"),
                             "and to the rule v1.5 round with SingleDomain = Off");
             Assert.AreEqual(0x8CB763231AC73608UL.ToString("X16"),
-                            Rolling(1UL, 60, true, -1, allOff, SeveredTerritoryRule.Off, SingleDomainRule.Off).ToString("X16"),
-                            "and to the pre-trait round with SeveredTerritory = Off and SingleDomain = Off");
+                            Rolling(1UL, 60, true, -1, allOff, SeveredDomainRule.Off, SingleDomainRule.Off).ToString("X16"),
+                            "and to the pre-trait round with SeveredDomain = Off and SingleDomain = Off");
         }
 
         [Test]

@@ -1,6 +1,6 @@
 // Owned by BI since wave B-2 (written by B1). Contract 11.1 entry point of the liquid renderer and 12.1-12.4: builds the
-// TerritoryField (VisualMask, fill waves, evaporation, pockets, blur passes, reveal times), the ActorFieldCamera, the static
-// LiquidSurface composite quad, applies the QualityTier and its FPS watchdog, publishes the shared shader globals and checks
+// DomainField (VisualMask, fill waves, evaporation, pockets, blur passes, reveal times), the ActorFieldCamera, the static
+// DomainArea composite quad, applies the QualityTier and its FPS watchdog, publishes the shared shader globals and checks
 // the default volume profile. Rebinds on GameDirector.SessionStarted (also raised on attract restarts).
 // Contract 25.2: the composite shader, the table colors, the palette and the bloom follow BiomeTheme.Current and re-bind
 // live on BiomeTheme.Changed (no restart). Bloom: on the High tier when the biome has BloomOnHigh, through the main
@@ -19,16 +19,16 @@ namespace PainterIO.Runtime
 {
     public sealed class LiquidRenderer : MonoBehaviour
     {
-        /// <summary>Seconds a capture takes to fill in (same as TerritoryField.FillDuration; the HUD syncs on it).</summary>
-        public const float FillDuration = TerritoryField.FillDuration;
+        /// <summary>Seconds a capture takes to fill in (same as DomainField.FillDuration; the HUD syncs on it).</summary>
+        public const float FillDuration = DomainField.FillDuration;
 
         /// <summary>FillDuration of the current biome (BiomeTheme.Current.FillDuration; 0.35 s in Liquide).</summary>
-        public static float CurrentFillDuration => TerritoryField.CurrentFillDuration;
+        public static float CurrentFillDuration => DomainField.CurrentFillDuration;
 
         /// <summary>Resources path of the composite graph.</summary>
         public const string CompositeShaderPath = "Shaders/LiquidComposite";
-        /// <summary>Resources path of the territory blur shader.</summary>
-        public const string BlurShaderPath = "Shaders/TerritoryBlur";
+        /// <summary>Resources path of the domain blur shader.</summary>
+        public const string BlurShaderPath = "Shaders/DomainBlur";
 
         private static readonly int IdColors = Shader.PropertyToID("_PIO_Colors");
         private static readonly int IdShadowOffset = Shader.PropertyToID("_PIO_ShadowOffset");
@@ -46,6 +46,13 @@ namespace PainterIO.Runtime
         private static readonly int IdTime = Shader.PropertyToID("_PIO_Time");
         private static readonly int IdSecondary = Shader.PropertyToID("_PIO_SecondaryColors");
         private static readonly int IdBiomeParams = Shader.PropertyToID("_PIO_BiomeParams");
+        private static readonly int IdGroundTex = Shader.PropertyToID("_PIO_GroundTex");
+        private static readonly int IdGroundTexParams = Shader.PropertyToID("_PIO_GroundTexParams");
+        private GroundPictures.Entry groundEntry;
+        private Texture2D groundTexture;
+        private bool groundMissing;
+        private int groundRandom = -1;
+        private int groundRollFrame = -1;
 
         /// <summary>0.12 * normalize(L.xy) with L = normalize(-0.45, 0.6, 0.66): (-0.072, 0.096) u, toward the light.</summary>
         public static readonly Vector4 ShadowOffset = new Vector4(-0.072f, 0.096f, 0f, 0f);
@@ -68,23 +75,31 @@ namespace PainterIO.Runtime
         private bool bloomOn;
         private GameDirector director;
         private GameSession boundSession;
-        private TerritoryField territory;
+        private DomainField domain;
         private ActorFieldCamera actorField;
-        private LiquidSurface surface;
+        private DomainArea surface;
+        private BiomeMixRenderer biomeMix;
+        private BonusGround bonusGround;
         private DebugBlobs debugBlobs;
         private bool updateErrorLogged;
 
         /// <summary>The live renderer (null when none exists).</summary>
         public static LiquidRenderer Instance { get; private set; }
 
-        /// <summary>The territory field (null if it failed to build).</summary>
-        public TerritoryField Territory => territory;
+        /// <summary>The domain field (null if it failed to build).</summary>
+        public DomainField Domain => domain;
 
         /// <summary>The actor field camera (null if it failed to build).</summary>
         public ActorFieldCamera ActorField => actorField;
 
         /// <summary>The composite quad (null if it failed to build).</summary>
-        public LiquidSurface Surface => surface;
+        public DomainArea Surface => surface;
+
+        /// <summary>The "biome mix" overlays (null if they failed to build).</summary>
+        public BiomeMixRenderer BiomeMix => biomeMix;
+
+        /// <summary>Rule v2.7: the animated ground of the bonus level (null if it failed to build).</summary>
+        public BonusGround BonusGround => bonusGround;
 
         /// <summary>True while the bloom of the current biome is on (High tier and BiomeTheme.Current.BloomOnHigh).</summary>
         public bool BloomActive => bloomOn;
@@ -120,14 +135,19 @@ namespace PainterIO.Runtime
             });
             Guard("render scale", ApplyRenderScale);
             Guard("globals", PublishStaticGlobals);
-            Guard("TerritoryField", () => territory = new TerritoryField(LoadShader(BlurShaderPath)));
+            Guard("DomainField", () => domain = new DomainField(LoadShader(BlurShaderPath)));
             Guard("ActorFieldCamera", () => actorField = ActorFieldCamera.Create(transform));
-            Guard("LiquidSurface", () => surface = LiquidSurface.Create(transform, LoadComposite(BiomeTheme.Current)));
+            Guard("DomainArea", () => surface = DomainArea.Create(transform, LoadComposite(BiomeTheme.Current)));
+            // "Biome mix": the domain of a bot of another biome is drawn by that biome's composite (idle otherwise).
+            Guard("BiomeMix", () => biomeMix = BiomeMixRenderer.Create(transform, this, director));
+            // Rule v2.7: the animated ground that covers the composite during a bonus level (idle otherwise).
+            Guard("BonusGround", () => bonusGround = BonusGround.Create(transform, director, surface));
             Guard("VolumeProfileCheck", CheckVolumeProfile);
             Guard("DebugBlobs", () => debugBlobs = DebugBlobs.TryCreate(transform, director));
             Guard("RenderLab", () => RenderLab.TryCreate(transform, director, this));
             Guard("frame globals", PublishFrameGlobals);
             Guard("camera theme", ApplyCameraTheme);
+            Guard("ground picture", ApplyGroundPicture);
         }
 
         private void OnDestroy()
@@ -144,8 +164,10 @@ namespace PainterIO.Runtime
             BiomeTheme.Changed -= OnBiomeChanged;
             SafeDestroy(bloomProfile);
             SafeDestroy(countryDistance);
-            if (territory != null) territory.Dispose();
-            territory = null;
+            // The next renderer (or an edit-mode test) starts from the procedural ground until it publishes its own picture.
+            Shader.SetGlobalVector(IdGroundTexParams, Vector4.zero);
+            if (domain != null) domain.Dispose();
+            domain = null;
             if (Instance == this) Instance = null;
         }
 
@@ -157,13 +179,23 @@ namespace PainterIO.Runtime
             // Only a real round re-arms the watchdog: the attract restarts behind the menu are never measured, so they
             // must not grant another step either (contract 12.4: at most one step per real session).
             if (s != null && !s.IsAttract) QualityTier.BeginSession();
-            // Every session start rebuilds the territory field (round start, REJOUER, menu return, attract restart), so
+            // Every session start rebuilds the domain field (round start, REJOUER, menu return, attract restart), so
             // the shader clock restarting here is never seen, and it never reaches the wrap in practice.
             timeEpoch = Time.unscaledTimeAsDouble;
             Guard("Country border", () => UpdateCountryBorder(s?.Sim.Arena));
             // Contract 34: the composite quad covers the round's arena (a bigger country grows it, the square keeps 40 u).
-            Guard("LiquidSurface.FitArena", () => surface?.FitArena(s != null ? s.Sim.Arena.HalfSize : Tuning.ArenaHalfSize));
-            Guard("TerritoryField.Bind", () => territory?.Bind(s));
+            Guard("DomainArea.FitArena", () => surface?.FitArena(s != null ? s.Sim.Arena.HalfSize : Tuning.ArenaHalfSize));
+            // Rule v2.7: a bonus level is covered by the BonusGround (composite off), so its domain field stays unbound.
+            bool groundOn = false;
+            Guard("BonusGround.Bind", () => groundOn = bonusGround != null && bonusGround.Bind(s));
+            Guard("DomainField.Bind", () => domain?.Bind(groundOn ? null : s));
+            // Random ground picture: every session start draws another one (round start, REJOUER, attract restart).
+            // Not twice in a frame: the renderer already drew one when it was built.
+            Guard("ground picture", () =>
+            {
+                if (Time.frameCount != groundRollFrame) RollGroundPicture();
+                ApplyGroundPicture();
+            });
             if (debugBlobs != null) debugBlobs.Bind(s);
         }
 
@@ -174,7 +206,7 @@ namespace PainterIO.Runtime
 
         private void OnSimEvent(SimEvent e)
         {
-            if (territory != null) territory.OnSimEvent(e);
+            if (domain != null) domain.OnSimEvent(e);
         }
 
         private void OnTierChanged()
@@ -234,13 +266,15 @@ namespace PainterIO.Runtime
             Guard("globals", PublishStaticGlobals);
             Guard("frame globals", PublishFrameGlobals);
             Guard("camera theme", ApplyCameraTheme);
+            Guard("ground picture", ApplyGroundPicture);
         }
 
         private void OnSaveDataChanged()
         {
-            // Quality forced from the options, or the human's color changed.
+            // Quality forced from the options, the human's color or the ground picture changed.
             QualityTier.Refresh();
             PublishFrameGlobals();
+            Guard("ground picture", ApplyGroundPicture);
         }
 
         private void LateUpdate()
@@ -258,7 +292,7 @@ namespace PainterIO.Runtime
 #endif
                 PublishFrameGlobals();
                 if (Camera.main != boundCamera) ApplyCameraTheme();
-                if (territory != null) territory.Update(Time.unscaledDeltaTime);
+                if (domain != null) domain.Update(Time.unscaledDeltaTime);
             }
             catch (Exception e)
             {
@@ -401,6 +435,51 @@ namespace PainterIO.Runtime
             bloom.threshold.Override(Mathf.Max(1.1f, theme.BloomThreshold));
             bloom.intensity.Override(Mathf.Max(0f, theme.BloomIntensity));
             bloom.scatter.Override(Mathf.Clamp01(theme.BloomScatter));
+        }
+
+        /// <summary>The ground picture in use (null: the biome's procedural ground), for tests.</summary>
+        public GroundPictures.Entry GroundPicture => groundEntry;
+
+        /// <summary>Draws the picture of the Random choice for the coming round: another one of the folder than the last.</summary>
+        private void RollGroundPicture()
+        {
+            groundRandom = GroundPictures.PickRandom(GroundPictures.Entries.Count, groundRandom, UnityEngine.Random.Range(0, 1 << 20));
+            groundRollFrame = Time.frameCount;
+        }
+
+        /// <summary>
+        /// Publishes the ground picture of the option for the current biome (_PIO_GroundTex, _PIO_GroundTexParams), or none.
+        /// Called when the renderer is built, when the biome changes and when the option changes; the picture is loaded only
+        /// when it changes and the previous one is unloaded. A missing file falls back to the procedural ground (logged once).
+        /// </summary>
+        private void ApplyGroundPicture()
+        {
+            if (groundRandom < 0) RollGroundPicture();
+            GroundPictures.Entry entry = GroundPictures.Resolve(SaveData.GroundPicture, BiomeTheme.Current.Id, groundRandom);
+            if (entry != groundEntry || (entry != null && groundTexture == null && !groundMissing))
+            {
+                Texture2D previous = groundTexture;
+                groundEntry = entry;
+                groundTexture = null;
+                groundMissing = false;
+                if (entry != null)
+                {
+                    groundTexture = Resources.Load<Texture2D>(GroundPictures.Folder + "/" + entry.File);
+                    if (groundTexture == null)
+                    {
+                        groundMissing = true;
+                        Debug.LogWarning("[PainterIO] ground picture Resources/" + GroundPictures.Folder + "/" + entry.File + " not found: procedural ground");
+                    }
+                    else
+                    {
+                        groundTexture.wrapMode = TextureWrapMode.Repeat;
+                        groundTexture.filterMode = FilterMode.Trilinear;
+                    }
+                }
+                if (previous != null && previous != groundTexture) Resources.UnloadAsset(previous);
+            }
+            if (groundTexture != null) Shader.SetGlobalTexture(IdGroundTex, groundTexture);
+            Shader.SetGlobalVector(IdGroundTexParams, GroundPictures.ShaderParams(groundEntry, groundTexture));
         }
 
         private static Shader LoadComposite(BiomeTheme theme)

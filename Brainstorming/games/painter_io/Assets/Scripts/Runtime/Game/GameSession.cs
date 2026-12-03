@@ -8,6 +8,10 @@
 // the attract match give each participant its own skills (SimConfig.Skills: the human's purchases, a seeded draw for each
 // bot, the human's field bonuses shared by everyone; TreeSkills). SkillsOf is what the runtime reads to show or decide something for ONE player; CharacterBiome is
 // the biome whose character a player shows (the "biome mix" option).
+// Rule v2.6 (docs/BONUS_LEVEL_PLAN.md): IsBonusLevel / BonusLevelIndex mark a bonus level session (BonusLevelSession.Create);
+// CreateRound gives a COUNTRY round the human's bonus level stock as start effects (StartBoostSeconds, StartShieldSeconds).
+// Rule v2.7 (plan section 9): the stock is bought with bonus coins (packs, caps BonusLevelRules.BoostStockCap / ShieldStockCap);
+// CreateRound reads it the same way.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -76,6 +80,22 @@ namespace PainterIO.Runtime
         /// <summary>True for rounds started by StartRound: their results update SaveData stats. False for attract,
         /// probe, DevShot and test sessions.</summary>
         public bool CountsForStats { get; set; }
+
+        /// <summary>Rule v2.6 (docs/BONUS_LEVEL_PLAN.md 3a): true for a bonus level session (BonusLevelSession.Create).</summary>
+        public bool IsBonusLevel { get; internal set; }
+
+        /// <summary>Rule v2.6: the level index of a bonus level session (the seed of its coin field); 0 otherwise.</summary>
+        public int BonusLevelIndex { get; internal set; }
+
+        /// <summary>
+        /// Rule v2.6 (2.6, 3c): the Boost stock (rule v2.7: bought with bonus coins) attached to this country round by CreateRound (whole
+        /// seconds, given to the human through SimSetup.StartBoostSeconds, active from sim time 0); 0 when none. CreateRound
+        /// does NOT consume the stock: GameDirector does at the first Begin of the round.
+        /// </summary>
+        public int StartBoostSeconds { get; internal set; }
+
+        /// <summary>Rule v2.6: the Shield stock attached to this country round (whole seconds, SimSetup.StartShieldSeconds); 0 when none.</summary>
+        public int StartShieldSeconds { get; internal set; }
 
         /// <summary>
         /// Contract 25.1: a biome forced for this session (probe, tests, DemoScenario.CreateSession(out m, biome)); null
@@ -150,8 +170,9 @@ namespace PainterIO.Runtime
         /// The biome whose CHARACTER that player shows (the portrait drawn by PearlView): the round's biome
         /// (BiomeTheme.Current) for the human and whenever the "biome mix" option (SkillProgress.BiomeMixOn) is off; with
         /// the option on, each bot gets a biome drawn from the round seed, stable for the whole simulation, the bots
-        /// sharing a shuffle of the three biomes so that up to three of them all differ. Only the character changes: the
-        /// territory material, the decor, the sounds and the palette stay the round's biome.
+        /// sharing a shuffle of the three biomes so that up to three of them all differ. The bot's DOMAIN follows the same
+        /// biome (BiomeMixRenderer draws it with that biome's composite and palette); the ground around it, the frame of
+        /// the arena, the trails outside a domain, the effects and the sounds stay the round's biome.
         /// </summary>
         public BiomeId CharacterBiome(int playerIndex)
         {
@@ -224,8 +245,9 @@ namespace PainterIO.Runtime
         /// (SkillProgress.HumanSkills) at humanIndex (-1: none, the attract match, where every player is a bot), and for
         /// every other player the bot draw of that round seed and index (BotSkillDraw.Skills with the budget base
         /// SkillProgress.BotCredits). The field bonuses are SHARED: a bot never draws them and every bot carries the
-        /// human's four bonus values, so a bonus the human owns is on the field for everyone, with the same spawn
-        /// interval and duration (also in the attract match, which takes the saved human's bonuses).
+        /// human's bonus values (SkillTree.CopyShared: Boost, Shield and, rule v2.5, Bomb), so a bonus the human owns is on
+        /// the field for everyone, with the same spawn interval and duration or radius (also in the attract match, which
+        /// takes the saved human's bonuses).
         /// Bot difficulty (docs/BOT_AI_V2.md section 16): in a REAL round (humanIndex 0 or more) the share of the budget
         /// base each bot may spend follows the round's difficulty (RoundDifficulty: 25 to 45 percent at 0, 80 to 100
         /// percent at 1; BotSkillDraw.Skills with a difficulty). The attract match (humanIndex -1) keeps the plain 60 to
@@ -300,7 +322,13 @@ namespace PainterIO.Runtime
             if (s.Lasso) Add("lasso");
             if (s.HasBoost) Add("boost=" + N(s.BoostDuration) + "/" + N(s.BoostSpawnInterval));
             if (s.HasShield) Add("shield=" + N(s.ShieldDuration) + "/" + N(s.ShieldSpawnInterval));
+            if (s.HasBomb) Add("bomb=" + N(s.BombRadius) + "/" + N(s.BombSpawnInterval));   // rule v2.5: radius / spawn interval
             if (s.HasBorderRide) Add("borderride=" + N(s.BorderRideFactor));
+            if (s.BridgeHalfWidth > 0.0) Add("bridge=" + N(s.BridgeHalfWidth));
+            if (s.SeveredCapture) Add("severed");
+            // Rule v2.8: the spark factor (absent = no spark: a cut kills at once) and the away speed.
+            if (s.HasSpark) Add("spark=" + N(s.SparkSpeedFactor));
+            if (s.HasAwaySpeed) Add("away=" + N(s.AwaySpeedFactor));
             return sb.Length > 0 ? sb.ToString() : "none";
         }
 
@@ -372,7 +400,7 @@ namespace PainterIO.Runtime
             return double.IsNaN(start) ? 0.0 : Math.Max(0.0, Sim.Time - start);
         }
 
-        /// <summary>23.3: the pearl visibly left its puddle (trail longer than 0.35 u or exit older than 0.25 s).</summary>
+        /// <summary>23.3: the pearl visibly left its domain (trail longer than 0.35 u or exit older than 0.25 s).</summary>
         public bool HasVisibleDetach(int player)
         {
             PlayerState p = Sim.Players[player];
@@ -440,9 +468,74 @@ namespace PainterIO.Runtime
                 CountryScale.Apply(config);
                 country.Configure(config, setup);
             }
-            var session = new GameSession(config, setup, controllers, false) { CountsForStats = true };
+            // Rule v2.6 (docs/BONUS_LEVEL_PLAN.md 2.6, 3c): a country round (never the square arena, the attract match, a
+            // probe or a bonus level, none of which come through here with a country) starts with the human's bonus level
+            // stock active from t = 0. Only read here: GameDirector consumes the stock at the first Begin of the round.
+            int boostStock = 0, shieldStock = 0;
+            if (country != null) AttachStartStock(config, setup, 0, controllers.Length, out boostStock, out shieldStock);
+            var session = new GameSession(config, setup, controllers, false)
+            {
+                CountsForStats = true,
+                StartBoostSeconds = boostStock,
+                StartShieldSeconds = shieldStock,
+            };
             session.AwaitStart();
             return session;
+        }
+
+        /// <summary>
+        /// Rule v2.6: gives the player at 'human' the bonus level stock (BonusLevelProgress.BoostStock / ShieldStock, whole
+        /// seconds) through SimSetup.StartBoostSeconds / StartShieldSeconds (arrays of playerCount entries, the others 0;
+        /// left null when that stock is empty). A start boost makes the human boostable even without the Boost skill, so
+        /// its border ride factor is lowered when the Boost factor would take its speed product above
+        /// PowerSettings.MaxSpeedProduct (the Simulation's HeadGrace check throws otherwise; never reached with the tree's
+        /// values, see BonusLevelSessionTests). Does not consume the stock.
+        /// </summary>
+        private static void AttachStartStock(SimConfig config, SimSetup setup, int human, int playerCount, out int boost, out int shield)
+        {
+            boost = Math.Max(0, BonusLevelProgress.BoostStock);
+            shield = Math.Max(0, BonusLevelProgress.ShieldStock);
+            if (boost > 0)
+            {
+                setup.StartBoostSeconds = new double[playerCount];
+                setup.StartBoostSeconds[human] = boost;
+                CapSpeedForStartBoost(config, human);
+            }
+            if (shield > 0)
+            {
+                setup.StartShieldSeconds = new double[playerCount];
+                setup.StartShieldSeconds[human] = shield;
+            }
+            if (boost > 0 || shield > 0)
+            {
+                Debug.Log("[PainterIO] round starts with the bonus level stock: boost " + boost.ToString(CultureInfo.InvariantCulture)
+                          + " s, shield " + shield.ToString(CultureInfo.InvariantCulture) + " s");
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.6: the speed bound of a player given a start boost (see AttachStartStock). Per-player skills: that player's
+        /// border ride factor (when it cannot already be boosted, CapSpeedFor counted the Boost otherwise); global rules: the
+        /// round's factor (when the Boost bonus is off, Resolve counted it otherwise).
+        /// </summary>
+        private static void CapSpeedForStartBoost(SimConfig config, int player)
+        {
+            if (config.BorderRide != BorderRideRule.On) return;
+            double boostFactor = Math.Max(1.0, config.BoostSpeedFactor);
+            if (config.Skills != null)
+            {
+                if (player < 0 || player >= config.Skills.Length) return;
+                PlayerSkills s = config.Skills[player];
+                if (s == null || s.HasBoost || !s.HasBorderRide) return;
+                double others = s.MaxOwnSpeedFactor * boostFactor;
+                if (others * s.BorderRideFactor > PowerSettings.MaxSpeedProduct)
+                    s.BorderRideFactor = Math.Max(1.0001, PowerSettings.MaxSpeedProduct / others);
+                return;
+            }
+            if (config.BoostBonus.Enabled) return;
+            double global = PlayerSkills.FromGlobal(config).MaxOwnSpeedFactor * boostFactor;
+            if (global * config.BorderRideFactor > PowerSettings.MaxSpeedProduct)
+                config.BorderRideFactor = Math.Max(1.0, PowerSettings.MaxSpeedProduct / global);
         }
 
         /// <summary>
@@ -462,7 +555,8 @@ namespace PainterIO.Runtime
         /// </summary>
         public static double RoundDifficulty(EuropeCatalog.Country country)
         {
-            return PowerSettings.BotDifficulty();
+            // Ads (docs/ADS.md): a rewarded "help" lowers the difficulty of one round.
+            return AdRewards.Apply(PowerSettings.BotDifficulty());
         }
 
         /// <summary>23.3 bot seed rule: roundSeed * 7919 + i * 104729 + 17 (unchecked).</summary>
@@ -487,7 +581,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// The config of a real round (also used by tests): see CreateRound. Rule v2.0: every power comes from
-        /// PowerSettings.Resolve() (traits, per-exit lasso, field bonuses, spark speed, border ride, severed territory, bridge band,
+        /// PowerSettings.Resolve() (traits, per-exit lasso, field bonuses, spark speed, border ride, severed domain, bridge band,
         /// conquest goal), whatever the biome; the round time from SaveData.RoundSeconds or -roundDuration. lassoEnabled overrides
         /// the lasso of the resolved powers. Always built from scratch (never from a previous Simulation.Config, which carries
         /// applied config traits).

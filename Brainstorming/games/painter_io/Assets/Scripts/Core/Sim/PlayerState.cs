@@ -13,9 +13,11 @@ namespace PainterIO.Core
         /// <summary>
         /// Spark speed in u/s, fixed at spawn (docs/BIOME_TRAITS.md 7.1, api addition): SimConfig.SparkSpeedOf(the victim's
         /// SpeedMultiplier at the cut) = SparkSpeedFactor x PawnSpeed x victim.SpeedMultiplier when SparkFollowsVictimSpeed
-        /// (the default), else SparkSpeedFactor x PawnSpeed. Conduction never counts (a chased player is off its land).
+        /// (the default), else SparkSpeedFactor x PawnSpeed. Conduction never counts (a chased player is off its domain).
         /// Every closed form (R12, R13, section 6) uses it; a boost gained during the chase leaves it unchanged. Classic:
-        /// exactly SimConfig.SparkSpeed. 0 (a Spark built outside the Core) means SimConfig.SparkSpeed.
+        /// exactly SimConfig.SparkSpeed. 0 (a Spark built outside the Core) means SimConfig.SparkSpeed. Rule v2.8: in a round
+        /// with per-player skills, SimConfig.PlayerSparkSpeedOf (the victim's own factor x its trailing speed, away speed
+        /// included).
         /// </summary>
         public double Speed;
 
@@ -28,7 +30,7 @@ namespace PainterIO.Core
         internal bool ExitWasCutBefore;
 
         // Rule v1.6 (KillInheritance bridge, contract 30): the geometry of the cut, recorded by section 6 step c so that a
-        // kill by this spark can turn "the line the killer made" into territory. Never read without KillInheritance.
+        // kill by this spark can turn "the line the killer made" into domain. Never read without KillInheritance.
 
         /// <summary>True for a real cut (step c: the attacker's head touched the trail); false for DebugForceCut.</summary>
         internal bool Linked;
@@ -93,7 +95,7 @@ namespace PainterIO.Core
         /// <summary>
         /// Shield end time while shielded (KillShield), double.NegativeInfinity when not. While shielded, enemy heads cannot
         /// cut the trail (no Cut candidate, no spark); the shield ends exactly at that time through the ShieldEnd candidate
-        /// of section 6 (ShieldEnded event), and silently at elimination. Territory loss to 0 cells still eliminates.
+        /// of section 6 (ShieldEnded event), and silently at elimination. Domain loss to 0 cells still eliminates.
         /// </summary>
         public double ShieldEnd = double.NegativeInfinity;
 
@@ -112,12 +114,12 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v1.6 (contract 30, api addition): number of kill inheritance bridges this player made (InheritanceBridged
-        /// events). Bots read it to re-pick their closure target after their territory was joined; 0 in classic rounds.
+        /// events). Bots read it to re-pick their closure target after their domain was joined; 0 in classic rounds.
         /// </summary>
         public int InheritanceBridges;
 
         /// <summary>
-        /// Rule v1.8 (contract 32, api addition): number of returns whose trail became a band of territory because the
+        /// Rule v1.8 (contract 32, api addition): number of returns whose trail became a band of domain because the
         /// capture alone would have left this player's domain in several pieces (a detached gain, or a trail joining two
         /// separate pieces). Counted per Return; not hashed. 0 with SimConfig.SingleDomain = Off.
         /// </summary>

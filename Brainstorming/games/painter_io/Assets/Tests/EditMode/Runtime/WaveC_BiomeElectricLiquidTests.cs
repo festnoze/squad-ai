@@ -203,7 +203,7 @@ namespace PainterIO.Tests
                     at = open + 1;                                     // nested branches are counted (and checked) too
                 }
                 if (file == "ElectricComposite.hlsl") Assert.GreaterOrEqual(branches, 7, "bicubic, ground, plasma, discharge, micro arcs, hop, actor");
-                if (file == "LiquidComposite.hlsl") Assert.GreaterOrEqual(branches, 10, "3 fetch helpers, shadows (+ territory tap), ground, puddle (+ crease), actor, central");
+                if (file == "LiquidComposite.hlsl") Assert.GreaterOrEqual(branches, 10, "3 fetch helpers, shadows (+ domain tap), ground, puddle (+ crease), actor, central");
             }
         }
 

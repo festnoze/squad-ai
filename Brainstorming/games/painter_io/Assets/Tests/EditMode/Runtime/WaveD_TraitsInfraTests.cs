@@ -246,24 +246,27 @@ namespace PainterIO.Tests
                 sfx.HapticPulsed += ms => pulses.Add(ms);
                 sfx.Attach(session, GameState.Playing);
 
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryGrew, Player = 1, Cells = new[] { 5 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainGrew, Player = 1, Cells = new[] { 5 } });
                 Assert.AreEqual(0, cues.Count, "a bot's growth is silent");
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryGrew, Player = 0, Cells = new[] { 5, 6 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainGrew, Player = 0, Cells = new[] { 5, 6 } });
                 Assert.AreEqual(1, cues.Count);
                 Assert.AreEqual(SfxId.GrowCreep, cues[0].Id);
                 Assert.AreEqual(Sfx.GrowGainDb, cues[0].GainDb);
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryGrew, Player = 0, Cells = new[] { 7 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainGrew, Player = 0, Cells = new[] { 7 } });
                 Assert.AreEqual(1, cues.Count, "rate limited");
                 for (int k = 0; k < 9; k++) sfx.Tick(0.25f);   // Tick clamps each step to 0.25 s: 2.25 s in all
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryGrew, Player = 0, Cells = new[] { 8 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainGrew, Player = 0, Cells = new[] { 8 } });
+                Assert.AreEqual(1, cues.Count, "audio rework: still rate limited after 2.25 s (GrowRepeatSeconds is 5 s)");
+                for (int k = 0; k < 12; k++) sfx.Tick(0.25f);  // 5.25 s in all
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainGrew, Player = 0, Cells = new[] { 8 } });
                 Assert.AreEqual(2, cues.Count, "again after the rate limit");
 
                 cues.Clear();
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryInherited, Player = 0, Other = 2, Cells = new[] { 9 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainInherited, Player = 0, Other = 2, Cells = new[] { 9 } });
                 sfx.HandleEventForTests(new SimEvent { Type = SimEventType.SpeedBoosted, Player = 0, Other = 2, Value = 1.2 });
                 sfx.HandleEventForTests(new SimEvent { Type = SimEventType.ShieldStarted, Player = 0, Other = 2, Value = 9.0 });
                 sfx.HandleEventForTests(new SimEvent { Type = SimEventType.ShieldEnded, Player = 0, Value = 9.0 });
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryInherited, Player = 3, Other = 0, Cells = new[] { 9 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainInherited, Player = 3, Other = 0, Cells = new[] { 9 } });
                 sfx.HandleEventForTests(new SimEvent { Type = SimEventType.ShieldStarted, Player = 3, Other = 1, Value = 9.0 });
                 Assert.AreEqual(4, cues.Count, "the human's four reward cues, none for a bot");
                 Assert.AreEqual(SfxId.KillInherit, cues[0].Id);
@@ -274,7 +277,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(SfxId.ShieldShimmer, cues[3].Id);
                 Assert.AreEqual(Sfx.ShieldEndGainDb, cues[3].GainDb);
                 Assert.AreEqual(Sfx.ShieldEndPitch, cues[3].Pitch, 1e-6f);
-                CollectionAssert.AreEqual(new[] { Haptics.CaptureMs }, pulses, "the inherited land pulses like a capture");
+                CollectionAssert.AreEqual(new[] { Haptics.CaptureMs }, pulses, "the inherited domain pulses like a capture");
                 foreach (SfxCue c in cues) Assert.AreEqual(0, c.Player);
 
                 // In the menu (attract) nothing of this plays.
@@ -282,7 +285,7 @@ namespace PainterIO.Tests
                 GameSession attract = GameSession.CreateAttract(5UL);
                 sfx.Attach(attract, GameState.Menu);
                 sfx.HandleEventForTests(new SimEvent { Type = SimEventType.ShieldStarted, Player = 0, Other = 1, Value = 9.0 });
-                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.TerritoryGrew, Player = 0, Cells = new[] { 5 } });
+                sfx.HandleEventForTests(new SimEvent { Type = SimEventType.DomainGrew, Player = 0, Cells = new[] { 5 } });
                 Assert.AreEqual(0, cues.Count);
                 attract.Close();
             }

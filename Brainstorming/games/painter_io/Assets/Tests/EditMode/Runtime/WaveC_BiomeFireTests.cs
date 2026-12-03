@@ -142,9 +142,9 @@ namespace PainterIO.Tests
             int direct = Regex.Matches(main, @"\bSAMPLE_TEXTURE2D_LOD\s*\(").Count;
             int gathers = Regex.Matches(main, @"\b(PIO_FireWideDistance|PIO_FireRevealAges)\s*\(").Count;   // one fetch each
             int bspline = Regex.Matches(main, @"\bPIO_FireSampleBSpline\s*\(").Count;                    // High only
-            Assert.AreEqual(1, bspline, "High's B-spline territory fetch replaces the bilinear one");
+            Assert.AreEqual(1, bspline, "High's B-spline domain fetch replaces the bilinear one");
             Assert.AreEqual(0, Regex.Matches(main, @"\bGATHER_\w+\s*\(").Count, "gathers go through the two helpers");
-            // Medium: every bilinear fetch of the main function (the bilinear territory fetch stands for High's B-spline).
+            // Medium: every bilinear fetch of the main function (the bilinear domain fetch stands for High's B-spline).
             Assert.That(direct + gathers, Is.LessThanOrEqualTo(7), "contract 12.2 item 4, Medium without actors");
         }
 
@@ -196,7 +196,7 @@ namespace PainterIO.Tests
             Match sigma = Regex.Match(src, @"#define\s+PIO_FIRE_WIDE_SIGMA\s+([0-9.]+)");
             Assert.IsTrue(sigma.Success);
             double s = double.Parse(sigma.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            // TerritoryBlur: total sigma sqrt(1.28^2 + 1.6^2 + 1/3) mask texels of 0.125 u (narrow, wide, B-spline taps).
+            // DomainBlur: total sigma sqrt(1.28^2 + 1.6^2 + 1/3) mask texels of 0.125 u (narrow, wide, B-spline taps).
             double expected = Math.Sqrt(1.28 * 1.28 + 1.6 * 1.6 + 1.0 / 3.0) * 0.125;
             Assert.AreEqual(expected, s, 0.003, "PIO_FIRE_WIDE_SIGMA matches the blur chain");
             for (double x = -0.7; x <= 1.2 + 1e-9; x += 0.05)

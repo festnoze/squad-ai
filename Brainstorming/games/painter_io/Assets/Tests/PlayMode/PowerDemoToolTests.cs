@@ -20,6 +20,25 @@ public sealed class PowerDemoToolTests
     [Timeout(240000)]
     public IEnumerator PowerDemoTool_KillInheritance()
     {
+        return Capture("KillInheritance");
+    }
+
+    [UnityTest]
+    [Timeout(240000)]
+    public IEnumerator PowerDemoTool_SeveredDomain()
+    {
+        return Capture("SeveredTerritory");
+    }
+
+    [UnityTest]
+    [Timeout(240000)]
+    public IEnumerator PowerDemoTool_BombBonus()
+    {
+        return Capture("BombBonus");
+    }
+
+    private static IEnumerator Capture(string demo)
+    {
         string folder = Environment.GetEnvironmentVariable("PIO_DEMO_CAPTURE");
         if (string.IsNullOrEmpty(folder)) Assert.Ignore("a capture tool: set PIO_DEMO_CAPTURE to an output folder to run it");
 
@@ -32,13 +51,14 @@ public sealed class PowerDemoToolTests
         SkillProgress.StorageKey = SkillsKey;
         SaveData.MemoryOnly = true;
         SaveData.ResetTestSettings();
+        SaveData.GroundPicture = GroundPictures.Classic;   // the demos show the plain ground, not a random picture
         var root = new GameObject("Power demo tool");
         try
         {
             var director = root.AddComponent<GameDirector>();
             yield return null;
             yield return null;
-            PowerDemoCapture capture = PowerDemoCapture.CaptureOnly(director, folder, "KillInheritance");
+            PowerDemoCapture capture = PowerDemoCapture.CaptureOnly(director, folder, demo);
             float started = Time.realtimeSinceStartup;
             while (!capture.Done && Time.realtimeSinceStartup - started < 200f) yield return null;
             Assert.That(capture.Done, Is.True, "the capture did not finish");

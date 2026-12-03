@@ -16,7 +16,7 @@ with the colors of that country's flag."
 **Countries first (rule change v1.7, docs/CONTRACT.md section 31).** The countries are the core of the game: the main menu
 has no **Pays** button any more, and **JOUER** opens the country screen (`MenuScreen.OnPlay` calls `UiRoot.OpenEurope`).
 "Jouer ce pays" starts the round (`GameDirector.StartCountry`); a country round lasts at most 15 minutes and its goal is
-to conquer 100 % of the land (`RoundEndReason.Conquest`; after the 15 minutes the largest land wins). The results always
+to conquer 100 % of the land (`RoundEndReason.Conquest`; after the 15 minutes the largest domain wins). The results always
 offer **PAYS SUIVANT** (main button and Escape / back: `GameDirector.ToCountryScreen`, the country screen over the attract
 match, where a win plays the reveal of the newly unlocked flags) and **REJOUER** (the same country again). The classic
 square arena is no longer reachable from the menu (only `StartRound` with no country: probe, DevShot, launch flags, tests).
@@ -104,7 +104,11 @@ The older automatic unlock and upgrade of powers at each conquest (`CampaignPowe
 | Won | the human's color (current biome, muted by `WonColorMute`) | gold medal with a white check, standing on the country, facing the camera | playable (replay); status "Conquis" |
 
 The selected country is lifted, brightened, framed by the easing focus camera (`FocusGain`, `FocusMargin`,
-`MinFocusSize`), its flag is drawn 1.3x larger, and a micro-state also gets a pulsing ring. The title area shows
+`MinFocusSize`), its flag is drawn 1.3x larger, and a micro-state also gets a pulsing ring. Since 2026-12-02 the lift is
+a share of the view (`LiftPerViewSize`, between `MinSelectedLift` and `MaxSelectedLift`) so it reads as clearly at every
+zoom, the country flashes pale gold as it rises, its walls are lit gold up to a pale band under the raised edge
+(`EuropeMap.shader`), the contour glow adds its light (`EuropeSelectionGlow.shader`), and a tap on the raised top picks
+the selected country (`EuropeMapView.Pick`). `EuropeSelectShotTests` renders it to `TestResults/europe_select_*.png`. The title area shows
 "N / 46 pays conquis".
 
 **Floating flags.** All flags share one cloth mesh (16 columns), one pole mesh (a copy of the built-in cylinder) and the
@@ -165,7 +169,7 @@ size": x1, x2, x3, x5, default x5; launch flag `-countryScale <f>`) multiplies t
 speed, the head and trail sizes and the camera width stay the same. At x5 the arena is 143 x 143 u (grid 1144 x 1144),
 France is about 11 300 u2 with a 700 u border (117 s at 6 u/s, 39 s on the border ride). The campaign, the unlock rule and
 the win definition are unchanged; the 15 min limit and the 100 % goal are unchanged too (most x5 rounds are expected to end
-at the time limit, won by the largest territory). Details: docs/CONTRACT.md section 34, docs/country_scale.json.
+at the time limit, won by the largest domain). Details: docs/CONTRACT.md section 34, docs/country_scale.json.
 
 ## Tests
 

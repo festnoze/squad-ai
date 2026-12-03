@@ -64,7 +64,7 @@ namespace PainterIO.Tests
         [Test]
         public void RingInterval_NextRingTheTraitSecondsAfterThePickup()
         {
-            // Player 1 shuttles East / West inside its own land along y = H (1 s legs between x = -3 and 3); the ring is
+            // Player 1 shuttles East / West inside its own domain along y = H (1 s legs between x = -3 and 3); the ring is
             // forced at (H, 1): 0.9375 u from the path, within the pickup distance 1.05, so each pass touches it.
             var sb = new SimBuilder(60, true);
             sb.Config.Traits = TraitTestKit.One(TraitId.RingInterval);

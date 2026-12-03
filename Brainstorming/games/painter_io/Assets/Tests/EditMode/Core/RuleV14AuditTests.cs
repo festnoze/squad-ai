@@ -308,7 +308,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(OwnerGrid.Neutral, OwnerAt(sim, 1.5, -2.5), at + "B's planned area stays neutral");
 
                 PlayerState pb = sim.Players[1], pc = sim.Players[2];
-                Assert.AreEqual(8 * 12 * 64, sim.Grid.CountOf(2), at + "B's territory unchanged");
+                Assert.AreEqual(8 * 12 * 64, sim.Grid.CountOf(2), at + "B's domain unchanged");
                 Assert.IsTrue(pb.Alive && pb.Home, at + "B saved");
                 Assert.IsNull(pb.Spark);
                 Assert.AreEqual(0, pb.Captures, at + "B: no capture");
@@ -356,7 +356,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void V14_R19_ChasedReturnInTheTimeUpGroupCapturesNothingAndIsRankedOnItsOldLand()
+        public void V14_R19_ChasedReturnInTheTimeUpGroupCapturesNothingAndIsRankedOnItsOldDomain()
         {
             CrossRate("chased return at time up", rate => BuildTimeUp(rate, true), 1.0, (rate, sim, log) =>
             {
@@ -374,7 +374,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(0, ra.Cells.Length, at + "A captures nothing");
                 Assert.IsFalse(rb.Chased, at + "B unchased");
                 Assert.That(rb.Cells.Length, Is.GreaterThan(200), at + "B captures");
-                Assert.AreEqual(4096, sim.Result.FinalCells[0], at + "A ranked on its unchanged land");
+                Assert.AreEqual(4096, sim.Result.FinalCells[0], at + "A ranked on its unchanged domain");
                 Assert.AreEqual(4352 + rb.Cells.Length, sim.Result.FinalCells[1], at + "B ranked with its capture");
                 Assert.AreEqual(new[] { 2, 1, 3 }, sim.Result.Ranks, at + "B first, A second");
                 Assert.AreEqual(new List<int> { 1 }, sim.Result.Winners, at + "winner");
@@ -400,7 +400,7 @@ namespace PainterIO.Tests
         // return. A (player 0, [-8, 8] x... see AuditTests R9) loops around x in (0, 10.0625), y in (-5.9375, 6.0625) and
         // returns at t = 2.0925 / 6; B (player 1) owns [6, 9] x [-3, 3] (inside A's loop), trails inside A's loop and
         // returns South onto y = 3 at the same instant, chased (spark far behind, attacker C). B is saved (empty capture),
-        // loses its return cell (TerritoryStolen + Exit), then its last cell (TerritoryLost, Other = A): no spark kill.
+        // loses its return cell (DomainStolen + Exit), then its last cell (DomainLost, Other = A): no spark kill.
 
         private const double ReturnA = 2.0925 / 6.0;
 
@@ -419,7 +419,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void V14_R9_ChasedReturnerWhoseCellsAreAllTakenAtTheSameInstantIsSavedThenLosesItsLand()
+        public void V14_R9_ChasedReturnerWhoseCellsAreAllTakenAtTheSameInstantIsSavedThenLosesItsDomain()
         {
             CrossRate("chased returner loses every cell", rate => BuildAllTaken(rate, true, true), 0.5, (rate, sim, log) =>
             {
@@ -433,26 +433,26 @@ namespace PainterIO.Tests
                 Assert.AreEqual(0, rb.Cells.Length, at + "B captures nothing");
                 byte[] startCells = BuildAllTaken(rate, true, true).Grid.Cells;
                 int[] bStart = CellsOf(startCells, 2);
-                Assert.AreEqual(24 * 48, bStart.Length, at + "B's start land");
+                Assert.AreEqual(24 * 48, bStart.Length, at + "B's start domain");
                 Assert.IsTrue(IsSubset(bStart, ra.Cells), at + "A took every cell of B");
-                SimEvent stolen = log.Single(SimEventType.TerritoryStolen, 1);
+                SimEvent stolen = log.Single(SimEventType.DomainStolen, 1);
                 SimEvent exit = log.Single(SimEventType.Exit, 1);
                 SimEvent elim = log.Single(SimEventType.Eliminated, 1);
                 Assert.AreEqual(0, stolen.Other, at + "stolen by A");
                 Assert.That(log.IndexOf(rb) < log.IndexOf(stolen) && log.IndexOf(stolen) < log.IndexOf(exit)
-                            && log.IndexOf(exit) < log.IndexOf(elim), at + "Return, TerritoryStolen, Exit, Eliminated");
-                Assert.AreEqual(EliminationCause.TerritoryLost, elim.Cause, at + "cause");
+                            && log.IndexOf(exit) < log.IndexOf(elim), at + "Return, DomainStolen, Exit, Eliminated");
+                Assert.AreEqual(EliminationCause.DomainLost, elim.Cause, at + "cause");
                 Assert.AreEqual(0, elim.Other, at + "Other = the returner that took the last cells");
                 Assert.AreEqual(0, elim.Cells.Length, at + "nothing left to free");
                 Assert.AreEqual(0, log.Count(SimEventType.SparkCaught), at + "the spark never caught");
                 PlayerState pb = sim.Players[1];
                 Assert.IsFalse(pb.Alive, at + "B eliminated");
                 Assert.IsNull(pb.Spark, at + "no spark left");
-                Assert.AreEqual(24 * 48, pb.FinalCells, at + "FinalCells = the land before the group");
+                Assert.AreEqual(24 * 48, pb.FinalCells, at + "FinalCells = the domain before the group");
                 Assert.AreEqual(0, pb.Captures, at + "B: no capture");
                 Assert.AreEqual(3, sim.RankOf(1), at + "1 + two players alive after its group");
                 Assert.AreEqual(1, sim.Players[2].CutsMade, at + "C credited with the forced cut");
-                Assert.AreEqual(0, sim.Players[2].Kills, at + "a TerritoryLost elimination is no spark kill");
+                Assert.AreEqual(0, sim.Players[2].Kills, at + "a DomainLost elimination is no spark kill");
                 Assert.AreEqual(0, sim.Players[0].Kills, at + "A gets no kill either");
                 Assert.AreEqual(1, sim.Players[0].Captures, at + "A: one capture");
 
@@ -526,7 +526,7 @@ namespace PainterIO.Tests
                 Assert.IsFalse(a.Charged, at + "the charge was spent on the lost pocket");
                 Assert.AreEqual(1, a.PocketsMade, at + "PocketsMade counts the made pocket");
                 Assert.AreEqual(0, a.Captures, at + "no capture");
-                Assert.AreEqual(VictimCells, sim.Grid.CountOf(1), at + "A's land unchanged");
+                Assert.AreEqual(VictimCells, sim.Grid.CountOf(1), at + "A's domain unchanged");
                 Assert.AreEqual(2, OwnerAt(sim, 7 + H, -2 + H), at + "B's cell in the pocket keeps its owner");
                 Assert.AreEqual(1, sim.Players[1].CutsMade, at + "B credited with the forced cut");
                 Assert.AreEqual(0, sim.Players[1].Kills, at + "no kill");
@@ -594,7 +594,7 @@ namespace PainterIO.Tests
                 Assert.That(caught.Time, Is.EqualTo(tc + Eps).Within(1e-9), at + "caught at t_c + eps");
                 SimEvent elim = log.Single(SimEventType.Eliminated, 0);
                 Assert.AreEqual(EliminationCause.Spark, elim.Cause, at + "cause");
-                Assert.AreEqual(VictimCells, elim.Cells.Length, at + "all its land freed");
+                Assert.AreEqual(VictimCells, elim.Cells.Length, at + "all its domain freed");
                 Assert.AreEqual(0, sim.Grid.CountOf(1), at + "nothing left");
                 PlayerState v = sim.Players[0];
                 Assert.AreEqual(VictimCells, v.FinalCells, at + "FinalCells before the group");
@@ -608,7 +608,7 @@ namespace PainterIO.Tests
 
         // ------------------------------------------------------------------------------------------------------------
         // 8. A second exit after a saved return captures normally (no stale spark, pocket or chase state). A (player 0)
-        // returns West to x = 0 at t = 3.0625 / 6, chased (catch due at t = 1.0); it runs on into its land, turns East at
+        // returns West to x = 0 at t = 3.0625 / 6, chased (catch due at t = 1.0); it runs on into its domain, turns East at
         // t = 1 (x = -2.9375), exits at x = 0, turns North at t = 2 (x = 3.0625), West at t = 7/3 (y = 2.0625) and returns
         // at x = 0: an unchased capture equal to the pure section 7 result on the starting grid.
 
@@ -646,7 +646,7 @@ namespace PainterIO.Tests
                 Assert.That(solver.Length, Is.GreaterThan(300), at + "a real planned area");
                 Assert.IsTrue(SameCells(solver, rets[1].Cells), at + "captures exactly the section 7 result ("
                               + rets[1].Cells.Length + " vs " + solver.Length + ")");
-                Assert.AreEqual(VictimCells + solver.Length, sim.Grid.CountOf(1), at + "land rose by the capture");
+                Assert.AreEqual(VictimCells + solver.Length, sim.Grid.CountOf(1), at + "domain rose by the capture");
                 Assert.AreEqual(1, sim.Players[0].Captures, at + "D2: only the second return counts");
                 Assert.AreEqual(1, sim.Players[1].CutsMade, at + "one cut");
                 Assert.AreEqual(0, sim.Players[1].Kills, at + "no kill");
@@ -756,7 +756,7 @@ namespace PainterIO.Tests
                         {
                             SimEvent x = snap.Events[j];
                             if (x.Type == SimEventType.Cut && x.Player == pi) cutEarlier = true;
-                            if (x.Type == SimEventType.Eliminated || x.Type == SimEventType.TerritoryStolen) isolated = false;
+                            if (x.Type == SimEventType.Eliminated || x.Type == SimEventType.DomainStolen) isolated = false;
                             if (x.Player == pi && (x.Type == SimEventType.Exit || x.Type == SimEventType.LassoPocket
                                                    || x.Type == SimEventType.LassoCrossNoCharge)) isolated = false;
                         }

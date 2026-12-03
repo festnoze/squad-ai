@@ -13,6 +13,18 @@ float PIO_OptionalCountryDistance(float2 world, float classicDistance)
     return sd + length(abs(world) - min(abs(world), _PIO_ArenaShape.xx));
 }
 
+// The free ground, shared by the three biome composites: the ground picture when one is set (_PIO_GroundTexParams.x),
+// else `procedural`, the biome's own ground color at that pixel. w = world position, pix = world units per pixel (taken by
+// the caller outside any dynamic branch). The mip level is computed from pix: no derivative, usable in a dynamic branch.
+float3 PIO_GroundPicture(float3 procedural, float2 w, float pix)
+{
+    UNITY_BRANCH
+    if (_PIO_GroundTexParams.x < 0.5) return procedural;
+    float lod = log2(max(pix * _PIO_GroundTexParams.y * _PIO_GroundTexParams.w, 1.0));
+    float3 c = SAMPLE_TEXTURE2D_LOD(_PIO_GroundTex, sampler_PIO_GroundTex, w * _PIO_GroundTexParams.y, lod).rgb;
+    return c * _PIO_GroundTexParams.z;
+}
+
 // The arena frame, shared by the three biome composites (docs/border_neon.json): a flat light grey outside the arena
 // (_PIO_OutsideColor = Palette.OutsideArena, the same in every biome) and a thin yellow neon line on the edge with a soft
 // glow on both sides. sd = arena signed distance in world units (> 0 outside, square or country polygon alike), pix =
@@ -20,7 +32,7 @@ float PIO_OptionalCountryDistance(float2 world, float classicDistance)
 // Pure arithmetic: no fetch, no derivative (usable in a dynamic branch).
 #define PIO_NEON_CORE float3(1.0, 0.94, 0.50)   // linear: pale yellow-white core
 #define PIO_NEON_GLOW float3(1.0, 0.80, 0.03)   // linear: saturated neon yellow of the halo
-#define PIO_NEON_OFFSET 0.04                    // u: the line sits just outside the edge, so a territory that hugs the rim
+#define PIO_NEON_OFFSET 0.04                    // u: the line sits just outside the edge, so a domain that hugs the rim
                                                 // never covers its core
 #define PIO_NEON_HALF 0.045                     // u: half width of the core (at least 0.75 px)
 #define PIO_NEON_NEAR 0.09                      // u: falloff of the strong inner halo

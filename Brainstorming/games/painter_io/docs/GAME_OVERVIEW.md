@@ -12,7 +12,7 @@ in `docs/CONTRACT.md` (v1.7, about 2000 lines: rules, algorithms, APIs, renderin
 
 ## 1. Pitch
 
-A mobile-first (portrait) arena territory game deliberately modeled very closely on Voodoo's **Paper.io 2**. You steer a pawn non-stop, draw a
+A mobile-first (portrait) arena domain game deliberately modeled very closely on Voodoo's **Paper.io 2**. You steer a pawn non-stop, draw a
 free curve outside your color, and come back home to paint the enclosed surface. One human against three bots, 90 second rounds, one life,
 the largest surface wins.
 
@@ -30,21 +30,21 @@ and Painter.io are already used by clones of the same genre.
 **Kept on purpose (players should recognise the game at a glance):**
 - Top-down arena, constant-speed pawn, steering by a thumb drag anywhere on screen; lifting the finger keeps the heading.
 - Safe inside your color. Outside, a visible trail links your exit point to your head.
-- Coming back home captures what the trail and your territory enclose, including land taken from rivals.
+- Coming back home captures what the trail and your domain enclose, including domain taken from rivals.
 - A rival's head touching your exposed trail is the threat; heads pass through heads.
 - One life, instant restart, a percent-of-map score, a small round-based arena, a bright four-color palette, short sessions.
 - The ".io" genre feel: one rule, short rounds, die and replay.
 
 **Different on purpose:**
 - **Cuts are not instant deaths (La Revanche).** A spark runs along the victim's trail at 1.8x pawn speed, from the cut toward the head.
-  - If the spark reaches the head first, the victim is eliminated and all its territory turns neutral. The attacker gains nothing automatically.
+  - If the spark reaches the head first, the victim is eliminated and all its domain turns neutral. The attacker gains nothing automatically.
   - If the victim gets home first, it survives but captures nothing: the cut loop is lost. This is the designer's v1.4 change; the brief
     originally said the whole gain was kept.
   - A cut close behind the head is deadly; a cut far behind gives time to get home.
 - **Crossing your own trail is allowed** (Paper.io kills you). Without a lasso charge, a self loop is simply not captured (decided reading R8).
 - **Le Lasso.** A ring spawns on neutral ground. Carrying its single charge, your first real self-crossing closes a hatched pending pocket,
   which is validated only by an unchased return.
-- **The border never kills** and never closes territory: the pawn slides along it, and an order straight outward holds it against the wall.
+- **The border never kills** and never closes domain: the pawn slides along it, and an order straight outward holds it against the wall.
 - **Rounds last 90 s** against 3 bots. The last survivor wins at once; otherwise the largest surface at time-up wins (exact ties share the place).
 - **Visual identity:** glossy liquid paint instead of flat paper, plus fire and electricity biomes.
 - **Planned per-biome gameplay traits** (wave D, in progress): propagation, conduction, arc reach and more (section 5).
@@ -56,8 +56,8 @@ and Painter.io are already used by clones of the same genre.
 - **Motion:** 6 u/s, turn rate 540 deg/s (0 means instant turns, used by tests). The sim runs fixed ticks (60 Hz) with continuous in-tick event
   times, so outcomes do not depend on the frame rate.
 - **Home and exit:** you are home while your head's current cell is yours. The trail starts at the exact cell-edge crossing point.
-- **Capture:** inside = cells not reachable from outside the map when the walls are your territory plus your trail. Only NEWLY enclosed cells
-  are captured (holes enclosed by your territory alone stay as they are).
+- **Capture:** inside = cells not reachable from outside the map when the walls are your domain plus your trail. Only NEWLY enclosed cells
+  are captured (holes enclosed by your domain alone stay as they are).
   - The trail outline is loop-erased, so self loops are not captured without a lasso.
   - A bare back-and-forth line captures nothing.
   - An excursion along the border cannot paint the map.
@@ -71,23 +71,23 @@ and Painter.io are already used by clones of the same genre.
   - An exact tie between the return and the impact means the return wins.
   - A cut at the exact instant the trail closes has no effect.
 - **Simultaneous returns:** each is judged against the grid just before the instant. Cells claimed by two returns keep their previous owner.
-- **Territory theft:** if a rival takes the cell under you while you are home, an exit starts there. Losing your last cell eliminates you.
+- **Domain theft:** if a rival takes the cell under you while you are home, an exit starts there. Losing your last cell eliminates you.
 - **Ring and lasso:**
   - The first ring spawns at 15 s, then 15 s after each pickup, one at a time, on neutral ground.
   - Capacity is one charge, kept across exits. A contested ring stays until exactly one eligible player touches it.
-  - The pocket is pending: it does not count for the score and the land owners keep their rights.
+  - The pocket is pending: it does not count for the score and the domain owners keep their rights.
   - The lasso is **OFF by default** in the runtime (the brief asks for a first Revanche trial without rings). The Options switch turns it on.
 - **Round end and ranking:** competition ranking (1, 1, 3). Eliminated players rank by elimination time. An eliminated player sees its area
   just before elimination. Pending pockets never count.
 
 ## 4. Feel, UI and presentation
 
-- **Rendering idea:** metaball-like additive fields. A blurred territory field in world space plus an actor field (threads, pearls, bulbs) in a
+- **Rendering idea:** metaball-like additive fields. A blurred domain field in world space plus an actor field (threads, pearls, bulbs) in a
   screen-space render target feed a full-screen composite that shades a height field (glossy highlights, soft shadows).
   - Necks between pearl, thread and puddle appear by themselves.
   - Surface shaders are thin Shader Graphs (logic in .hlsl Custom Functions); the additive field shaders and the blur are hand-written HLSL.
 - **Liquide (default):**
-  - each territory is one puddle (wave D is making it read more like a domed drop);
+  - each domain is one puddle (wave D is making it read more like a domed drop);
   - your head is a glossy pearl pulling a thin liquid thread;
   - a capture fills with one liquid wave;
   - a cut makes the thread retract from the pinch point toward the pearl, leaving a chain of droplets. The retraction front IS the spark.
@@ -121,16 +121,16 @@ Each biome is a complete visual and audio theme. The rules are identical in all 
 |---|---|---|---|---|
 | **Liquide** | Navy table, glossy coral / teal / saffron / lilac paint puddles, pearl heads, liquid threads | One liquid wave from the return point | Thread retracts toward the pearl, droplet chain left behind | Puddle evaporates, pearl splashes |
 | **Feu** | Charred ash ground, ember beds in chemical flame colors with flame tongues at the edge, burning fuse threads, fireball heads | A spreading flame front (the designer likes fire because it spreads) | A white-hot spark races along the fuse; burnt fuse becomes cooling embers and ash with smoke | Burns out to smoking ash |
-| **Électricité** | Blue-black ground with a faint hex grid, neon plasma territories with a hex pattern and a crackling rim, live-wire threads, plasma-orb heads | A branching lightning discharge | A packet of current races up the wire; dead grey cable with fading sparks behind | Short circuit, blackout |
+| **Électricité** | Blue-black ground with a faint hex grid, neon plasma domains with a hex pattern and a crackling rim, live-wire threads, plasma-orb heads | A branching lightning discharge | A packet of current races up the wire; dead grey cable with fading sparks behind | Short circuit, blackout |
 
 **Gameplay traits per biome (wave D, being implemented; see BIOME_TRAITS.md).** Each trait is one independent module (one file in
 `Assets/Scripts/Core/Traits/`). The table below is the default assignment, and it is the only place that ties traits to biomes.
 
 | Biome | Default traits | Intended play style |
 |---|---|---|
-| Liquide | Inertia (turn rate 420 deg/s), Coalescence (small neutral holes in your puddle fill after an unchased capture) | Forgiving, smooth big loops, closest to the brief |
-| Feu | Propagation (your fire grabs one ring of neutral cells every 4 s), SparkSpeed 2.1x, ScorchedEarth (an eliminated player leaves ash that propagation cannot reclaim for 15 s) | Snowball and danger: short careful excursions, hold your land |
-| Électricité | Conduction (+30 % speed on your own territory), ArcReach (cut reach +40 %), SparkSpeed 1.5x, RingInterval 10 s | Tempo and harassment: many cuts, more survivable chases |
+| Liquide | Inertia (turn rate 420 deg/s), Coalescence (small neutral holes in your domain fill after an unchased capture) | Forgiving, smooth big loops, closest to the brief |
+| Feu | Propagation (your fire grabs one ring of neutral cells every 4 s), SparkSpeed 2.1x, ScorchedEarth (an eliminated player leaves ash that propagation cannot reclaim for 15 s) | Snowball and danger: short careful excursions, hold your domain |
+| Électricité | Conduction (+30 % speed on your own domain), ArcReach (cut reach +40 %), SparkSpeed 1.5x, RingInterval 10 s | Tempo and harassment: many cuts, more survivable chases |
 
 **Switching traits off or moving them:**
 - every trait can be switched off individually or moved to another biome: a trait x biome matrix in the hidden test settings, or command-line
@@ -254,7 +254,7 @@ Same checkpoint names in every folder.
 |---|---|
 | fil / trait | trail (thread in the liquid look) |
 | perle | the pawn head |
-| flaque / base | territory |
+| flaque / base | domain |
 | étincelle | the spark of La Revanche (the retraction front in the liquid look) |
 | coupure / couper | cut |
 | boucle | the loop being drawn |

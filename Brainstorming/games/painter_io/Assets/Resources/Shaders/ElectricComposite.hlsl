@@ -1,13 +1,13 @@
 // ElectricComposite.hlsl - the Custom Function of ElectricComposite.shadergraph (docs/CONTRACT.md 25.4), owned by ELEC.
 // Its .meta carries the fixed GUID 67a2502f5eeb4a68861aa3d7ba7b5509: the graph references this file by that GUID.
 //
-// The Electricite biome composite: one full-resolution pass over the static LiquidSurface quad (uv1 = world position),
-// reading the same globals as LiquidComposite (territory field, wide relief field, actor field, pocket mask, palette,
+// The Electricite biome composite: one full-resolution pass over the static DomainArea quad (uv1 = world position),
+// reading the same globals as LiquidComposite (domain field, wide relief field, actor field, pocket mask, palette,
 // fade) plus the biome globals (_PIO_RevealTime, _PIO_Now, _PIO_SecondaryColors). Emissive look, no relief shading:
 // - Ground: very dark blue-black with a faint hexagonal circuit grid (traces and vias) that lights up softly, tinted by
-//   the nearby player, close to territories; a yellow neon line marks the arena edge, the outside is a flat light grey (shared
+//   the nearby player, close to domains; a yellow neon line marks the arena edge, the outside is a flat light grey (shared
 //   PIO_ArenaFrame, CountryDistance.hlsl).
-// - Territory: an electrified plasma field. Interior = dimmed neon surface with a slowly flowing hex pattern; edge = a
+// - Domain: an electrified plasma field. Interior = dimmed neon surface with a slowly flowing hex pattern; edge = a
 //   bright neon rim with crawling micro arcs (jagged noise re-rolled at 12 Hz) and occasional small lightning arcs that
 //   hop along the border (a random spot per 3.2 u cell, re-drawn every 0.38 s). A colored glow halo outside the edge
 //   separates the layers.
@@ -15,7 +15,7 @@
 //   live wire's language (0.3 to 0.8 u, a thin white-hot core in a neon glow of the player color, jag re-rolled at 12
 //   to 20 Hz per arc), each drifting slowly, popping in, flickering, fading out and re-spawning elsewhere, a few more
 //   near the rim. One arc slot per cell of a turned 1.46 u grid, each cell on its own phase, so no frame flashes the
-//   whole territory. Density from ElectricTheme.ShaderParams (_PIO_BiomeParams): High as set, Medium half, Low a
+//   whole domain. Density from ElectricTheme.ShaderParams (_PIO_BiomeParams): High as set, Medium half, Low a
 //   quarter with slow, static-ish arcs. The core stays below sRGB luma 235 (the chase packet stays the brightest
 //   moving thing); no arc under a pending pocket (stripes only) nor across the rim band. No texture fetch.
 // - Fill (FillDuration 0.25 s, driven by _PIO_RevealTime): a crackling discharge of branching lightning rides the
@@ -25,17 +25,17 @@
 // - Live wire (actor layer, k = argmax a): neon body at the contract visible width (same-color fusion fA = a_k + t_k
 //   makes the necks), a thin white-hot core displaced by a jagged offset re-rolled at 17 Hz, a colored glow halo.
 // - Pending pockets: dashed neon diagonal lines (marching), no rim, no flow, so home stays identifiable.
-// - Elimination (_PIO_PlayerFade): short circuit. The territory keeps its shape, surges, flickers (9 Hz, half contrast,
+// - Elimination (_PIO_PlayerFade): short circuit. The domain keeps its shape, surges, flickers (9 Hz, half contrast,
 //   local only: no strobing) while its micro arcs intensify, blacks out, then disappears when the fade ends.
 // - Biome traits (wave D-2 traits-fx, docs/BIOME_TRAITS.md 5 and 7, generic: any trait may run in this biome):
-//   - Rim: with Propagation a territory may reach the border of the grid (the arena's straight sides): the narrow and
+//   - Rim: with Propagation a domain may reach the border of the grid (the arena's straight sides): the narrow and
 //     wide fields are limited by a straight edge lying on the border, so the plasma ends there with its neon rim.
 //   - Scorched ground (ScorchedEarth): a dead, burnt circuit (traces dark and broken, charred blotches, a rare dying
 //     spark). The scorch level is the G channel of the reveal fetch: no extra fetch.
-//   - Growth (Propagation, _PIO_GrowPulse): the rim of a growing territory crackles more (denser, brighter micro arcs)
+//   - Growth (Propagation, _PIO_GrowPulse): the rim of a growing domain crackles more (denser, brighter micro arcs)
 //     and its halo swells a little while its ring creeps out; no discharge (that stays the capture's).
-// Fetch budget (Medium): territory field 1, wide relief 1, pocket 1, reveal 1, actor 1 (5 without actors); the actor
-// path adds the jittered core fetch (6). High uses B-spline fetches of the territory field and the pocket mask. The
+// Fetch budget (Medium): domain field 1, wide relief 1, pocket 1, reveal 1, actor 1 (5 without actors); the actor
+// path adds the jittered core fetch (6). High uses B-spline fetches of the domain field and the pocket mask. The
 // interior arcs (wave D) are pure arithmetic: no fetch added. Wave D-2 adds no fetch.
 // Cost (wave C): the ground runs only where cT < 1, the plasma surface only where cT > 0 and the micro arcs only near
 // the borders (dynamic branches, derivatives all taken before them); the fill discharge and the hopping arcs were
@@ -50,7 +50,7 @@
 
 #define PIOE_ACTOR_MIN 0.003
 #define PIOE_HEX_GROUND 0.70          // hex cell size of the circuit grid on the ground (world units)
-#define PIOE_HEX_PLASMA 0.46          // hex cell size of the flowing pattern inside territories
+#define PIOE_HEX_PLASMA 0.46          // hex cell size of the flowing pattern inside domains
 #define PIOE_POCKET_PERIOD 0.35       // dashed pocket lines period, world units (contract 12.2 stripe period)
 #define PIOE_INTERIOR 0.50            // interior brightness of the neon surface (x player color)
 #define PIOE_FILL_AGE 0.4             // s: reveal ages are clamped to [0, this]; everything of the fill is off at this age
@@ -215,7 +215,7 @@ float4 PIOE_SampleBSpline(TEXTURE2D_PARAM(tex, smp), float2 uv, float4 texel)
     return g0.y * (g0.x * s00 + g1.x * s10) + g1.y * (g0.x * s01 + g1.x * s11);
 }
 
-// The circuit board: dark blue-black, a faint hex grid of traces with vias, lit and tinted near territories. pix = world
+// The circuit board: dark blue-black, a faint hex grid of traces with vias, lit and tinted near domains. pix = world
 // units per pixel, taken by the caller outside the dynamic branch this runs in (no derivative in here, wave C).
 // Wave D-2: scorch = the scorch level (ScorchedEarth): there the circuit is dead and burnt (PIOE_DeadCircuit).
 float3 PIOE_Ground(float2 w, float time, float near, float3 tint, float pix, float scorch)
@@ -223,7 +223,9 @@ float3 PIOE_Ground(float2 w, float time, float near, float3 tint, float pix, flo
     float sd = PIOE_ArenaSdf(w);
 
     float mottle = PIOE_Noise(w * 0.9 + 31.0) - 0.5;
-    float3 base = _PIO_GroundColor.rgb * (1.0 + 0.35 * mottle);
+    // A ground picture (GroundPictures) replaces the dark board; its hex traces then only light up near a domain.
+    float3 base = PIO_GroundPicture(_PIO_GroundColor.rgb * (1.0 + 0.35 * mottle), w, pix);
+    float pictureOff = 1.0 - step(0.5, _PIO_GroundTexParams.x);
 
     float2 hu = w / PIOE_HEX_GROUND;
     float pixHex = pix / PIOE_HEX_GROUND;
@@ -238,7 +240,7 @@ float3 PIOE_Ground(float2 w, float time, float near, float3 tint, float pix, flo
     float via = PIOE_LineAA(r - 0.11, 0.035, rAA) * step(0.72, cellHash);
     float pad = saturate((0.07 - r) / max(rAA, 1e-5) + 0.5) * step(0.72, cellHash);
     float shimmer = 0.75 + 0.25 * sin(time * 0.8 + cellHash * 6.2832);
-    float lit = 0.18 + 3.5 * near;
+    float lit = 0.18 * pictureOff + 3.5 * near;
     float3 circuit = float3(0.010, 0.022, 0.055) * lit * shimmer;
     float3 inside = base + (trace * 0.85 + via + pad * 0.7) * circuit + (trace + via) * tint * near * 0.16;
     // Wave D-2 dead circuit (ScorchedEarth), in its own branch: no cost without a scorch.
@@ -397,28 +399,28 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
     // World units per pixel, taken here, outside every dynamic branch: the branches below get analytic AA widths.
     float pix = max(max(fwidth(w.x), fwidth(w.y)), 1e-5);
 
-    // ---- Territory layer ------------------------------------------------------------------------------------------
+    // ---- Domain layer ------------------------------------------------------------------------------------------
     float2 uvT = (w - _PIO_ArenaRect.xy) / _PIO_ArenaRect.zw;
     float4 tRaw;
     float4 pocket;
     [branch] if (bicubic)
     {
-        tRaw = PIOE_SampleBSpline(TEXTURE2D_ARGS(_PIO_TerritoryField, sampler_PIO_TerritoryField), uvT, _PIO_TerritoryTexel);
+        tRaw = PIOE_SampleBSpline(TEXTURE2D_ARGS(_PIO_DomainField, sampler_PIO_DomainField), uvT, _PIO_DomainTexel);
         pocket = PIOE_SampleBSpline(TEXTURE2D_ARGS(_PIO_PocketMask, sampler_PIO_PocketMask), uvT, _PIO_PocketTexel);
     }
     else
     {
-        tRaw = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryField, sampler_PIO_TerritoryField, uvT, 0);
+        tRaw = SAMPLE_TEXTURE2D_LOD(_PIO_DomainField, sampler_PIO_DomainField, uvT, 0);
         pocket = SAMPLE_TEXTURE2D_LOD(_PIO_PocketMask, sampler_PIO_PocketMask, uvT, 0);
     }
-    // Wave D-2 rim (header): a territory that reaches the grid border ends there (narrow and wide profiles).
+    // Wave D-2 rim (header): a domain that reaches the grid border ends there (narrow and wide profiles).
     float dB = PIOE_GridBorder(w);
     tRaw = min(tRaw, PIOE_EdgeProfile(-dB / PIO_WALL_SIGMA_NARROW));
     // Short circuit: a fading player keeps its full shape until the very end of the fade (the color blacks out instead).
     float4 fade = _PIO_PlayerFade;
     float4 shapeFade = saturate(fade * 25.0);
     float4 t = tRaw * shapeFade;
-    float wide = min(SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight, uvT, 0).w,
+    float wide = min(SAMPLE_TEXTURE2D_LOD(_PIO_DomainHeight, sampler_PIO_DomainHeight, uvT, 0).w,
                      PIOE_EdgeProfile(-dB / PIO_WALL_SIGMA_WIDE));
     // Wave D-2: the reveal fetch also carries the scorch level in G (ScorchedEarth); none past the grid border.
     float2 revRG = SAMPLE_TEXTURE2D_LOD(_PIO_RevealTime, sampler_PIO_RevealTime, uvT, 0).rg;
@@ -442,13 +444,13 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
     float fadeJ = dot(fade, mj);
     float e = 1.0 - saturate(fadeJ);
     float dying = step(1e-3, e);
-    // Comfortable flicker (a territory can cover much of the screen): 9 Hz, at most half contrast, for 0.6 s.
+    // Comfortable flicker (a domain can cover much of the screen): 9 Hz, at most half contrast, for 0.6 s.
     float flickStep = floor(time * 9.0);
     float on = PIOE_Hash(float2(flickStep, jIndex * 13.0 + 3.0)) > e * 0.95 ? 1.0 : 0.5;
     float surge = 1.0 + 0.6 * exp(-e * 14.0) * dying;
     float level = lerp(1.0, on * (1.0 - smoothstep(0.30, 0.92, e)), smoothstep(0.0, 0.06, e)) * surge;
 
-    // Near-territory light for the ground: the wide relief field (max t, sigma 0.26 u) and a t-weighted tint.
+    // Near-domain light for the ground: the wide relief field (max t, sigma 0.26 u) and a t-weighted tint.
     float tsum = dot(t, float4(1.0, 1.0, 1.0, 1.0));
     float3 tint = (t.x * _PIO_Colors[0].rgb + t.y * _PIO_Colors[1].rgb + t.z * _PIO_Colors[2].rgb + t.w * _PIO_Colors[3].rgb)
                   / max(tsum, 1e-4);
@@ -460,10 +462,10 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
     // from the smooth wide relief field (a band at fixed depths behind the contour, as the liquid ripple does), never from
     // the reveal ages: each cell holds one reveal time (-1000 when never revealed) and bilinear filtering cannot smooth
     // those jumps, so every edge drawn from the ages traced the 0.125 u cell staircase. Cells appear in order of distance
-    // from the return point, so the territory contour itself is the advancing front of the fill and the band rides it,
+    // from the return point, so the domain contour itself is the advancing front of the fill and the band rides it,
     // then fades on the final contour. The band starts deeper than one cell behind the contour, where the contour's own
     // freshly revealed cells always gate it on (the gate's staircase sits at the last cell centers, outside the band).
-    // Known limit: where the band crosses into older territory (near the two junctions of the new area) the bilinear age
+    // Known limit: where the band crosses into older domain (near the two junctions of the new area) the bilinear age
     // still snaps from fresh to old within one pixel, a short cell-aligned cut. Clamping the four ages before filtering
     // needs a Gather, and the Shader Graph Unlit Forward pass compiles at target 2.0 (no Gather) on every platform.
     float ageC = clamp(_PIO_Now - rev, 0.0, PIOE_FILL_AGE);
@@ -490,8 +492,8 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
     float arcDensity = (arcParams.x + arcParams.y * rimNear) * arcTier;
     float arcMask = smoothstep(0.80, 0.93, tj) * (1.0 - pocketCover);
 
-    // ---- Ground, only where the territory does not fully cover the pixel (cT is exactly 1 inside it) -------------------
-    // Wave D-2 growth (Propagation): the envelope of the territory under or nearest to the pixel.
+    // ---- Ground, only where the domain does not fully cover the pixel (cT is exactly 1 inside it) -------------------
+    // Wave D-2 growth (Propagation): the envelope of the domain under or nearest to the pixel.
     float growJ = dot(_PIO_GrowPulse, mj);
     float3 ground = float3(0.0, 0.0, 0.0);
     [branch] if (cT < 1.0)
@@ -502,7 +504,7 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
         ground += tint * halo * (0.30 + 0.22 * growJ) * lerp(1.0, level, dying);
     }
 
-    // ---- Plasma surface, only where the territory shows (cT is exactly 0 off it): the lerp result is unchanged ---------
+    // ---- Plasma surface, only where the domain shows (cT is exactly 0 off it): the lerp result is unchanged ---------
     // Wave C (perf): the hex tiling, the flow noise, the surface and the rim used to run on every pixel. No derivative
     // inside the branch: the hex line gets its analytic AA width from pix.
     float3 color = ground;
@@ -637,7 +639,7 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
     float cA = saturate((fA - 0.5) / max(fwidth(fA), 1e-4) + 0.5);   // derivatives outside the dynamic branch
     [branch] if (maxA >= PIOE_ACTOR_MIN)
     {
-        float own = smoothstep(0.35, 0.85, tk);                       // lying on its own territory: it merges
+        float own = smoothstep(0.35, 0.85, tk);                       // lying on its own domain: it merges
         float kIndex = dot(mk, float4(0.0, 1.0, 2.0, 3.0));
         float tq = floor(time * 17.0);                                // jagged lightning offset, 17 Hz
         float2 jit = (float2(PIOE_Noise(w * 5.5 + tq * 7.17), PIOE_Noise(w * 5.5 - tq * 3.71 + 19.3)) - 0.5) * 0.11;
@@ -650,7 +652,7 @@ void PIO_ElectricCompositeSG_float(float4 VertexColor, float2 UV1, out float3 Ba
         float3 body = colK * 1.08 + secK * 0.12;
         float3 wire = lerp(body, secK * 2.4 * flick, core);
         color = lerp(color, wire, cA * (1.0 - own));
-        // Colored glow halo outside the visible body (and a faint one over its own territory).
+        // Colored glow halo outside the visible body (and a faint one over its own domain).
         float glow = smoothstep(0.06, 0.5, ak) * (1.0 - cA * (1.0 - own)) * (1.0 - 0.6 * own);
         color += colK * glow * 0.55 + secK * glow * glow * glow * 0.25;
     }

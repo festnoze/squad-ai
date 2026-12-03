@@ -84,7 +84,7 @@ namespace PainterIO.Tests
             Assert.IsNotNull(Find<Sfx>(d), "Sfx built");
 
             AssertRenderers();
-            if (IsStub(Find<LiquidRenderer>(d))) Debug.Log("[BootTests] LiquidRenderer is still the B0a stub: LiquidSurface and ActorField checks skipped");
+            if (IsStub(Find<LiquidRenderer>(d))) Debug.Log("[BootTests] LiquidRenderer is still the B0a stub: DomainArea and ActorField checks skipped");
             else AssertLiquidRendering();
             if (IsStub(Find<UiRoot>(d))) Debug.Log("[BootTests] UiRoot is still the B0a stub: text checks skipped");
             else AssertVisibleTextsNonEmpty("menu");
@@ -360,7 +360,7 @@ namespace PainterIO.Tests
             {
                 if (r.sharedMaterial != null && r.sharedMaterial.shader != null && r.sharedMaterial.shader.name.Contains("LiquidComposite")) surface = r;
             }
-            Assert.IsNotNull(surface, "a LiquidSurface renderer uses the LiquidComposite shader");
+            Assert.IsNotNull(surface, "a DomainArea renderer uses the LiquidComposite shader");
             Assert.IsTrue(surface.sharedMaterial.shader.isSupported, "LiquidComposite is supported");
             var actorField = Shader.GetGlobalTexture("_PIO_ActorField") as RenderTexture;
             Assert.IsNotNull(actorField, "_PIO_ActorField is a RenderTexture");

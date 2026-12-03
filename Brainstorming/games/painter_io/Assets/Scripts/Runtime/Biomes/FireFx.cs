@@ -1,6 +1,6 @@
 // Owned by FIRE (wave B-2, phase 2). Contract 25.3 and 25.5: the extra effects of the Feu biome, on top of what the
 // composite (FireComposite), the beads (FireBead) and the shared overlays (FireOverlay) already draw:
-// - embers shed by every fireball (pearl), more while it is out of its territory;
+// - embers shed by every fireball (pearl), more while it is out of its domain;
 // - the lit fuse: a shower of white-hot sparks at each live retraction front (ActorViews.TryGetFront);
 // - the burnt fuse: the droplet chain behind the spark (RetractionView, drawn with FireBead as hot embers) cools to grey
 //   ash over EmberCoolSeconds. FireFx knows when the spark passed each droplet (RetractionView.DropletS / DropletRadius
@@ -9,10 +9,10 @@
 //   as RetractionView) and the catch fade;
 // - a saved chased return (contract 24, no capture): the remaining fuse burns out into ash and smoke;
 // - cut, exit and capturing return: a small burst of sparks at the point;
-// - elimination: the fireball bursts into sparks and the territory burns out to smoking ash (the composite cools and
+// - elimination: the fireball bursts into sparks and the domain burns out to smoking ash (the composite cools and
 //   dissolves the bed while _PIO_PlayerFade drops; FireFx releases smoke over the cells the player owned);
-// - wave C: the spreading fire throws sparks up from its advancing front: during a fill, cells the territory field has
-//   just revealed (TerritoryField.RevealTimeOf against RevealNow) are the front, and FireFx spawns FillSparkRate sparks
+// - wave C: the spreading fire throws sparks up from its advancing front: during a fill, cells the domain field has
+//   just revealed (DomainField.RevealTimeOf against RevealNow) are the front, and FireFx spawns FillSparkRate sparks
 //   per second from them (about FillSparkRate x SparkLifeMax live at most). The lit fuse keeps its shower at the live
 //   front (SparkRate x SparkLifeMax <= MaxFrontSparks live per front) under a warm orange glow; the white disc, orange
 //   halo and rays of the spark itself are FireOverlay shape 3.
@@ -41,7 +41,7 @@ namespace PainterIO.Runtime
         /// <summary>FireOverlay shape ids used by FireFx (UV1.x).</summary>
         public const int ShapeEmber = 10, ShapeSmoke = 11, ShapeAsh = 12;
 
-        /// <summary>Embers shed per second by a fireball out of / in its territory.</summary>
+        /// <summary>Embers shed per second by a fireball out of / in its domain.</summary>
         public const float EmberRateOut = 11f, EmberRateHome = 4f;
 
         /// <summary>Sparks per second at a live retraction front.</summary>
@@ -75,8 +75,8 @@ namespace PainterIO.Runtime
         private const float SparkWorldSpeed = (float)(Tuning.SparkSpeedFactor * Tuning.PawnSpeed);
         // RetractionView draws droplet k once the bulb's back is 0.1 u past it: about 0.7 u behind the front.
         private const float DropletLag = 0.7f;
-        private const float TerritorySampleSeconds = 0.5f;
-        private const int TerritorySamples = 40;
+        private const float DomainSampleSeconds = 0.5f;
+        private const int DomainSamples = 40;
         private const int MaxPendingSmoke = 48;
 
         public enum Kind : byte { Ember = 0, Spark = 1, Smoke = 2 }
@@ -134,8 +134,8 @@ namespace PainterIO.Runtime
         private readonly Fuse[] fuses = new Fuse[Tuning.PlayerCount];
         private readonly float[] emberDebt = new float[Tuning.PlayerCount];
         private readonly float[] sparkDebt = new float[Tuning.PlayerCount];
-        private readonly Vector2[][] territory = new Vector2[Tuning.PlayerCount][];
-        private readonly int[] territoryCount = new int[Tuning.PlayerCount];
+        private readonly Vector2[][] domain = new Vector2[Tuning.PlayerCount][];
+        private readonly int[] domainCount = new int[Tuning.PlayerCount];
         private readonly Vector2[] lastPearl = new Vector2[Tuning.PlayerCount];
         private readonly bool[] hadPearl = new bool[Tuning.PlayerCount];
         private readonly bool[] detachShown = new bool[Tuning.PlayerCount];
@@ -150,7 +150,7 @@ namespace PainterIO.Runtime
 
         private QuadBatch ashBatch, particleBatch;
         private Simulation boundSim;
-        private float clock, territoryClock;
+        private float clock, domainClock;
         private uint rng = 0x2545F491u;
         private bool hidden = true;
         private bool errorLogged;
@@ -169,7 +169,7 @@ namespace PainterIO.Runtime
             for (int i = 0; i < fuses.Length; i++)
             {
                 fuses[i] = new Fuse();
-                territory[i] = new Vector2[TerritorySamples];
+                domain[i] = new Vector2[DomainSamples];
             }
         }
 
@@ -198,11 +198,11 @@ namespace PainterIO.Runtime
                 fuses[i]?.Clear();
                 emberDebt[i] = 0f;
                 sparkDebt[i] = 0f;
-                territoryCount[i] = 0;
+                domainCount[i] = 0;
                 hadPearl[i] = false;
                 detachShown[i] = false;
             }
-            territoryClock = 0f;
+            domainClock = 0f;
             boundSim = Session != null ? Session.Sim : null;
             ashBatch?.Hide();
             particleBatch?.Hide();
@@ -292,13 +292,13 @@ namespace PainterIO.Runtime
             Burst(at, Kind.Spark, 26, 3.4f, p, false);
             Burst(at, Kind.Ember, 10, 1.6f, p, false);
             SpawnSmoke(at, p, 1.3f, 0.45f, 0.4f);
-            // The territory burns out to smoking ash: puffs rise from the cells it owned while the bed cools.
-            int n = territoryCount[p];
+            // The domain burns out to smoking ash: puffs rise from the cells it owned while the bed cools.
+            int n = domainCount[p];
             for (int k = 0; k < n && pending.Count < MaxPendingSmoke; k++)
             {
-                pending.Add(new PendingSmoke { Pos = territory[p][k], At = clock + 0.05f + 0.6f * Next01(), Player = p });
+                pending.Add(new PendingSmoke { Pos = domain[p][k], At = clock + 0.05f + 0.6f * Next01(), Player = p });
             }
-            territoryCount[p] = 0;
+            domainCount[p] = 0;
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -336,10 +336,10 @@ namespace PainterIO.Runtime
             Simulation sim = s.Sim;
             int n = Mathf.Min(sim.Players.Count, fuses.Length);
 
-            if (clock - territoryClock >= TerritorySampleSeconds || territoryClock <= 0f)
+            if (clock - domainClock >= DomainSampleSeconds || domainClock <= 0f)
             {
-                territoryClock = clock;
-                SampleTerritories(sim, n);
+                domainClock = clock;
+                SampleDomains(sim, n);
             }
 
             for (int p = 0; p < n; p++)
@@ -360,7 +360,7 @@ namespace PainterIO.Runtime
             Draw(s, n);
         }
 
-        // The spreading fire throws sparks up from its advancing front: the cells of a followed fill that the territory
+        // The spreading fire throws sparks up from its advancing front: the cells of a followed fill that the domain
         // field revealed within the last frame (or a little more) are the front.
         private void TickFills(float dt)
         {
@@ -377,7 +377,7 @@ namespace PainterIO.Runtime
                 return;
             }
             LiquidRenderer lr = LiquidRenderer.Instance;
-            TerritoryField tf = lr != null ? lr.Territory : null;
+            DomainField tf = lr != null ? lr.Domain : null;
             if (tf == null) return;
             int sizeCells = tf.Size;
             float now = tf.RevealNow;
@@ -527,14 +527,14 @@ namespace PainterIO.Runtime
             }
         }
 
-        private void SampleTerritories(Simulation sim, int players)
+        private void SampleDomains(Simulation sim, int players)
         {
             OwnerGrid grid = sim.Grid;
             if (grid == null) return;
             byte[] cells = grid.Cells;
             int sizeCells = grid.Size;
             if (cells == null || sizeCells <= 0) return;
-            for (int p = 0; p < players; p++) territoryCount[p] = 0;
+            for (int p = 0; p < players; p++) domainCount[p] = 0;
             int[] seen = seenScratch;
             Array.Clear(seen, 0, seen.Length);
             const int stride = 6;
@@ -549,11 +549,11 @@ namespace PainterIO.Runtime
                     if (o < 0 || o >= players || !sim.Players[o].Alive) continue;
                     seen[o]++;
                     var w = new Vector2(min + (i + 0.5f) * cell, min + (j + 0.5f) * cell);
-                    if (territoryCount[o] < TerritorySamples) territory[o][territoryCount[o]++] = w;
+                    if (domainCount[o] < DomainSamples) domain[o][domainCount[o]++] = w;
                     else
                     {
                         int r = (int)(Next01() * seen[o]);
-                        if (r < TerritorySamples) territory[o][r] = w;
+                        if (r < DomainSamples) domain[o][r] = w;
                     }
                 }
             }

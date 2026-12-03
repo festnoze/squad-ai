@@ -15,7 +15,7 @@ namespace PainterIO.Tests
         public int[] Exits, Returns, ChasedReturns, CapturedCells;
         public int[] CutsSuffered;
         public long[][] IntentTicks;               // [player][(int)AiIntent]
-        public int IntrusionEpisodes, IntrusionsCut;   // enemy trails that entered a guardian-type land, and how many were cut
+        public int IntrusionEpisodes, IntrusionsCut;   // enemy trails that entered a guardian-type domain, and how many were cut
         public long DecisionTicks;                 // Stopwatch ticks spent in decisions
         public long DecisionCount;
         public long DecisionBytes;                 // bytes allocated inside decisions after the warm-up
@@ -135,7 +135,7 @@ namespace PainterIO.Tests
                 {
                     run.IntentTicks[i][(int)run.Bots[i].Intent]++;
                     PlayerState p = sim.Players[i];
-                    // Intrusion: a trailing head on the land of another living player; an episode ends at the return or death.
+                    // Intrusion: a trailing head on the domain of another living player; an episode ends at the return or death.
                     if (p.Alive && !p.Home)
                     {
                         byte owner = sim.Grid.OwnerAt(p.Pos);

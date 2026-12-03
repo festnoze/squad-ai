@@ -12,13 +12,13 @@ namespace PainterIO.Tests
         /// <summary>The victim's catch time of the basic scenario: not a tick time at 30, 60 or 144 Hz.</summary>
         private const double CatchTime = 1.013;
 
-        /// <summary>The catch time of the trailing-killer scenario: the killer is then inside the victim's land.</summary>
+        /// <summary>The catch time of the trailing-killer scenario: the killer is then inside the victim's domain.</summary>
         private const double TrailCatchTime = 1.763;
 
         /// <summary>
         /// Victim (player 0) owns [0, 8] x [-4, 4]; at t = 0 it is teleported to a trail East on y = -15 + H from x = -15 + H
         /// (L = 10) with a spark of the killer (player 1) that catches it at catchTime. The killer owns [-10, 0] x [-4, 4]
-        /// (it touches the victim's land along x = 0). Players 2 and 3 idle far away, so the round goes on.
+        /// (it touches the victim's domain along x = 0). Players 2 and 3 idle far away, so the round goes on.
         /// </summary>
         private static Simulation Build(int rate, RuleTraits traits, IController killer, Vec2d killerStart, double killerHeading,
                                         double catchTime, InheritanceBridgeRule bridge = InheritanceBridgeRule.Bridge)
@@ -37,7 +37,7 @@ namespace PainterIO.Tests
             return sim;
         }
 
-        /// <summary>The killer stays home (orbit inside its land).</summary>
+        /// <summary>The killer stays home (orbit inside its domain).</summary>
         private static Simulation HomeKiller(int rate, RuleTraits traits, InheritanceBridgeRule bridge = InheritanceBridgeRule.Bridge)
         {
             return Build(rate, traits, new HomeCirclerController(V(-5, 0)), V(-5 + H, H), North, CatchTime, bridge);
@@ -45,7 +45,7 @@ namespace PainterIO.Tests
 
         /// <summary>
         /// The killer exits North at x = -1 + H (t = 0.15625), goes North to y = 5 + H (t = 1/3), East to x = 5 + H (t = 4/3)
-        /// and South: it enters the victim's land at t = 1.5104 and is at y = 2.4846 at TrailCatchTime.
+        /// and South: it enters the victim's domain at t = 1.5104 and is at y = 2.4846 at TrailCatchTime.
         /// </summary>
         private static Simulation TrailingKiller(int rate, RuleTraits traits)
         {
@@ -53,27 +53,27 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void KillInheritance_TheSurvivingKillerTakesTheVictimsLandAtEveryRate()
+        public void KillInheritance_TheSurvivingKillerTakesTheVictimsDomainAtEveryRate()
         {
             TraitTestKit.CrossRate("KillInheritance", rate => HomeKiller(rate, TraitTestKit.One(TraitId.KillInheritance)), 1.2, run =>
             {
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
-                int[] land = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
-                Assert.AreEqual(64 * 64, land.Length);
+                int[] domain = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
+                Assert.AreEqual(64 * 64, domain.Length);
                 SimEvent caught = run.Log.Single(SimEventType.SparkCaught, 0);
                 SimEvent dead = run.Log.Single(SimEventType.Eliminated, 0);
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 1);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 1);
                 Assert.That(caught.Time, Is.EqualTo(CatchTime).Within(1e-6), at + "catch time");
                 Assert.AreEqual(1, caught.Other, at + "the killer is the spark's attacker");
                 Assert.AreEqual(dead.Time, inherited.Time, at + "the inheritance happens at the kill instant");
                 Assert.AreEqual(run.Log.IndexOf(dead) + 1, run.Log.IndexOf(inherited), at + "right after the victim's Eliminated");
                 Assert.AreEqual(0, inherited.Other, at + "Other = the victim");
                 AssertNear(caught.Point, inherited.Point, 1e-12, at + "Point = the victim's head at the kill");
-                Assert.IsTrue(SameCells(land, dead.Cells), at + "Eliminated still lists every freed cell");
-                Assert.IsTrue(SameCells(land, inherited.Cells), at + "every freed cell is inherited");
-                Assert.AreEqual(land.Length, TraitTestKit.CountOwned(sim.Grid, land, 2), at + "the land is the killer's");
-                Assert.AreEqual(land.Length, sim.Players[0].FinalCells, at + "FinalCells: the victim's cells before the group");
+                Assert.IsTrue(SameCells(domain, dead.Cells), at + "Eliminated still lists every freed cell");
+                Assert.IsTrue(SameCells(domain, inherited.Cells), at + "every freed cell is inherited");
+                Assert.AreEqual(domain.Length, TraitTestKit.CountOwned(sim.Grid, domain, 2), at + "the domain is the killer's");
+                Assert.AreEqual(domain.Length, sim.Players[0].FinalCells, at + "FinalCells: the victim's cells before the group");
                 Assert.AreEqual(1, sim.Players[1].Kills);
                 Assert.IsTrue(sim.Players[1].Home, at + "a home killer stays home");
                 Assert.IsFalse(sim.Ended);
@@ -81,7 +81,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void KillInheritance_ClassicAndDisabledLeaveTheLandNeutral()
+        public void KillInheritance_ClassicAndDisabledLeaveTheDomainNeutral()
         {
             foreach (RuleTraits traits in new[]
                      {
@@ -92,18 +92,18 @@ namespace PainterIO.Tests
                 Simulation sim = HomeKiller(60, traits);
                 var log = new EventLog(sim);
                 RunUntilTime(sim, 1.2);
-                int[] land = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
+                int[] domain = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
                 Assert.AreEqual(1, log.Count(SimEventType.Eliminated, 0), traits + ": the kill happened");
-                Assert.AreEqual(0, log.Count(SimEventType.TerritoryInherited), traits + ": no inheritance");
-                Assert.AreEqual(land.Length, TraitTestKit.CountOwned(sim.Grid, land, OwnerGrid.Neutral), traits + ": the land is neutral");
+                Assert.AreEqual(0, log.Count(SimEventType.DomainInherited), traits + ": no inheritance");
+                Assert.AreEqual(domain.Length, TraitTestKit.CountOwned(sim.Grid, domain, OwnerGrid.Neutral), traits + ": the domain is neutral");
             }
         }
 
         [Test]
         public void KillInheritance_ADeadKillerGivesNothingAndScorchedEarthStillScorches()
         {
-            // The killer (player 1) is itself killed by player 2 at t = 0.5 (player 2 inherits ITS land); its spark keeps
-            // running (R12) and catches the victim at CatchTime: Kills is credited, but the victim's land stays neutral and
+            // The killer (player 1) is itself killed by player 2 at t = 0.5 (player 2 inherits ITS domain); its spark keeps
+            // running (R12) and catches the victim at CatchTime: Kills is credited, but the victim's domain stays neutral and
             // is scorched (ScorchedEarth marks only cells that stay neutral).
             RuleTraits traits = RuleTraits.Parse("KillInheritance;ScorchedEarth");
             TraitTestKit.CrossRate("dead killer", rate =>
@@ -115,17 +115,17 @@ namespace PainterIO.Tests
             {
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
-                int[] land = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
-                int[] killerLand = TraitTestKit.RectCells(sim.Grid, -10, -4, 0, 4);
-                SimEvent first = run.Log.Single(SimEventType.TerritoryInherited, 2);
-                Assert.AreEqual(1, first.Other, at + "player 2 killed the killer and took its land");
-                Assert.IsTrue(SameCells(killerLand, first.Cells));
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritoryInherited, 1), at + "a dead killer inherits nothing");
+                int[] domain = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
+                int[] killerDomain = TraitTestKit.RectCells(sim.Grid, -10, -4, 0, 4);
+                SimEvent first = run.Log.Single(SimEventType.DomainInherited, 2);
+                Assert.AreEqual(1, first.Other, at + "player 2 killed the killer and took its domain");
+                Assert.IsTrue(SameCells(killerDomain, first.Cells));
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainInherited, 1), at + "a dead killer inherits nothing");
                 Assert.IsFalse(sim.Players[0].Alive);
                 Assert.AreEqual(1, sim.Players[1].Kills, at + "Kills credited even if dead (R12)");
-                Assert.AreEqual(land.Length, TraitTestKit.CountOwned(sim.Grid, land, OwnerGrid.Neutral), at + "neutral land");
-                foreach (int c in land) Assert.IsTrue(sim.View.IsScorched(c), at + "the neutral land is scorched");
-                foreach (int c in killerLand) Assert.IsFalse(sim.View.IsScorched(c), at + "inherited land is not scorched");
+                Assert.AreEqual(domain.Length, TraitTestKit.CountOwned(sim.Grid, domain, OwnerGrid.Neutral), at + "neutral land");
+                foreach (int c in domain) Assert.IsTrue(sim.View.IsScorched(c), at + "the neutral land is scorched");
+                foreach (int c in killerDomain) Assert.IsFalse(sim.View.IsScorched(c), at + "inherited domain is not scorched");
             });
         }
 
@@ -151,9 +151,9 @@ namespace PainterIO.Tests
                 string at = run.Rate + " Hz: ";
                 SimEvent a = run.Log.Single(SimEventType.Eliminated, 0), b = run.Log.Single(SimEventType.Eliminated, 1);
                 Assert.AreEqual(a.Time, b.Time, at + "one group");
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritoryInherited), at + "both killers died in the group");
-                Assert.AreEqual(a.Cells.Length, TraitTestKit.CountOwned(sim.Grid, a.Cells, OwnerGrid.Neutral), at + "land of 0 neutral");
-                Assert.AreEqual(b.Cells.Length, TraitTestKit.CountOwned(sim.Grid, b.Cells, OwnerGrid.Neutral), at + "land of 1 neutral");
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainInherited), at + "both killers died in the group");
+                Assert.AreEqual(a.Cells.Length, TraitTestKit.CountOwned(sim.Grid, a.Cells, OwnerGrid.Neutral), at + "domain of 0 neutral");
+                Assert.AreEqual(b.Cells.Length, TraitTestKit.CountOwned(sim.Grid, b.Cells, OwnerGrid.Neutral), at + "domain of 1 neutral");
                 Assert.AreEqual(1, sim.Players[0].Kills);
                 Assert.AreEqual(1, sim.Players[1].Kills);
                 Assert.IsFalse(sim.Ended, at + "two idle players remain");
@@ -163,14 +163,14 @@ namespace PainterIO.Tests
         [Test]
         public void KillInheritance_AnInheritedCellUnderTheTrailingKillerReturnsItAtThatInstant()
         {
-            // Section 7.2: the killer trails over the victim's land when it inherits it, so its current cell becomes its own:
+            // Section 7.2: the killer trails over the victim's domain when it inherits it, so its current cell becomes its own:
             // it returns at that instant through the normal section 6 state check. Unchased: the return captures the strip
-            // its trail encloses between the two lands' top edge (y = 4) and the trail.
+            // its trail encloses between the two domains' top edge (y = 4) and the trail.
             TraitTestKit.CrossRate("inherited under the head", rate => TrailingKiller(rate, TraitTestKit.One(TraitId.KillInheritance)), 1.8, run =>
             {
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 1);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 1);
                 SimEvent ret = run.Log.Single(SimEventType.Return, 1);
                 Assert.That(inherited.Time, Is.EqualTo(TrailCatchTime).Within(1e-6), at + "kill time");
                 Assert.AreEqual(inherited.Time, ret.Time, at + "returns at the inheritance instant");
@@ -185,7 +185,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(1, sim.Players[1].Captures);
             });
 
-            // Control: without the trait the land becomes neutral and the killer keeps trailing over it.
+            // Control: without the trait the domain becomes neutral and the killer keeps trailing over it.
             Simulation classic = TrailingKiller(60, RuleTraits.Classic);
             var log = new EventLog(classic);
             RunUntilTime(classic, 1.8);
@@ -198,7 +198,7 @@ namespace PainterIO.Tests
         {
             // The killer is cut at t = 1.5 (its spark would catch it at about 2.346 s); the inheritance at TrailCatchTime
             // makes it return: saved (v1.4), Chased, Cells empty, Margin > 0 (the spark is still on its trail). It keeps the
-            // inherited land (an inheritance is not a capture) but the strip is not captured.
+            // inherited domain (an inheritance is not a capture) but the strip is not captured.
             TraitTestKit.CrossRate("chased killer", rate =>
             {
                 Simulation sim = TrailingKiller(rate, TraitTestKit.One(TraitId.KillInheritance));
@@ -212,14 +212,14 @@ namespace PainterIO.Tests
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
                 SimEvent ret = run.Log.Single(SimEventType.Return, 1);
-                Assert.AreEqual(run.Log.Single(SimEventType.TerritoryInherited, 1).Time, ret.Time, at + "returns at the inheritance instant");
+                Assert.AreEqual(run.Log.Single(SimEventType.DomainInherited, 1).Time, ret.Time, at + "returns at the inheritance instant");
                 Assert.IsTrue(ret.Chased, at + "chased");
                 Assert.AreEqual(0, ret.Cells.Length, at + "a chased return captures nothing");
                 Assert.That(ret.Margin, Is.GreaterThan(0.0), at + "the spark was still behind");
                 Assert.IsTrue(sim.Players[1].Alive && sim.Players[1].Home, at + "saved");
                 Assert.IsFalse(sim.Players[1].ExitWasCut, at + "cleared at the return");
                 Assert.AreEqual(OwnerGrid.Neutral, sim.Grid.Cells[CellIndex(sim.Grid, 2 + H, 4.5 + H)], at + "the strip stays neutral");
-                Assert.AreEqual(2, sim.Grid.Cells[CellIndex(sim.Grid, 4 + H, H)], at + "the inherited land is kept");
+                Assert.AreEqual(2, sim.Grid.Cells[CellIndex(sim.Grid, 4 + H, H)], at + "the inherited domain is kept");
             });
         }
 
@@ -244,18 +244,18 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void KillInheritance_ShareKeepsTheCoreOfTheLandNearItsCentroid()
+        public void KillInheritance_ShareKeepsTheCoreOfTheDomainNearItsCentroid()
         {
-            // The Share selection itself, with the pre-v1.6 island behaviour (InheritanceBridge = Off): the core of the land,
-            // which does not touch the killer's land, is kept as an island.
+            // The Share selection itself, with the pre-v1.6 island behaviour (InheritanceBridge = Off): the core of the domain,
+            // which does not touch the killer's domain, is kept as an island.
             Simulation sim = HomeKiller(60, TraitTestKit.One(TraitId.KillInheritance, 0.5), InheritanceBridgeRule.Off);
             var log = new EventLog(sim);
             RunUntilTime(sim, 1.2);
-            int[] land = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
-            SimEvent inherited = log.Single(SimEventType.TerritoryInherited, 1);
-            Assert.AreEqual(land.Length / 2, inherited.Cells.Length, "round(0.5 x 4096)");
-            Assert.AreEqual(land.Length / 2, TraitTestKit.CountOwned(sim.Grid, land, 2));
-            Assert.AreEqual(land.Length / 2, TraitTestKit.CountOwned(sim.Grid, land, OwnerGrid.Neutral));
+            int[] domain = TraitTestKit.RectCells(sim.Grid, 0, -4, 8, 4);
+            SimEvent inherited = log.Single(SimEventType.DomainInherited, 1);
+            Assert.AreEqual(domain.Length / 2, inherited.Cells.Length, "round(0.5 x 4096)");
+            Assert.AreEqual(domain.Length / 2, TraitTestKit.CountOwned(sim.Grid, domain, 2));
+            Assert.AreEqual(domain.Length / 2, TraitTestKit.CountOwned(sim.Grid, domain, OwnerGrid.Neutral));
             Assert.AreEqual(2, sim.Grid.Cells[CellIndex(sim.Grid, 4 + H, H)], "the center goes to the killer");
             Assert.AreEqual(OwnerGrid.Neutral, sim.Grid.Cells[CellIndex(sim.Grid, H, -4 + H)], "a corner stays neutral");
             for (int k = 1; k < inherited.Cells.Length; k++) Assert.That(inherited.Cells[k], Is.GreaterThan(inherited.Cells[k - 1]));
@@ -265,15 +265,15 @@ namespace PainterIO.Tests
             Simulation v16 = HomeKiller(60, TraitTestKit.One(TraitId.KillInheritance, 0.5));
             var log16 = new EventLog(v16);
             RunUntilTime(v16, 1.2);
-            SimEvent inherited16 = log16.Single(SimEventType.TerritoryInherited, 1);
-            Assert.IsTrue(SameCells(inherited16.Cells, log16.Single(SimEventType.TerritorySevered, 1).Cells), "v1.6: the core is severed");
-            Assert.AreEqual(land.Length, TraitTestKit.CountOwned(v16.Grid, land, OwnerGrid.Neutral), "v1.6: the whole land is neutral");
+            SimEvent inherited16 = log16.Single(SimEventType.DomainInherited, 1);
+            Assert.IsTrue(SameCells(inherited16.Cells, log16.Single(SimEventType.DomainSevered, 1).Cells), "v1.6: the core is severed");
+            Assert.AreEqual(domain.Length, TraitTestKit.CountOwned(v16.Grid, domain, OwnerGrid.Neutral), "v1.6: the whole domain is neutral");
         }
 
         [Test]
-        public void KillInheritance_ATerritoryLostEliminationIsNoKill()
+        public void KillInheritance_ADomainLostEliminationIsNoKill()
         {
-            // R9 (contract): A's return encloses all of B's land; B is eliminated with cause TerritoryLost, nobody inherits.
+            // R9 (contract): A's return encloses all of B's domain; B is eliminated with cause DomainLost, nobody inherits.
             var b = new SimBuilder(60);
             b.Config.Traits = TraitTestKit.One(TraitId.KillInheritance);
             b.AddRect(-8, -8, 0, 8, V(-4, H), West, new ConstantHeadingController(West));
@@ -282,18 +282,18 @@ namespace PainterIO.Tests
             sim.DebugSetTrail(0, new[] { V(0, 6 + H), V(10 + H, 6 + H), V(10 + H, -6 + H), V(2.0925, -6 + H) });
             var log = new EventLog(sim);
             RunUntilTime(sim, 0.45);
-            Assert.AreEqual(EliminationCause.TerritoryLost, log.Single(SimEventType.Eliminated, bIdx).Cause);
-            Assert.AreEqual(0, log.Count(SimEventType.TerritoryInherited));
+            Assert.AreEqual(EliminationCause.DomainLost, log.Single(SimEventType.Eliminated, bIdx).Cause);
+            Assert.AreEqual(0, log.Count(SimEventType.DomainInherited));
             Assert.AreEqual(0, sim.Players[0].Kills);
         }
 
         [Test]
-        public void KillInheritance_ALastSurvivorTrailingOverTheInheritedLandReturnsBeforeTheRoundEnds()
+        public void KillInheritance_ALastSurvivorTrailingOverTheInheritedDomainReturnsBeforeTheRoundEnds()
         {
             // Two players: the kill ends the round in its own group (R19 g), so there is no later candidate pass; the
-            // same-instant return of the killer (the inherited land is under its head) is applied before the round end
+            // same-instant return of the killer (the inherited domain is under its head) is applied before the round end
             // check, as that pass would. Found by the v1.1 balance rounds (Home != owner(Cell) at a last-survivor kill).
-            TraitTestKit.CrossRate("last survivor over inherited land", rate =>
+            TraitTestKit.CrossRate("last survivor over inherited domain", rate =>
             {
                 var sb = new SimBuilder(rate);
                 sb.Config.Traits = TraitTestKit.One(TraitId.KillInheritance);
@@ -320,7 +320,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void KillInheritance_ALastSurvivorRoundCountsTheInheritedLand()
+        public void KillInheritance_ALastSurvivorRoundCountsTheInheritedDomain()
         {
             // Two players: the kill ends the round (R19 g), after the inheritance (applied in the elimination step).
             var sb = new SimBuilder(60);
@@ -334,7 +334,7 @@ namespace PainterIO.Tests
             Assert.IsTrue(sim.Ended);
             Assert.AreEqual(RoundEndReason.LastSurvivor, sim.Result.Reason);
             Assert.AreEqual(new List<int> { 1 }, sim.Result.Winners);
-            Assert.AreEqual(killerCells + victimCells, sim.Result.FinalCells[1], "the winner's FinalCells include the inherited land");
+            Assert.AreEqual(killerCells + victimCells, sim.Result.FinalCells[1], "the winner's FinalCells include the inherited domain");
             Assert.AreEqual(victimCells, sim.Result.FinalCells[0]);
             Assert.AreEqual(new[] { 2, 1 }, sim.Result.Ranks);
         }

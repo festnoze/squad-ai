@@ -278,6 +278,57 @@ namespace PainterIO.Tests
             Assert.AreEqual(1f, CameraRig.AutoZoomForPlayers(Vector2.zero, new Vector2(32f, 0f), PortraitAspect), 1e-6f);
         }
 
+        [Test]
+        public void EuropeMap_WheelNotchesBecomeZoomSteps()
+        {
+            Assert.AreEqual(0f, EuropeMapGestures.WheelSteps(0f), 1e-6f);
+            Assert.AreEqual(EuropeMapGestures.WheelStepsPerNotch, EuropeMapGestures.WheelSteps(120f), 1e-6f, "one notch up zooms in");
+            Assert.AreEqual(-EuropeMapGestures.WheelStepsPerNotch, EuropeMapGestures.WheelSteps(-120f), 1e-6f);
+            Assert.AreEqual(EuropeMapGestures.WheelStepsPerNotch, EuropeMapGestures.WheelSteps(1f), 1e-6f, "a platform that reports notches");
+            Assert.AreEqual(EuropeMapGestures.MaxWheelNotches * EuropeMapGestures.WheelStepsPerNotch, EuropeMapGestures.WheelSteps(1200f), 1e-6f, "a fast wheel is capped");
+            Assert.AreEqual(0f, EuropeMapGestures.WheelSteps(float.NaN), 1e-6f);
+        }
+
+        [Test]
+        public void Camera_LimitedAutoZoomStaysInItsRangeAndRestsAtTheIdealView()
+        {
+            Assert.IsTrue(CameraRig.AutoZoomLimited, "the limited range is the default");
+            Assert.AreEqual(1.4f, CameraRig.AutoZoomMin, 1e-6f);
+            Assert.AreEqual(2.2f, CameraRig.AutoZoomMax, 1e-6f);
+            Assert.AreEqual(2f, CameraRig.AutoZoomRest, 1e-6f);
+            Assert.AreEqual(2f, CameraRig.AutoZoomRestTarget, 1e-6f);
+            Assert.AreEqual(2f, CameraRig.AutoZoomStart, 1e-6f);
+
+            // A rival on the player zooms in to the maximum, never beyond.
+            Assert.AreEqual(2.2f, CameraRig.LimitedAutoZoom(CameraRig.AutoZoomFit(Vector2.zero, new Vector2(0.5f, 0f), PortraitAspect)), 1e-6f);
+            Assert.AreEqual(2.2f, CameraRig.LimitedAutoZoom(3f), 1e-6f);
+            // In between, the zoom is the one that just frames the rival.
+            Assert.AreEqual(1.9f, CameraRig.LimitedAutoZoom(1.9f), 1e-6f);
+            Assert.AreEqual(1.4f, CameraRig.LimitedAutoZoom(1.4f), 1e-6f);
+            // A rival that cannot be framed at the minimum no longer widens the view: back to the ideal x2.
+            Assert.AreEqual(2f, CameraRig.LimitedAutoZoom(CameraRig.AutoZoomFit(Vector2.zero, new Vector2(30f, 0f), PortraitAspect)), 1e-6f);
+            Assert.AreEqual(2f, CameraRig.LimitedAutoZoom(CameraRig.AutoZoomMin - CameraRig.AutoZoomFadeOut), 1e-6f);
+
+            // Continuous and always inside the range, whatever the distance of the rival.
+            float previous = CameraRig.LimitedAutoZoom(0f);
+            for (float fit = 0f; fit <= 3.5f; fit += 0.01f)
+            {
+                float zoom = CameraRig.LimitedAutoZoom(fit);
+                Assert.That(zoom, Is.InRange(1.4f - 1e-5f, 2.2f + 1e-5f), "fit " + fit);
+                Assert.That(Mathf.Abs(zoom - previous), Is.LessThan(0.03f), "no jump at fit " + fit);
+                previous = zoom;
+            }
+
+            // Switched off, the automatic mode rests at the previous x1 view and starts at x2 as before.
+            try
+            {
+                CameraRig.AutoZoomLimited = false;
+                Assert.AreEqual(CameraRig.ZoomFromPreviousScale(1f), CameraRig.AutoZoomRestTarget, 1e-6f);
+                Assert.AreEqual(2f, CameraRig.AutoZoomStart, 1e-6f);
+            }
+            finally { CameraRig.AutoZoomLimited = true; }
+        }
+
         // ------------------------------------------------------------------------------------------------------------
         // Contract 14: chase framing.
 

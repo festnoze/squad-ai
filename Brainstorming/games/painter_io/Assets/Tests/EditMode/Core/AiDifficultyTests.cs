@@ -274,7 +274,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(3.0, v.HomeSpeedOf(0), 1e-12);
 
             Vec2d a0 = sim.Players[0].Pos, a1 = sim.Players[1].Pos;
-            for (int k = 0; k < 120; k++) sim.Step();   // 2 s: player 0 is out of its land by now
+            for (int k = 0; k < 120; k++) sim.Step();   // 2 s: player 0 is out of its domain by now
             Assert.AreEqual(6.0, Vec2d.Distance(a0, sim.Players[0].Pos), 1e-9, "2 s at 3 u/s");
             Assert.AreEqual(12.0, Vec2d.Distance(a1, sim.Players[1].Pos), 1e-9, "2 s at 6 u/s");
             Assert.IsFalse(sim.Players[0].Home);
@@ -396,7 +396,7 @@ namespace PainterIO.Tests
         /// <summary>
         /// A fixed reference (an Opportunist of Skill 0.5 that the difficulty never touches, flagged as the human) against
         /// the three bots of a real round, with the pawn speed factors of the same difficulty: over the same seeds, the
-        /// reference ends with clearly more land against difficulty 0 than against difficulty 1.
+        /// reference ends with a clearly larger domain against difficulty 0 than against difficulty 1.
         /// </summary>
         [Test]
         public void Difficulty_TheReferencePlayerDoesBetterAgainstDifficultyZeroThanOne()
@@ -436,7 +436,7 @@ namespace PainterIO.Tests
             }
             TestContext.WriteLine("reference share: " + shareEasy / Seeds + " against 0, " + shareHard / Seeds + " against 1; alive "
                                   + aliveEasy + " and " + aliveHard + " of " + Seeds);
-            Assert.Greater(shareEasy, shareHard, "the reference owns more land against the weakest bots");
+            Assert.Greater(shareEasy, shareHard, "the reference owns a larger domain against the weakest bots");
             Assert.GreaterOrEqual(aliveEasy, aliveHard, "and survives at least as often");
         }
     }

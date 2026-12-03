@@ -3,7 +3,7 @@
 // (Resources/Shaders), with ElectricFx (arcs, current packet, dead cable, sparks) and ElectricSfx (hum, zap, crackle,
 // buzz, discharge, fizzle). The liquid shaders draw it with these colors only if an electric shader is missing
 // (BiomeTheme fallback).
-// Wave D (docs/WAVE_D_FEEDBACK.md F3): ShaderParams carries the interior arcs of the territory to ElectricComposite as
+// Wave D (docs/WAVE_D_FEEDBACK.md F3): ShaderParams carries the interior arcs of the domain to ElectricComposite as
 // the _PIO_BiomeParams global (published by LiquidRenderer at creation and on every biome change).
 using UnityEngine;
 
@@ -17,7 +17,7 @@ namespace PainterIO.Runtime
         /// </summary>
         public const float ArcDensity = 0.8f;
 
-        /// <summary>Extra probability added within about 0.6 u of the territory edge (F3: a few more near the rim).</summary>
+        /// <summary>Extra probability added within about 0.6 u of the domain edge (F3: a few more near the rim).</summary>
         public const float ArcRimDensity = 0.4f;
 
         /// <summary>
@@ -72,7 +72,7 @@ namespace PainterIO.Runtime
                 BloomThreshold = 1.1f,
                 BloomIntensity = 0.85f,
                 BloomScatter = 0.6f,
-                // Interior arcs of the territory (wave D, F3), read by ElectricComposite as _PIO_BiomeParams.
+                // Interior arcs of the domain (wave D, F3), read by ElectricComposite as _PIO_BiomeParams.
                 ShaderParams = ArcParams,
             };
             return t;

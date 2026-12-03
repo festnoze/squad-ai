@@ -93,12 +93,40 @@ namespace PainterIO.Runtime
 
         private void OnDisable() => ResetPointers();
 
+        /// <summary>Zoom steps of one notch of the mouse wheel (EuropeMapView.Zoom: a step is 16 % of the view size).</summary>
+        public const float WheelStepsPerNotch = 1.5f;
+        /// <summary>A wheel turned fast counts for at most this many notches in one frame.</summary>
+        public const float MaxWheelNotches = 3f;
+
+        /// <summary>
+        /// The zoom steps for a mouse wheel reading (Mouse.scroll.y of one frame): up zooms in. A notch reads 120 on a
+        /// mouse wheel; smaller readings (a touchpad, a platform that reports lines) count as notches themselves.
+        /// </summary>
+        public static float WheelSteps(float scrollY)
+        {
+            if (float.IsNaN(scrollY) || scrollY == 0f) return 0f;
+            float notches = Mathf.Abs(scrollY) >= 20f ? scrollY / 120f : scrollY;
+            return Mathf.Clamp(notches, -MaxWheelNotches, MaxWheelNotches) * WheelStepsPerNotch;
+        }
+
+        /// <summary>Speed of the camera tilt while an arrow key is held, in degrees per second.</summary>
+        public const float TiltDegreesPerSecond = 40f;
+
         public void Tick(float dt)
         {
+            // PC: the mouse wheel zooms while the cursor is over the map.
+            Mouse mouse = Mouse.current;
+            if (mouse != null && area != null)
+            {
+                float steps = WheelSteps(mouse.scroll.ReadValue().y);
+                if (steps != 0f && RectTransformUtility.RectangleContainsScreenPoint(area, mouse.position.ReadValue(), null)) map()?.Zoom(steps);
+            }
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return;
+            // PC: the up and down arrows tilt the camera (up: a lower view, toward the horizon; down: back to the top view).
+            // The zoom stays on the mouse wheel and the pinch.
             float direction = (keyboard.upArrowKey.isPressed ? 1f : 0f) - (keyboard.downArrowKey.isPressed ? 1f : 0f);
-            if (direction != 0f) map()?.Zoom(direction * dt * 4f);
+            if (direction != 0f) map()?.TiltBy(direction * dt * TiltDegreesPerSecond);
         }
     }
 }

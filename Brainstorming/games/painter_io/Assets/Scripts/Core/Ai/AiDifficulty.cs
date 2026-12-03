@@ -75,7 +75,7 @@ namespace PainterIO.Core
         public double DepthFactor;
 
         /// <summary>
-        /// The farthest from its land (u) the bot lets itself go: its loops are planned inside it and it turns back past
+        /// The farthest from its domain (u) the bot lets itself go: its loops are planned inside it and it turns back past
         /// it. Out of reach at low difficulty (a careless bot wanders where it cannot see who waits on its way home, the
         /// view is 16 u); the sharp bots keep home in sight.
         /// </summary>
@@ -97,7 +97,7 @@ namespace PainterIO.Core
         /// <summary>
         /// At home with no strike to make, the bot backs away from an enemy head closer than this (u) instead of walking
         /// its border. Wide at low difficulty (a timid bot that rarely steps on the trail of an intruder); the sharp bots
-        /// keep a short one, which is only good sense (land taken under a head leaves it outside next to the taker).
+        /// keep a short one, which is only good sense (domain taken under a head leaves it outside next to the taker).
         /// </summary>
         public double PersonalSpace;
 
@@ -115,7 +115,7 @@ namespace PainterIO.Core
         /// <summary>Factor of the attack range.</summary>
         public double AttackRangeFactor;
 
-        /// <summary>0..1: how much of the leader bias (more attack desire against the player with the most land) applies.</summary>
+        /// <summary>0..1: how much of the leader bias (more attack desire against the player with the largest domain) applies.</summary>
         public double LeaderFocus;
 
         /// <summary>0..1: how much the bot adapts to the human it observes (longer stalks, wider margins, more focus on a leading human).</summary>
@@ -170,7 +170,7 @@ namespace PainterIO.Core
         // --------------------------------------------------------------------------------------------------------------------
         // THE THRESHOLDS: the behaviour is on from this difficulty upward.
 
-        /// <summary>The bot walks to the field bonuses (Boost, Shield).</summary>
+        /// <summary>The bot walks to the field bonuses (Boost, Shield, Bomb) and fears a rival's bomb.</summary>
         public const double BonusesFrom = 0.10;
 
         /// <summary>The bot uses the lasso (takes the ring, curls a pocket).</summary>

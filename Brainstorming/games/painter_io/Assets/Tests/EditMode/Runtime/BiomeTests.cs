@@ -229,7 +229,7 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // TerritoryField: per-biome fill duration and reveal times.
+        // DomainField: per-biome fill duration and reveal times.
 
         // Player 0 leaves its start disc to the north, draws a 5 x 5 u square and comes back unchased; the others orbit home.
         private static GameSession CaptureSession()
@@ -254,8 +254,8 @@ namespace PainterIO.Tests
         {
             BiomeTheme.SetCurrent(biome);
             float fillDuration = BiomeTheme.Get(biome).FillDuration;
-            Assert.AreEqual(fillDuration, TerritoryField.CurrentFillDuration, 1e-6f);
-            var field = new TerritoryField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
+            Assert.AreEqual(fillDuration, DomainField.CurrentFillDuration, 1e-6f);
+            var field = new DomainField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
             GameSession session = CaptureSession();
             var events = new List<SimEvent>();
             try
@@ -266,7 +266,7 @@ namespace PainterIO.Tests
                 Assert.IsNotNull(field.RevealTexture, "_PIO_RevealTime exists");
                 Assert.AreEqual(field.Size, field.RevealTexture.width);
                 int homeCell = CellAt(session.Sim.Grid, new Vec2d(-16, -16));
-                Assert.AreEqual(TerritoryField.RevealNever, field.RevealTimeOf(homeCell), "cells present at bind time");
+                Assert.AreEqual(DomainField.RevealNever, field.RevealTimeOf(homeCell), "cells present at bind time");
 
                 SimEvent ret = null;
                 for (int guard = 0; ret == null && guard < 600; guard++)
@@ -306,7 +306,7 @@ namespace PainterIO.Tests
                 foreach (int c in ret.Cells)
                 {
                     float r = field.RevealTimeOf(c);
-                    Assert.That(r, Is.GreaterThan(TerritoryField.RevealNever + 1f), "captured cell stamped");
+                    Assert.That(r, Is.GreaterThan(DomainField.RevealNever + 1f), "captured cell stamped");
                     first = Mathf.Min(first, r);
                     last = Mathf.Max(last, r);
                     double d = Distance(g, c, ret.Point);
@@ -316,7 +316,7 @@ namespace PainterIO.Tests
                 Assert.That(last - first, Is.InRange(fillDuration * 0.8f, fillDuration + 0.02f), "the stamps span the fill");
                 Assert.That(field.RevealTimeOf(farthest), Is.GreaterThan(field.RevealTimeOf(nearest)), "the far side is revealed last");
                 Assert.That(field.RevealNow, Is.GreaterThanOrEqualTo(last - 1e-3f), "_PIO_Now is at or after the last reveal");
-                Assert.AreEqual(TerritoryField.RevealNever, field.RevealTimeOf(homeCell), "untouched cells keep -1000");
+                Assert.AreEqual(DomainField.RevealNever, field.RevealTimeOf(homeCell), "untouched cells keep -1000");
                 Assert.IsTrue(Shader.GetGlobalTexture("_PIO_RevealTime") == field.RevealTexture, "_PIO_RevealTime published");
                 Assert.AreEqual(field.RevealNow, Shader.GetGlobalFloat("_PIO_Now"), 1e-3f, "_PIO_Now published");
             }

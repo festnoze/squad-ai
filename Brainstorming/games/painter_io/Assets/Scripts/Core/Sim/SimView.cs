@@ -1,5 +1,6 @@
 // Owned by A4 (sim). Contract 5.5.
 using System;
+using System.Collections.Generic;
 
 namespace PainterIO.Core
 {
@@ -41,7 +42,7 @@ namespace PainterIO.Core
         public PlayerSkills SkillsOf(int index) => sim.Config.Skills[index];
 
         /// <summary>
-        /// Speed that player gets on its own territory: PawnSpeed x its Conduction factor (PawnSpeed without the skill),
+        /// Speed that player gets on its own domain: PawnSpeed x its Conduction factor (PawnSpeed without the skill),
         /// x its pawn speed factor when the round has some (SimConfig.PawnSpeedFactors, bot difficulty).
         /// </summary>
         public double HomeSpeedOf(int index)
@@ -58,7 +59,7 @@ namespace PainterIO.Core
         public double PawnSpeedFactorOf(int index) => sim.Config.PawnSpeedFactorOf(index);
 
         /// <summary>
-        /// The multiplier of PawnSpeed that player moves with right now, off its own land and off the border ride:
+        /// The multiplier of PawnSpeed that player moves with right now, off its own domain and off the border ride:
         /// TotalSpeedMultiplier(index) x PawnSpeedFactorOf(index). What a bot plans its own way with.
         /// </summary>
         public double MoveSpeedMultiplier(int index) => sim.MoveMultiplierAt(sim.Players[index], sim.Time);
@@ -67,8 +68,35 @@ namespace PainterIO.Core
         /// The speed (u/s) of the spark that a cut of that player's trail would spawn now: SimConfig.SparkSpeedOf of its
         /// TotalSpeedMultiplier (SparkSpeed in classic rounds). The pawn speed factor of a slowed bot does not count: its
         /// spark runs at the normal speed, so the gap closes at SparkSpeedFor - EffectiveSpeed, faster than on a normal pawn.
+        /// Rule v2.8: with per-player skills, that player's own spark factor x the speed it runs at while trailing
+        /// (SimConfig.PlayerSparkSpeedOf, its away speed included); 0 when it has no spark (a cut eliminates it at once).
         /// </summary>
-        public double SparkSpeedFor(int index) => sim.Config.SparkSpeedOf(sim.SpeedMultiplierAt(sim.Players[index], sim.Time));
+        public double SparkSpeedFor(int index) => sim.SparkSpeedAt(sim.Players[index], sim.Time);
+
+        /// <summary>
+        /// Rule v2.8 (contract 37): the spark factor of that player in this round (SimConfig.SparkFactorOf): 0 = no spark,
+        /// a cut of its exposed trail eliminates it at the cut instant; above 0 = its spark runs that many times its
+        /// current speed (per-player skills) or the round's spark rule applies to everyone (global rules: the round's
+        /// SparkSpeedFactor, which follows SpeedMultiplier only).
+        /// </summary>
+        public double SparkFactorOf(int index) => sim.Config.SparkFactorOf(index);
+
+        /// <summary>Rule v2.8: true when a cut of that player's exposed trail eliminates it at once (per-player skills, no spark skill).</summary>
+        public bool DiesOnCut(int index) => sim.InstantCut(index);
+
+        /// <summary>Rule v2.8: the speed factor of that player while its head is outside its own domain (1 = none; always 1 with global rules).</summary>
+        public double AwaySpeedFactorOf(int index) => sim.Config.Skills[index].AwaySpeedFactor;
+
+        /// <summary>
+        /// Rule v2.8: speed that player moves at outside its own domain, off the border ride: PawnSpeed x
+        /// MoveSpeedMultiplier x its away speed factor. What it trails at.
+        /// </summary>
+        public double AwaySpeedOf(int index)
+        {
+            double speed = sim.Config.PawnSpeed * sim.MoveMultiplierAt(sim.Players[index], sim.Time);
+            double away = sim.PerPlayerSkills ? sim.Config.Skills[index].AwaySpeedFactor : 1.0;
+            return away != 1.0 ? speed * away : speed;
+        }
 
         /// <summary>
         /// The distance at which that player's head cuts an ENEMY trail: (HeadRadius + TrailHalfWidth) x its ArcReach scale
@@ -105,8 +133,26 @@ namespace PainterIO.Core
         /// <summary>The Shield bonus on the field, null when there is none.</summary>
         public Bonus ShieldBonus => sim.BonusOnField(BonusType.Shield);
 
+        /// <summary>Rule v2.5: the Bomb bonus on the field, null when there is none.</summary>
+        public Bonus BombBonus => sim.BonusOnField(BonusType.Bomb);
+
+        /// <summary>Rule v2.5: radius (u) of the explosion when that player picks a Bomb up (its own radius with per-player skills).</summary>
+        public double BombRadiusOf(int index) => sim.BombRadiusOf(index);
+
         /// <summary>The bonus of that type on the field, null when there is none.</summary>
         public Bonus BonusOnField(BonusType type) => sim.BonusOnField(type);
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Collectibles (rule v2.6, bonus level).
+
+        /// <summary>
+        /// The collectible items of the round (SimSetup.Collectibles order, taken ones included: Collectible.Taken, TakenAt,
+        /// TakenBy). Empty when the round has none. Live objects: read only.
+        /// </summary>
+        public IReadOnlyList<Collectible> Collectibles => sim.Collectibles;
+
+        /// <summary>Collectible items still on the field (0 when the round has none).</summary>
+        public int CollectiblesLeft => sim.CollectiblesLeft;
 
         /// <summary>True while the player is alive and boosted (Boost bonus: speed x SimConfig.BoostSpeedFactor).</summary>
         public bool IsBoosted(int index)
@@ -152,15 +198,15 @@ namespace PainterIO.Core
         public double ScorchEndTime(int cell) => sim.Scorch != null ? sim.Scorch.EndTime(cell) : double.NegativeInfinity;
 
         /// <summary>
-        /// Speed a player gets on its own territory (api addition): PawnSpeed x the Conduction factor (PawnSpeed without
-        /// Conduction). Off its territory a player always moves at PawnSpeed. Rule v2.1: with per-player skills this is
-        /// the round's LARGEST home speed (the fastest any player goes on its own land; PawnSpeed when nobody has
+        /// Speed a player gets on its own domain (api addition): PawnSpeed x the Conduction factor (PawnSpeed without
+        /// Conduction). Off its domain a player always moves at PawnSpeed. Rule v2.1: with per-player skills this is
+        /// the round's LARGEST home speed (the fastest any player goes on its own domain; PawnSpeed when nobody has
         /// Conduction); the speed of one player is HomeSpeedOf(index). With global rules both are equal.
         /// </summary>
         public double HomeSpeed => sim.Config.PawnSpeed * ConductionTrait.HomeSpeedFactorOf(sim.Config.Traits);
 
         /// <summary>
-        /// Rule v1.6 (contract 30, api addition): true when the round keeps every living player's territory one domain
+        /// Rule v1.6 (contract 30, api addition): true when the round keeps every living player's domain one domain
         /// (KillInheritance with Share &gt; 0 and SimConfig.InheritanceBridge not Off). Rule v1.8 (contract 32): also true
         /// in every round type when SimConfig.SingleDomain is On (the default); false in classic rounds only with Off.
         /// </summary>
@@ -178,7 +224,8 @@ namespace PainterIO.Core
         /// <summary>
         /// Speed the player moves at in its next tick if its current cell stays the same: PawnSpeed x SpeedMultiplier x
         /// (the Boost factor while boosted) x (the border ride factor while riding) x (that player's Conduction factor
-        /// when home, rule v2.1) x (that player's pawn speed factor, bot difficulty). 0 for an eliminated player.
+        /// when home, rule v2.1; its away speed factor of rule v2.8 when its current cell is not its own) x (that player's
+        /// pawn speed factor, bot difficulty). 0 for an eliminated player.
         /// </summary>
         public double EffectiveSpeed(int index)
         {
@@ -186,7 +233,9 @@ namespace PainterIO.Core
             if (!p.Alive) return 0.0;
             double speed = sim.Config.PawnSpeed * sim.MoveMultiplierAt(p, sim.Time);   // rule v2.0: includes a Boost
             if (p.BorderRiding) speed *= sim.Config.Skills[index].BorderRideFactor;   // rule v1.9 (contract 33), per player since v2.3
-            return p.Home ? speed * sim.Config.Skills[index].HomeSpeedFactor : speed;
+            if (p.Home) return speed * sim.Config.Skills[index].HomeSpeedFactor;
+            double away = sim.AwayFactorOn(p, p.Cell);   // rule v2.8: exactly 1 with global rules
+            return away != 1.0 ? speed * away : speed;
         }
 
         /// <summary>
@@ -246,7 +295,10 @@ namespace PainterIO.Core
             if (!p.Alive || p.Spark == null) return double.PositiveInfinity;
             SimConfig c = sim.Config;
             double sparkSpeed = p.Spark.Speed > 0.0 ? p.Spark.Speed : c.SparkSpeed;
-            double closing = sparkSpeed - c.PawnSpeed * sim.MoveMultiplierAt(p, sim.Time);
+            double pawn = c.PawnSpeed * sim.MoveMultiplierAt(p, sim.Time);
+            double away = sim.AwayFactorOn(p, p.Cell);   // rule v2.8: a trailing head moves at its away speed (1 with global rules)
+            if (away != 1.0) pawn *= away;
+            double closing = sparkSpeed - pawn;
             if (!(closing > 0.0)) return double.PositiveInfinity;
             double gap = p.Trail.Length - p.Spark.S;
             return gap > 0.0 ? gap / closing : 0.0;

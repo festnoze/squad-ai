@@ -23,7 +23,7 @@ namespace PainterIO.Core
 
         // Modifiers of the current decision, read by the planner and by the combat code.
         private double depthScale = 1.0;       // opening and biome play make the loops bigger
-        private double rivalBoost = 1.0;       // Liquid, shielded: enemy land is worth more
+        private double rivalBoost = 1.0;       // Liquid, shielded: enemy domain is worth more
         private double marginExtra;            // Fire, big: a wider safety margin (s)
         private bool boostChain;               // Electric: a kill chain is on
 
@@ -57,7 +57,7 @@ namespace PainterIO.Core
         // Mood and grudge
 
         /// <summary>
-        /// Looks at what happened since the last decision: a kill, a cut made, the own exit cut, land taken, a big capture, a
+        /// Looks at what happened since the last decision: a kill, a cut made, the own exit cut, domain taken, a big capture, a
         /// near miss. Each one moves confidence and fear; both decay with a time constant of MoodDecaySeconds. A loss also starts
         /// a grudge against the player who caused it.
         /// </summary>
@@ -89,8 +89,8 @@ namespace PainterIO.Core
             int drop = prevCells - ownCells;
             if (drop >= Math.Max(60, (int)(0.04 * prevCells)))
             {
-                // Land taken: the culprit is the player whose territory grew the most since the last decision.
-                LandThefts++;
+                // Domain taken: the culprit is the player whose domain grew the most since the last decision.
+                DomainThefts++;
                 fear += 0.25;
                 confidence -= 0.15;
                 int culprit = -1, best = 0;
@@ -201,11 +201,21 @@ namespace PainterIO.Core
                 double share = ownCells / (double)Math.Max(1, view.Grid.ArenaCellCount);
                 marginExtra = 0.7 * AiTraits.Clamp((share - 0.12) / 0.25, 0.0, 1.0);
             }
+            // Rule v2.8 (per-player skills only, CutDanger 0 otherwise): a bot that dies at the cut (no spark) or whose spark
+            // is fast draws shorter loops (less ambition), weighs exposure more (caution) and leaves earlier when a rival head
+            // closes in on its trail (a wider safety margin).
+            double danger = CutDanger();
+            if (danger > 0.0)
+            {
+                amb -= 0.30 * danger;
+                cau += 0.25 * danger;
+                marginExtra += 0.5 * danger;
+            }
             boostChain = (killSpeedBoost && (me.SpeedMultiplier > 1.0 + 1e-9 || t < boostUntil)) || me.Boosted;   // a Boost bonus plays like the chain
             if (boostChain) depthScale *= 1.25;      // Electric: a deeper loop while the chain lasts
             if (me.Shielded && me.ShieldEnd - t > 1.0)
             {
-                depthScale *= 1.4;                    // Liquid: nobody can cut the trail, go deep into enemy land
+                depthScale *= 1.4;                    // Liquid: nobody can cut the trail, go deep into enemy domain
                 rivalBoost = 1.6;
             }
 

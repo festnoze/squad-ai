@@ -1,5 +1,5 @@
 // Owned by traits-core (wave D-1). docs/BIOME_TRAITS.md section 2: Coalescence (behaviour trait), P1 = MaxHoleArea
-// (2.0 u^2): after an UNCHASED return, every neutral hole enclosed by the territory after the capture and smaller than
+// (2.0 u^2): after an UNCHASED return, every neutral hole enclosed by the domain after the capture and smaller than
 // MaxHoleArea is filled and joins the Return's Cells. Cross-rate equality required (section 6).
 using NUnit.Framework;
 using PainterIO.Core;
@@ -9,7 +9,7 @@ namespace PainterIO.Tests
 {
     public class CoalescenceTraitTests
     {
-        /// <summary>The neutral holes cut into player 0's land [-12, 0] x [-4, 4].</summary>
+        /// <summary>The neutral holes cut into player 0's domain [-12, 0] x [-4, 4].</summary>
         internal sealed class Holes
         {
             public int[] Small;      // [-6, -5] x [0, 1]: 64 cells = 1 u^2, filled
@@ -152,7 +152,7 @@ namespace PainterIO.Tests
         [Test]
         public void Coalescence_NeverFillsScorchedCells()
         {
-            // The Small hole is the land of player 2, eliminated at t = 0: freed, neutral and (with ScorchedEarth) scorched.
+            // The Small hole is the domain of player 2, eliminated at t = 0: freed, neutral and (with ScorchedEarth) scorched.
             Simulation scorched = Scene(60, RuleTraits.Parse("Coalescence;ScorchedEarth"), out Holes h, true);
             Simulation plain = Scene(60, TraitTestKit.One(TraitId.Coalescence), out Holes _, true);
             var logScorched = new EventLog(scorched);

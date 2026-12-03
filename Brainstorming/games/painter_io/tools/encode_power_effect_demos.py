@@ -36,12 +36,13 @@ def pill(draw, x, y, text, font, outline, active=True):
 def scorch_frames(capture):
     log = (capture / "capture.log").read_text(encoding="utf-8", errors="replace")
     eliminated = int(re.search(r"scorch Eliminated tick=(\d+)", log)[1]) / SIM_HZ
-    growth = int(re.search(r"scorch TerritoryGrew tick=(\d+)", log)[1]) / SIM_HZ
+    # SimEventType.TerritoryGrew was renamed DomainGrew: the capture log prints the enum name, so accept both.
+    growth = int(re.search(r"scorch (?:DomainGrew|TerritoryGrew) tick=(\d+)", log)[1]) / SIM_HZ
     if "scorch shared edge is still scorched=True" not in log:
         raise ValueError("The capture does not show propagation stopped at the burned edge.")
     font = ImageFont.truetype(str(FONT), 18)
     rng = random.Random(7)
-    # Pixel extent of the defeated territory in the fixed Scorched Earth camera.
+    # Pixel extent of the defeated domain in the fixed Scorched Earth camera.
     left, top, right, bottom = 320, 77, 525, 283
     sparks = [(rng.uniform(left+12, right-12), rng.uniform(top+24, bottom-16), rng.random())
               for _ in range(25)]
@@ -76,7 +77,7 @@ def scorch_frames(capture):
         if age >= .42:
             pill(draw, (left+right)//2, 308, "BRÛLÉ / SCORCHED", font, AMBER)
         if moment >= growth:
-            # The orange territory grows around the burned patch. Mark where it cannot grow into it.
+            # The orange domain grows around the burned patch. Mark where it cannot grow into it.
             for y in (134, 180, 226):
                 x = left-37+min(1.0, (moment-growth)/.28)*22
                 draw.line(((x-8, y-6), (x, y), (x-8, y+6)), fill=WHITE, width=3)

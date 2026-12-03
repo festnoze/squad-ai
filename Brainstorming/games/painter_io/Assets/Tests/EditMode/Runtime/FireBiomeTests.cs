@@ -57,7 +57,8 @@ namespace PainterIO.Tests
                 double join = Math.Abs(x[0] - x[x.Length - 1]);
                 Assert.That(join, Is.LessThan(meanStep * 6.0 + 1e-3), c + " join step " + join + " vs mean step " + meanStep);
             }
-            Assert.AreEqual(0.5, FireSfx.DurationOf(FireSfx.Clip.FuseHiss), 1e-9, "the fuse hiss loops like the liquid spark loop");
+            // Audio rework: both chase loops last 2 s (eight pulses, 4 per second at pitch 1).
+            Assert.AreEqual(SfxSynth.SparkLoopSeconds, FireSfx.DurationOf(FireSfx.Clip.FuseHiss), 1e-9, "the fuse hiss loops like the liquid spark loop");
         }
 
         [Test]

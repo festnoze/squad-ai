@@ -51,8 +51,8 @@ namespace PainterIO.Core
         public AiArchetype Archetype;
         public string Name = "";         // generated personalities (M3-5) carry a matching name
         public double Ambition;          // size and length of excursions
-        public double Caution;           // safety margins, how early it falls back, how compact it keeps its land
-        public double Aggression;        // willingness to cut trails and to steal land
+        public double Caution;           // safety margins, how early it falls back, how compact it keeps its domain
+        public double Aggression;        // willingness to cut trails and to steal rival domain
         public double Skill;             // reaction time and aim precision
         public double HumanFocus = 1.0;  // multiplies the attack desire when the victim is the human
         public double HumanAttackScale = 1.0;   // tutorial gentleness, set by the runtime (0.3 on the first round)
@@ -111,7 +111,7 @@ namespace PainterIO.Core
         public double ExcursionDepthFactor = 1.0;
 
         /// <summary>
-        /// The farthest from its land (u) the bot lets itself go: loops are planned inside it (the deepest shape reaches
+        /// The farthest from its domain (u) the bot lets itself go: loops are planned inside it (the deepest shape reaches
         /// 1.25 x the depth) and the bot turns back 2 u past it. Infinite = no leash.
         /// </summary>
         public double HomeLeash = double.PositiveInfinity;
@@ -164,7 +164,7 @@ namespace PainterIO.Core
         public double RiskWeight => Shyness > 0.0 ? Lerp(0.5, 2.5, Caution) * (1.0 + (AiDifficulty.ShyRiskFactor - 1.0) * Shyness) : Lerp(0.5, 2.5, Caution);
         public double CompactWeight => 0.5 * Caution;
         public double DwellExtra => 2.0 * Caution * (1.0 - Ambition) + RestExtra;   // seconds
-        public double RivalLandValue => Lerp(0.2, 1.5, Aggression);
+        public double RivalDomainValue => Lerp(0.2, 1.5, Aggression);
         public double AttackRange => Lerp(5.0, 14.0, Aggression) * AttackRangeFactor;
         public double AttackDrive => 0.4 + 1.2 * Aggression;
         public double ReactionDelay => Lerp(0.45, 0.15, Skill) + ReactionExtra;      // seconds (see also MinReaction)

@@ -6,10 +6,10 @@ namespace PainterIO.Core
 {
     /// <summary>
     /// Rule v1.6 (single domain and kill inheritance bridge, contract 30, docs/BIOME_TRAITS.md 7.3). When KillInheritance
-    /// gives a victim's land to its killer and that land does not touch the killer's domain, the kill line becomes a band
-    /// of territory: the killer's trail from its exit up to its head at the cut (Q, when it is still out on the exit that
+    /// gives a victim's domain to its killer and that domain does not touch the killer's domain, the kill line becomes a band
+    /// of domain: the killer's trail from its exit up to its head at the cut (Q, when it is still out on the exit that
     /// made the cut), the link Q to the cut point P on the victim's trail, and the victim's trail from P back to its exit
-    /// (the part that tied it to its land). This class only builds that line and rasterizes the band; the event engine
+    /// (the part that tied it to its domain). This class only builds that line and rasterizes the band; the event engine
     /// (EventResolver.StepKillRewards) decides whether the band is applied and writes it.
     /// Band cells: every non-Void cell whose center lies within halfWidth of the line, plus the supercover raster of the line
     /// (GridRaster.RasterPolyline, the footprint a closure gives a trail), so the band is 4-connected and never thinner than

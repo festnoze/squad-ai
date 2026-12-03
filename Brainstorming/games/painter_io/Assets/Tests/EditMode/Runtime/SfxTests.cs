@@ -264,14 +264,20 @@ namespace PainterIO.Tests
                     if (cues[k].Player == DemoScenario.Human && cues[k].GainDb >= -6f) human.Add(cues[k].Id);
                 }
                 // v1.4 story: clean capture (gloop + swell), saved chase (gloop + loop lost, no swell), pocket, fatal cut.
+                // 2026-12-03: the death plays the defeat moment (the Defeat clip at full volume, the biome's caught clip
+                // under it at DefeatColourGainDb, below the -6 dB of this list).
                 SfxId[] expected =
                 {
                     SfxId.ExitPlop, SfxId.ReturnGloop, SfxId.FillSwell,
                     SfxId.ExitPlop, SfxId.CutSnap, SfxId.SparkLoop, SfxId.ReturnGloop, SfxId.LoopLost,
-                    SfxId.ExitPlop, SfxId.LassoZip, SfxId.CutSnap, SfxId.SparkLoop, SfxId.CaughtSplat,
+                    SfxId.ExitPlop, SfxId.LassoZip, SfxId.CutSnap, SfxId.SparkLoop, SfxId.Defeat,
                 };
                 AssertSubsequence(expected, human, "human cues");
-                Assert.AreEqual(1, Count(human, SfxId.CaughtSplat), "one splat for the human's death");
+                Assert.AreEqual(1, Count(human, SfxId.Defeat), "one defeat moment for the human's death");
+                Assert.AreEqual(0, Count(human, SfxId.CaughtSplat), "the caught clip is only the defeat's colour now");
+                Assert.AreEqual(1, cues.FindAll(c => c.Id == SfxId.CaughtSplat && c.Player == DemoScenario.Human
+                                                     && Mathf.Approximately(c.GainDb, Sfx.DefeatColourGainDb)).Count,
+                                "the biome's caught clip under the defeat, once");
                 Assert.AreEqual(1, Count(human, SfxId.FillSwell), "the swell plays only for the clean capture");
                 Assert.AreEqual(1, Count(human, SfxId.LoopLost), "contract 24: one loop lost for the saved chased return");
                 Assert.AreEqual(0, Count(human, SfxId.CountdownTick), "no countdown in a 15 s round of 90");

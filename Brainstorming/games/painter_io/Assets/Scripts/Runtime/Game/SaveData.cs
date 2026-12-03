@@ -8,6 +8,9 @@
 // GetPower* / SetPower* accessors below (keys "pio.Pw.<name>"); LassoOn and SparkFactor now read and write that storage, BiomeRulesOn
 // and TraitMatrix are retired from gameplay (kept only so the old menu code compiles), and TuningModified is always false (a power
 // never marks a round as modified; only the command line does, LaunchArgs.HasTuningOverride).
+// 2026-12-02: the on/off sound switch became two levels, MusicVolume and SfxVolume (0..1, keys "pio.MusicVolume" and
+// "pio.SfxVolume", default 1 = the old mix); a save whose old "pio.SoundOn" was off starts with both at 0. SoundOn stays as
+// a derived property for its old callers (the pause panel).
 // Every PlayerPrefs access is wrapped in try/catch and falls back to the default. Values are cached in memory after the
 // first read (only this class writes these keys), so per-frame readers (Palette, Sfx) cost nothing.
 using System;
@@ -38,7 +41,16 @@ namespace PainterIO.Runtime
         /// <summary>Raised after every setter (also when the value did not change).</summary>
         public static event Action Changed;
 
-        private static readonly BoolPref soundOn = new BoolPref("SoundOn", true);
+        /// <summary>Default levels of the music and of the sound effects: 1 = the mix of the game before the volume sliders.</summary>
+        public const float DefaultMusicVolume = 1f, DefaultSfxVolume = 1f;
+
+        /// <summary>Key (without the prefix) of the old on/off sound switch, read once to migrate it to the two levels.</summary>
+        public const string LegacySoundOnKey = "SoundOn";
+
+        private static readonly FloatPref musicVolume = new FloatPref("MusicVolume", DefaultMusicVolume, 0f, 1f);
+        private static readonly FloatPref sfxVolume = new FloatPref("SfxVolume", DefaultSfxVolume, 0f, 1f);
+        private static bool volumesMigrated;
+        private static float mutedMusic = -1f, mutedSfx = -1f;
         private static readonly BoolPref hapticsOn = new BoolPref("HapticsOn", true);
         private static readonly BoolPref autoZoomOn = new BoolPref("AutoZoomOn", DefaultAutoZoomOn);
         private static readonly BoolPref charactersOn = new BoolPref("CharactersOn", true);
@@ -61,6 +73,17 @@ namespace PainterIO.Runtime
         private static readonly IntPref countryScale = new IntPref("CountryScale", global::PainterIO.Runtime.CountryScale.Default, 1, 8);
         private static readonly FloatPref cameraZoom = new FloatPref("CameraZoomV3", DefaultCameraZoom, MinCameraZoom, MaxCameraZoom);
         private static bool cameraZoomMigrated;
+        private static readonly IntPref miniMapSize = new IntPref("MiniMapSize", MiniMap.DefaultSize, 0, 2);
+
+        /// <summary>The size of the in-round mini-map: 0 small, 1 medium (default), 2 large (MiniMap.Sides).</summary>
+        public static int MiniMapSize { get => miniMapSize.Get(); set => Set(miniMapSize, value); }
+
+        // Stored raw (no scan of the pictures folder when the preference is read): GroundPictures.Canonical validates it
+        // where it is used.
+        private static readonly StringPref groundPicture = new StringPref("GroundChoice", GroundPictures.DefaultChoice, null);
+
+        /// <summary>The picture of the free ground (GroundPictures: "random", "auto", "classic" or the file name of a picture).</summary>
+        public static string GroundPicture { get => groundPicture.Get(); set => Set(groundPicture, value ?? GroundPictures.DefaultChoice); }
 
         /// <summary>
         /// Contract 34: the area factor of country rounds (CountryScale.Choices 1 / 2 / 3 / 5, default 1; a stored value
@@ -102,13 +125,96 @@ namespace PainterIO.Runtime
         public static bool AutoZoomOn { get => autoZoomOn.Get(); set => Set(autoZoomOn, value); }
         public static bool CharactersOn { get => charactersOn.Get(); set => Set(charactersOn, value); }
 
-        /// <summary>Default true.</summary>
-        public static bool SoundOn { get => soundOn.Get(); set => Set(soundOn, value); }
+        /// <summary>
+        /// The music level, 0..1 (Options "Musique"; default 1 = the music as loud as before the sliders). MusicPlayer
+        /// follows it live through AudioLevels.MusicGain; 0 stops the music.
+        /// </summary>
+        public static float MusicVolume
+        {
+            get { MigrateVolumes(); return musicVolume.Get(); }
+            set { MigrateVolumes(); Set(musicVolume, value); }
+        }
+
+        /// <summary>
+        /// The sound effects level, 0..1 (Options "Bruitages"; default 1). Sfx scales every clip, loop and ambience by
+        /// AudioLevels.SfxGain; 0 mutes the effects (Sfx.Muted).
+        /// </summary>
+        public static float SfxVolume
+        {
+            get { MigrateVolumes(); return sfxVolume.Get(); }
+            set { MigrateVolumes(); Set(sfxVolume, value); }
+        }
+
+        /// <summary>
+        /// The old on/off sound switch, kept for its callers (the pause panel's switch, older tests): true while either
+        /// level is above 0 % (AudioLevels.IsMuted). Setting false mutes both levels (they are remembered for the
+        /// session); setting true while both are 0 brings the remembered levels back, or the defaults. No key of its own any more (the old "pio.SoundOn" is
+        /// only read once by the migration).
+        /// </summary>
+        public static bool SoundOn
+        {
+            get => !AudioLevels.IsMuted(MusicVolume) || !AudioLevels.IsMuted(SfxVolume);
+            set
+            {
+                bool on = SoundOn;
+                if (value == on)
+                {
+                    RaiseChanged();
+                    return;
+                }
+                Batch(() =>
+                {
+                    if (!value)
+                    {
+                        mutedMusic = MusicVolume;
+                        mutedSfx = SfxVolume;
+                        MusicVolume = 0f;
+                        SfxVolume = 0f;
+                    }
+                    else
+                    {
+                        bool remembered = !AudioLevels.IsMuted(mutedMusic) || !AudioLevels.IsMuted(mutedSfx);
+                        MusicVolume = remembered ? Mathf.Max(0f, mutedMusic) : DefaultMusicVolume;
+                        SfxVolume = remembered ? Mathf.Max(0f, mutedSfx) : DefaultSfxVolume;
+                    }
+                });
+            }
+        }
+
+        /// <summary>
+        /// The levels a save from before the volume sliders starts with: both 0 when its sound switch was off, else null
+        /// (the defaults). legacySoundOn: the stored value of the old switch, null when it was never stored. Pure (tests).
+        /// </summary>
+        public static float? MigratedVolume(bool? legacySoundOn)
+        {
+            return legacySoundOn.HasValue && !legacySoundOn.Value ? 0f : (float?)null;
+        }
+
+        /// <summary>
+        /// Once per cache load: a save with neither level stored but with the old switch stored OFF starts with both levels
+        /// at 0 (written like any setting, so it happens once). A save that already has a level is never migrated again.
+        /// </summary>
+        private static void MigrateVolumes()
+        {
+            if (volumesMigrated) return;
+            volumesMigrated = true;
+            try
+            {
+                if (PlayerPrefs.HasKey(Prefix + "MusicVolume") || PlayerPrefs.HasKey(Prefix + "SfxVolume")) return;
+                bool? legacy = null;
+                if (PlayerPrefs.HasKey(Prefix + LegacySoundOnKey)) legacy = PlayerPrefs.GetInt(Prefix + LegacySoundOnKey, 1) != 0;
+                float? level = MigratedVolume(legacy);
+                if (!level.HasValue) return;
+                musicVolume.Set(level.Value);
+                sfxVolume.Set(level.Value);
+            }
+            catch (Exception) { }
+        }
 
         /// <summary>Default true.</summary>
         public static bool HapticsOn { get => hapticsOn.Get(); set => Set(hapticsOn, value); }
 
-        /// <summary>Default FALSE. Rule v2.0: the Lasso power switch of PowerSettings (a charge at every exit from the territory).</summary>
+        /// <summary>Default FALSE. Rule v2.0: the Lasso power switch of PowerSettings (a charge at every exit from the domain).</summary>
         public static bool LassoOn
         {
             get => PowerSettings.IsOn(PowerIds.Lasso);
@@ -238,11 +344,14 @@ namespace PainterIO.Runtime
         {
             Batch(() =>
             {
-                SoundOn = true;
+                MusicVolume = DefaultMusicVolume;
+                SfxVolume = DefaultSfxVolume;
                 HapticsOn = true;
                 AutoZoomOn = DefaultAutoZoomOn;
                 CharactersOn = true;
                 CameraZoom = DefaultCameraZoom;
+                MiniMapSize = MiniMap.DefaultSize;
+                GroundPicture = GroundPictures.DefaultChoice;
                 Strings.Language = Strings.French;
                 Quality = 0;
                 ColorIndex = 0;
@@ -276,12 +385,16 @@ namespace PainterIO.Runtime
         /// </summary>
         public static void ReloadCache()
         {
-            soundOn.Invalidate(); hapticsOn.Invalidate(); autoZoomOn.Invalidate(); language.Invalidate();
+            musicVolume.Invalidate(); sfxVolume.Invalidate(); hapticsOn.Invalidate(); autoZoomOn.Invalidate(); language.Invalidate();
             quality.Invalidate(); colorIndex.Invalidate(); biome.Invalidate(); bestArea.Invalidate(); wins.Invalidate();
             roundsPlayed.Invalidate(); tutExitDone.Invalidate(); tutCutDone.Invalidate(); tutLassoDone.Invalidate();
             tutSelfCrossDone.Invalidate(); roundSeconds.Invalidate(); ringDelay.Invalidate();
             biomeRulesOn.Invalidate(); traitMatrix.Invalidate(); countryScale.Invalidate(); cameraZoom.Invalidate(); charactersOn.Invalidate();
+            miniMapSize.Invalidate();
+            groundPicture.Invalidate();
             cameraZoomMigrated = false;
+            volumesMigrated = false;
+            mutedMusic = mutedSfx = -1f;
             foreach (BoolPref p in powerBools.Values) p.Invalidate();
             foreach (FloatPref p in powerFloats.Values) p.Invalidate();
             foreach (IntPref p in powerInts.Values) p.Invalidate();

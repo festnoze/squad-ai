@@ -49,7 +49,7 @@ namespace PainterIO.Tests
                 PlayerCount = 2,
                 StartPositions = new[] { new Vec2d(-6, H), IdleCenter },
                 StartHeadings = new[] { West, 0.0 },
-                Territory = g =>
+                Domain = g =>
                 {
                     FillRect(g, 1, -12, -4, 0, 4);
                     g.FillDisc(IdleCenter, Tuning.StartDiscRadius, 2);

@@ -1,6 +1,6 @@
 // Owned by domain (rule v1.8, contract section 32). Stress invariant: in every round type (classic and the three biome
 // sets), on the square arena and on country outlines, with the lasso on and off, bot-only and with a human proxy, every
-// living player's territory is exactly ONE 8-connected component after every tick. Every violation is logged with the
+// living player's domain is exactly ONE 8-connected component after every tick. Every violation is logged with the
 // event that caused it; diagonal-only connections (a corner neck that looks broken on screen) are measured.
 // Pure NUnit + PainterIO.Core (no UnityEngine), NUnit 3.5 features only.
 using System;
@@ -339,7 +339,7 @@ namespace PainterIO.Tests
         private const int MaxSamples = 40;
 
         /// <summary>
-        /// Runs the round to its end. After every tick whose grid changed: every living player's territory must be one
+        /// Runs the round to its end. After every tick whose grid changed: every living player's domain must be one
         /// 8-connected piece (a new split is logged with its cause); corner-only connections are counted.
         /// </summary>
         internal static void RunRound(Simulation sim, string label, Report report)
@@ -358,11 +358,11 @@ namespace PainterIO.Tests
             sim.EventRaised += e =>
             {
                 events.Add(e);
-                if (e.Type == SimEventType.TerritorySevered && e.Other < 0) report.Severances++;
+                if (e.Type == SimEventType.DomainSevered && e.Other < 0) report.Severances++;
                 if (e.Type == SimEventType.InheritanceBridged) report.Bridges++;
             };
 
-            // Start territories.
+            // Start domains.
             eight.Run(g.Cells, size, true);
             for (int i = 0; i < n; i++)
             {
@@ -371,7 +371,7 @@ namespace PainterIO.Tests
                     split[i] = true;
                     report.Violations++;
                     report.StartViolations++;
-                    report.Add(report.ByCause, "start territory in pieces");
+                    report.Add(report.ByCause, "start domain in pieces");
                     if (report.Samples.Count < MaxSamples) report.Samples.Add(label + " start: player " + i + " owns " + eight.PiecesOf[sim.Players[i].Id] + " pieces");
                 }
             }
@@ -492,7 +492,7 @@ namespace PainterIO.Tests
         }
 
         /// <summary>
-        /// The event that made player i's territory several pieces: the source of the cells of its non-largest pieces when
+        /// The event that made player i's domain several pieces: the source of the cells of its non-largest pieces when
         /// they were gained in this tick, else who took the cells it lost in this tick.
         /// </summary>
         private static string Cause(Simulation sim, int i, byte[] before, byte[] after, List<SimEvent> events, bool pocket, Labeller eight)
@@ -530,10 +530,10 @@ namespace PainterIO.Tests
                 for (int k = 0; k < events.Count; k++)
                 {
                     SimEvent e = events[k];
-                    if (e.Type == SimEventType.TerritoryInherited && e.Player == i) return "kill inheritance (island)";
+                    if (e.Type == SimEventType.DomainInherited && e.Player == i) return "kill inheritance (island)";
                     if (e.Type == SimEventType.InheritanceBridged && e.Player == i) return "inheritance bridge band";
-                    if (e.Type == SimEventType.TerritoryGrew && e.Player == i) return "trait: Propagation growth";
-                    if (e.Type == SimEventType.TerritorySevered && e.Recipient == i) return "severed cells received (Capturer)";
+                    if (e.Type == SimEventType.DomainGrew && e.Player == i) return "trait: Propagation growth";
+                    if (e.Type == SimEventType.DomainSevered && e.Recipient == i) return "severed cells received (Capturer)";
                 }
                 if (ownReturn)
                 {
@@ -566,7 +566,7 @@ namespace PainterIO.Tests
             {
                 for (int k = 0; k < events.Count; k++)
                 {
-                    if (events[k].Type == SimEventType.TerritorySevered && events[k].Player == i) return "severance left several pieces";
+                    if (events[k].Type == SimEventType.DomainSevered && events[k].Player == i) return "severance left several pieces";
                 }
                 return "cells lost to neutral (unknown source)";
             }
@@ -585,8 +585,8 @@ namespace PainterIO.Tests
             for (int k = 0; k < events.Count; k++)
             {
                 SimEvent e = events[k];
-                if (gained && e.Type == SimEventType.TerritoryInherited && e.Player == i) return "kill inheritance";
-                if (gained && e.Type == SimEventType.TerritoryGrew && e.Player == i) return "Propagation growth";
+                if (gained && e.Type == SimEventType.DomainInherited && e.Player == i) return "kill inheritance";
+                if (gained && e.Type == SimEventType.DomainGrew && e.Player == i) return "Propagation growth";
             }
             if (gained) return "own capture";
             if (lost) return "cells taken by a rival or severed";
@@ -649,7 +649,7 @@ namespace PainterIO.Tests
         /// two separate pieces after a tick.
         /// </summary>
         [Test]
-        public void R23_EveryLivingTerritoryIsOneEightConnectedPieceAfterEveryTick()
+        public void R23_EveryLivingDomainIsOneEightConnectedPieceAfterEveryTick()
         {
             Report r = RunMatrix(FastArenas, 1, 1UL, null, "Single domain stress (default rules)", true);
             Assert.That(r.Rounds, Is.GreaterThanOrEqualTo(8));

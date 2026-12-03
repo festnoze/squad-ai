@@ -1,15 +1,15 @@
 // Owned by the wave D liq-drop package (contract 28 F2, docs/WAVE_D_FEEDBACK.md: "the liquid must look more like a
 // drop"). EditMode checks of:
-// - the dome field of TerritoryField (_PIO_TerritoryDome): published with its texel size, it rises inside a puddle, is
-//   0 far from any territory, its gradient points inward, its shadow channel reads higher to the lower right of a puddle,
+// - the dome field of DomainField (_PIO_DomainDome): published with its texel size, it rises inside a puddle, is
+//   0 far from any domain, its gradient points inward, its shadow channel reads higher to the lower right of a puddle,
 //   and the scissored path of a fill updates it while a far region stays exactly as it was (GPU read back; skipped
 //   without a graphics device);
 // - the sources: LiquidComposite reads the dome once (14 fetch sites, one extra: the F2 allowance), LiquidCommon only
-//   gained declarations (its two functions and the older globals unchanged), TerritoryBlur passes 0 - 5 and their
-//   helpers unchanged with the three dome passes after them and weights matching TerritoryField.DomeSigmaUnits, the fire,
+//   gained declarations (its two functions and the older globals unchanged), DomainBlur passes 0 - 5 and their
+//   helpers unchanged with the three dome passes after them and weights matching DomainField.DomeSigmaUnits, the fire,
 //   electric and overlay shaders never read the dome (their look cannot change), the pearl teardrop only for pearl-sized
 //   moving beads, the drop strength published by LiquidTheme;
-// - the compile of the package's shaders for GLES3x and Direct3D 11 (every pass of TerritoryBlur, the forward pass of the
+// - the compile of the package's shaders for GLES3x and Direct3D 11 (every pass of DomainBlur, the forward pass of the
 //   LiquidComposite and Bead graphs), and the no-em-dash rule on the package's files.
 using System;
 using System.Collections.Generic;
@@ -78,7 +78,7 @@ namespace PainterIO.Tests
         }
 
         // (t, dt/dx, dt/dy, t toward the light) at a cell, decoded like LiquidComposite.PIO_FetchDome.
-        private static Vector4 DomeAt(Texture2D tex, TerritoryField field, int i, int j)
+        private static Vector4 DomeAt(Texture2D tex, DomainField field, int i, int j)
         {
             Color c = tex.GetPixel(i, j);
             var v = new Vector4(c.r, c.g, c.b, c.a);
@@ -117,7 +117,7 @@ namespace PainterIO.Tests
         [Test]
         public void WaveD_DomeField_IsPublished_RisesInsidePuddles_AndCastsItsShadowLowerRight()
         {
-            var field = new TerritoryField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
+            var field = new DomainField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
             GameSession session = CaptureSession();                    // four start discs far apart, at (+-16, +-16)
             Texture2D tex = null;
             try
@@ -127,9 +127,9 @@ namespace PainterIO.Tests
                 Assert.IsNotNull(field.Dome, "the dome render texture exists");
                 Assert.AreEqual(field.Size, field.Dome.width, "the dome is published at the mask size");
                 Assert.AreEqual(field.FieldFormat, field.Dome.graphicsFormat, "the dome uses the field format");
-                Assert.AreEqual(256, TerritoryField.DomeGridSize(512), "the dome is blurred on a 256 x 256 grid");
-                Assert.IsTrue(Shader.GetGlobalTexture("_PIO_TerritoryDome") == field.Dome, "_PIO_TerritoryDome published");
-                Vector4 texel = Shader.GetGlobalVector("_PIO_TerritoryDomeTexel");
+                Assert.AreEqual(256, DomainField.DomeGridSize(512), "the dome is blurred on a 256 x 256 grid");
+                Assert.IsTrue(Shader.GetGlobalTexture("_PIO_DomainDome") == field.Dome, "_PIO_DomainDome published");
+                Vector4 texel = Shader.GetGlobalVector("_PIO_DomainDomeTexel");
                 Assert.AreEqual(field.Size, texel.z, 1e-3f);
                 Assert.AreEqual(1f / field.Size, texel.x, 1e-7f);
                 if (!HasGpu) Assert.Ignore("no graphics device: the dome passes cannot be read back");
@@ -147,7 +147,7 @@ namespace PainterIO.Tests
                 CellOf(g, 0.0, 0.0, out int fi, out int fj);
                 Assert.That(NearestOwnedDistance(g, fi, fj, 4.5), Is.GreaterThan(4.0), "the arena center is bare");
                 Vector4 far = DomeAt(tex, field, fi, fj);
-                Assert.That(far.x, Is.LessThan(0.01f), "no dome far from the territories");
+                Assert.That(far.x, Is.LessThan(0.01f), "no dome far from the domains");
 
                 // 0.6 R from the center toward +x: the gradient points back toward the center (inward).
                 CellOf(g, cx + 0.6 * radius, cy, out int ri, out int rj);
@@ -212,7 +212,7 @@ namespace PainterIO.Tests
         public void WaveD_DomeField_FollowsAFill_AndLeavesFarRegionsAlone()
         {
             if (!HasGpu) Assert.Ignore("no graphics device: the dome passes cannot be read back");
-            var field = new TerritoryField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
+            var field = new DomainField(Resources.Load<Shader>(LiquidRenderer.BlurShaderPath));
             GameSession session = CaptureSession();
             var events = new List<SimEvent>();
             Texture2D before = null, after = null;
@@ -283,7 +283,7 @@ namespace PainterIO.Tests
         {
             string code = StripComments(ShaderSource("LiquidComposite.hlsl"));
             Assert.AreEqual(14, Regex.Matches(code, @"SAMPLE_TEXTURE2D_LOD\s*\(").Count, "13 wave C fetch sites + the dome");
-            Assert.AreEqual(1, Regex.Matches(code, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_TerritoryDome").Count, "one bilinear dome site");
+            Assert.AreEqual(1, Regex.Matches(code, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_DomainDome").Count, "one bilinear dome site");
             Assert.AreEqual(1, Regex.Matches(code, @"PIO_FetchDome\s*\(\s*uvT").Count, "the dome is fetched once per pixel");
             int fetch = code.IndexOf("PIO_FetchDome(uvT", StringComparison.Ordinal);
             int actor = code.IndexOf("[branch] if (maxA >= PIO_ACTOR_MIN)", StringComparison.Ordinal);
@@ -328,8 +328,8 @@ namespace PainterIO.Tests
             string code = StripComments(src);
             string[] older =
             {
-                "TEXTURE2D(_PIO_TerritoryField);", "TEXTURE2D(_PIO_TerritoryHeight);", "float4 _PIO_TerritoryTexel;",
-                "float4 _PIO_ArenaRect;", "float _PIO_TerritoryUnorm;", "TEXTURE2D(_PIO_BlurSource);", "float4 _PIO_BlurTexel;",
+                "TEXTURE2D(_PIO_DomainField);", "TEXTURE2D(_PIO_DomainHeight);", "float4 _PIO_DomainTexel;",
+                "float4 _PIO_ArenaRect;", "float _PIO_DomainUnorm;", "TEXTURE2D(_PIO_BlurSource);", "float4 _PIO_BlurTexel;",
                 "TEXTURE2D(_PIO_ActorField);", "float4 _PIO_ActorRect;", "float4 _PIO_ActorTexel;", "float _PIO_ActorScale;",
                 "TEXTURE2D(_PIO_PocketMask);", "float4 _PIO_PocketTexel;", "float4 _PIO_Colors[4];", "float4 _PIO_PlayerFade;",
                 "float4 _PIO_ShadowOffset;", "float4 _PIO_Quality;", "float4 _PIO_GroundColor;", "float4 _PIO_OutsideColor;",
@@ -338,17 +338,17 @@ namespace PainterIO.Tests
                 "#define PIO_H0 0.17", "#define PIO_GRAD_RANGE 6.0",
             };
             foreach (string decl in older) StringAssert.Contains(decl, code, "kept: " + decl);
-            StringAssert.Contains("TEXTURE2D(_PIO_TerritoryDome);", code);
-            StringAssert.Contains("float4 _PIO_TerritoryDomeTexel;", code);
+            StringAssert.Contains("TEXTURE2D(_PIO_DomainDome);", code);
+            StringAssert.Contains("float4 _PIO_DomainDomeTexel;", code);
             // Still exactly two functions.
             int functions = Regex.Matches(code, @"^(?:float[234]?|half[234]?|void)\s+\w+\s*\([^;{]*\)\s*\{", RegexOptions.Multiline).Count;
             Assert.AreEqual(2, functions, "LiquidCommon exposes exactly PIO_Height and PIO_ShadeLiquid");
         }
 
         [Test]
-        public void WaveD_TerritoryBlur_OldPassesUnchanged_DomePassesAppended()
+        public void WaveD_DomainBlur_OldPassesUnchanged_DomePassesAppended()
         {
-            string src = ShaderSource("TerritoryBlur.shader");
+            string src = ShaderSource("DomainBlur.shader");
             int s1 = src.IndexOf("#define PIO_BLUR_W0", StringComparison.Ordinal);
             int e1 = src.IndexOf("return max(max(t.x, t.y), max(t.z, t.w));", StringComparison.Ordinal);
             e1 = src.IndexOf('}', e1) + 1;
@@ -357,7 +357,7 @@ namespace PainterIO.Tests
             int s2 = src.IndexOf("Name \"BlurH\"", StringComparison.Ordinal);
             int e2 = src.IndexOf("return PIO_Wide1D(input.uv, float2(0.0, 1.0));", StringComparison.Ordinal);
             e2 = src.IndexOf("ENDHLSL", e2, StringComparison.Ordinal) + 7;
-            Assert.AreEqual("edcdeb67c767a03b1899ada443eb1576919f434071e58c4b319186c04e61f317", Sha256(src.Substring(s2, e2 - s2)),
+            Assert.AreEqual("b250ef91433e26c6b15395bcb28737e27d5c81ed5bed255cb22163ce8f6216b8", Sha256(src.Substring(s2, e2 - s2)),
                 "passes 0 - 5 (read by the fire and electric composites) are unchanged");
             var names = new List<string>();
             foreach (Match m in Regex.Matches(src, "Name \"(\\w+)\"")) names.Add(m.Groups[1].Value);
@@ -367,7 +367,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(9, shader.passCount);
 
             // The Gaussian weights are those of sigma = DomeSigmaUnits on the dome grid, normalized over 21 texels.
-            double sigma = TerritoryField.DomeSigmaUnits / (Tuning.CellSize * TerritoryField.DomeDownscale);
+            double sigma = DomainField.DomeSigmaUnits / (Tuning.CellSize * DomainField.DomeDownscale);
             var w = new double[11];
             double sum = 0;
             for (int k = -10; k <= 10; k++) sum += Math.Exp(-0.5 * k * k / (sigma * sigma));
@@ -390,7 +390,7 @@ namespace PainterIO.Tests
             }
             // The scissor growth covers the whole dome kernel: 20 cells of Gaussian, 1 of box, 4 of B-spline, 3 of shadow
             // reach (0.32 u) and the half-texel gradient.
-            Assert.GreaterOrEqual(TerritoryField.DomeGrowCells, 20 + 1 + 4 + 3 + 1);
+            Assert.GreaterOrEqual(DomainField.DomeGrowCells, 20 + 1 + 4 + 3 + 1);
         }
 
         [Test]
@@ -399,7 +399,7 @@ namespace PainterIO.Tests
             foreach (string f in new[] { "FireComposite.hlsl", "FireBead.hlsl", "FireOverlay.hlsl", "ElectricComposite.hlsl",
                                          "ElectricBead.hlsl", "ElectricOverlay.hlsl", "Overlay.hlsl", "Bead.hlsl" })
             {
-                Assert.IsFalse(StripComments(ShaderSource(f)).Contains("_PIO_TerritoryDome"), f + " reads the dome field");
+                Assert.IsFalse(StripComments(ShaderSource(f)).Contains("_PIO_DomainDome"), f + " reads the dome field");
             }
         }
 
@@ -433,7 +433,7 @@ namespace PainterIO.Tests
         {
             var targets = new[]
             {
-                ("Assets/Resources/Shaders/TerritoryBlur.shader", false),
+                ("Assets/Resources/Shaders/DomainBlur.shader", false),
                 ("Assets/Resources/Shaders/LiquidComposite.shadergraph", true),
                 ("Assets/Resources/Shaders/Bead.shadergraph", true),
             };
@@ -482,8 +482,8 @@ namespace PainterIO.Tests
             var files = new List<string>
             {
                 ShaderPath("LiquidComposite.hlsl"), ShaderPath("LiquidCommon.hlsl"), ShaderPath("Bead.hlsl"),
-                ShaderPath("TerritoryBlur.shader"),
-                Path.Combine(Application.dataPath, "Scripts", "Runtime", "Render", "TerritoryField.cs"),
+                ShaderPath("DomainBlur.shader"),
+                Path.Combine(Application.dataPath, "Scripts", "Runtime", "Render", "DomainField.cs"),
                 Path.Combine(Application.dataPath, "Scripts", "Runtime", "Biomes", "LiquidTheme.cs"),
                 Path.Combine(Application.dataPath, "Tests", "EditMode", "Runtime", "WaveD_LiqDropTests.cs"),
             };

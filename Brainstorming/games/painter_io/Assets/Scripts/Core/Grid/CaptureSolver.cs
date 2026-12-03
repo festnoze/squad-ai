@@ -13,7 +13,7 @@ namespace PainterIO.Core
     ///         the outside begins), spreading through non-own trail cells and U cells. It is run as a scanline span fill
     ///         (the same reachable set as a cell-by-cell BFS, several times faster on large boxes). The U cells it
     ///         reaches are the Interior: they were reachable from outside before the trail was added. Unreached U cells
-    ///         are holes that own territory already enclosed; they stay as they are (step 4);
+    ///         are holes that own domain already enclosed; they stay as they are (step 4);
     ///   Rim = trail cells 8-adjacent to the Interior (contract 23.2 D1); Captured = (Interior + Rim + pocket) minus Void
     ///   minus OwnP.
     /// The floods stay 4-connected (what is enclosed is unchanged); only the Rim looks at the 8 neighbours. A diagonal trail

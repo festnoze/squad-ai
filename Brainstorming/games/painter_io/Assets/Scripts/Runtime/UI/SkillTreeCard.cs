@@ -3,7 +3,9 @@
 // the skills page exactly as its info button does (the block is left out for a skill without clip); the description
 // ("power.<SkillId>.desc"); the values this node sets (SkillNode.Effects); a note for a shared skill (the field bonuses
 // appear for everyone); why the node cannot be bought (prerequisites missing, or credits missing); Close and Buy (with
-// the cost and the credit token, enabled only when SkillProgress.CanBuy).
+// the cost and the credit token, enabled only when SkillProgress.CanBuy). On an owned node the Buy button becomes a
+// Refund button, with the credits the node gives back (the screen asks for a confirmation when other owned nodes need
+// that node, SkillTreeRefundDialog).
 //
 // The blocks are stacked from their measured heights, so the card is as tall as its content, and the whole card is
 // scaled down when the safe area is smaller (as the other dialogs of the game).
@@ -34,7 +36,10 @@ namespace PainterIO.Runtime
             public Text Label, Value;
         }
 
-        private readonly Action<SkillNode> onBuy;
+        /// <summary>Face of a refund button (the card's, and the two confirmations of the screen).</summary>
+        public static readonly Color RefundColor = new Color32(150, 52, 52, 255);
+
+        private readonly Action<SkillNode> onBuy, onRefund;
         private readonly GameObject overlay;
         private readonly RectTransform dialog, iconHolder, valuesPanel;
         private readonly Text nameText, subtitle, description, sharedNote, reason, closeLabel, buyLabel, buyCost;
@@ -52,9 +57,10 @@ namespace PainterIO.Runtime
         private bool hasClip;
         private float appear = 1f;
 
-        public SkillTreeCard(RectTransform safe, Action<SkillNode> onBuy)
+        public SkillTreeCard(RectTransform safe, Action<SkillNode> onBuy, Action<SkillNode> onRefund)
         {
             this.onBuy = onBuy;
+            this.onRefund = onRefund;
 
             // The backdrop captures every tap outside the card and closes it.
             Image backdrop = UiKit.FullScreen(safe, "Skill card backdrop", UiKit.WithAlpha(UiKit.Navy, 0.86f), true);
@@ -208,27 +214,20 @@ namespace PainterIO.Runtime
             reason.text = why ?? " ";
             reason.color = state == SkillState.Owned ? UiKit.Lighten(branch, 0.25f) : UiKit.Saffron;
 
-            // Buy button.
+            // The action button: Buy with the cost, or, on an owned node, Refund with the credits the node gives back.
             bool owned = state == SkillState.Owned;
-            buyButton.interactable = canBuy;
-            buyFace.color = canBuy ? UiKit.Saffron : UiKit.NavyLight;
-            Color ink = canBuy ? UiKit.Navy : UiKit.WithAlpha(UiKit.Light, 0.6f);
+            bool active = owned || canBuy;
+            buyButton.interactable = active;
+            buyFace.color = owned ? RefundColor : canBuy ? UiKit.Saffron : UiKit.NavyLight;
+            Color ink = owned ? UiKit.Light : canBuy ? UiKit.Navy : UiKit.WithAlpha(UiKit.Light, 0.6f);
             buyLabel.color = ink;
             buyCost.color = ink;
-            buyToken.color = buyToken is Image ? (canBuy ? UiKit.Navy : UiKit.WithAlpha(UiKit.Light, 0.6f))
-                                               : new Color(1f, 1f, 1f, canBuy ? 1f : 0.6f);
-            buyLabel.text = Strings.Get(owned ? "skilltree.owned" : "skilltree.buy.label");
+            buyToken.color = buyToken is Image ? ink : new Color(1f, 1f, 1f, active ? 1f : 0.6f);
+            buyLabel.text = Strings.Get(owned ? "skilltree.refund.label" : "skilltree.buy.label");
             buyCost.text = node.Cost.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            buyToken.enabled = !owned;
-            buyCost.enabled = !owned;
-            RectTransform lr = buyLabel.rectTransform;
-            if (owned) UiKit.Place(lr, UiKit.Center, Vector2.zero, new Vector2(400f, ButtonHeight));
-            else
-            {
-                UiKit.Place(lr, UiKit.Center, new Vector2(-70f, 0f), new Vector2(270f, ButtonHeight));
-                buyToken.rectTransform.anchoredPosition = new Vector2(104f, 0f);
-                UiKit.Place(buyCost.rectTransform, UiKit.Center, new Vector2(184f, 1f), new Vector2(84f, ButtonHeight));
-            }
+            UiKit.Place(buyLabel.rectTransform, UiKit.Center, new Vector2(-70f, 0f), new Vector2(270f, ButtonHeight));
+            buyToken.rectTransform.anchoredPosition = new Vector2(104f, 0f);
+            UiKit.Place(buyCost.rectTransform, UiKit.Center, new Vector2(184f, 1f), new Vector2(84f, ButtonHeight));
             Layout();
         }
 
@@ -247,10 +246,15 @@ namespace PainterIO.Runtime
 
         // ------------------------------------------------------------------------------------------------------------
 
+        /// <summary>The action button (tests press it).</summary>
+        public Button ActionButton => buyButton;
+
         private void OnBuy()
         {
             SkillNode node = Node;
-            if (node != null) onBuy?.Invoke(node);
+            if (node == null) return;
+            if (SkillProgress.StateOf(node) == SkillState.Owned) onRefund?.Invoke(node);
+            else onBuy?.Invoke(node);
         }
 
         /// <summary>The icon of the card: the node's disc and ring, rebuilt only when the skill changes.</summary>
@@ -325,7 +329,7 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>Places a paragraph at 'top' below the card's top edge, as tall as its wrapped text; returns the next top.</summary>
-        private static float Stack(Text paragraph, float top, float gap)
+        internal static float Stack(Text paragraph, float top, float gap)
         {
             RectTransform rt = paragraph.rectTransform;
             rt.anchorMin = rt.anchorMax = UiKit.TopCenter;

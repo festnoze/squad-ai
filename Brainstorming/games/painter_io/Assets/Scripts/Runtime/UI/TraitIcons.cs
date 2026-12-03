@@ -46,8 +46,8 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Rule v2.0: the icon of a row of the powers page (PowerIds). The seven biome powers, the two bonuses, the spark speed
-        /// and the round clock reuse the trait drawings; the lasso, border ride, severed territory, bridge band, conquest goal,
-        /// country size and bot difficulty have their own simple shapes. Cached; never null (an unknown id gets the plain dot).
+        /// and the round clock reuse the trait drawings; the bomb bonus (rule v2.5), the lasso, border ride, severed domain,
+        /// bridge band, conquest goal, country size and bot difficulty have their own simple shapes. Cached; never null (an unknown id gets the plain dot).
         /// </summary>
         public static Sprite ForPower(string powerId)
         {
@@ -150,6 +150,8 @@ namespace PainterIO.Runtime
                 case PowerIds.KillInheritance: return KillInheritance;
                 case PowerIds.BoostBonus: return KillSpeedBoost;
                 case PowerIds.ShieldBonus: return KillShield;
+                // Rule v2.5: the Bomb field bonus (also the skill tree's fallback while no art file exists).
+                case PowerIds.BombBonus: return BombIcon;
                 // Rule v2.1: the two skills of the tree that have no row in the page share the drawings of their trait.
                 case SkillIds.KillSpeedBoost: return KillSpeedBoost;
                 case SkillIds.KillShield: return KillShield;
@@ -158,7 +160,7 @@ namespace PainterIO.Runtime
                 case PowerIds.Lasso: return LassoIcon;
                 case PowerIds.SelfCross: return SelfCrossIcon;
                 case PowerIds.BorderRide: return BorderRideIcon;
-                case PowerIds.SeveredTerritory: return SeveredIcon;
+                case PowerIds.SeveredDomain: return SeveredIcon;
                 case PowerIds.BridgeBand: return BridgeIcon;
                 case PowerIds.ConquestGoal: return GoalIcon;
                 case PowerIds.CountryScale: return ScaleIcon;
@@ -191,7 +193,7 @@ namespace PainterIO.Runtime
             return Mathf.Min(frame, arrow);
         }
 
-        /// <summary>A square of land split in two by a diagonal gap.</summary>
+        /// <summary>A square of domain split in two by a diagonal gap.</summary>
         private static float SeveredIcon(Vector2 p)
         {
             float a = Poly(p, new[] { new Vector2(0.12f, 0.12f), new Vector2(0.58f, 0.12f), new Vector2(0.12f, 0.58f) });
@@ -199,11 +201,32 @@ namespace PainterIO.Runtime
             return Mathf.Min(a, b);
         }
 
-        /// <summary>Two patches of land joined by a band.</summary>
+        /// <summary>Two patches of domain joined by a band.</summary>
         private static float BridgeIcon(Vector2 p)
         {
             float d = Mathf.Min(Circle(p, new Vector2(0.2f, 0.5f), 0.15f), Circle(p, new Vector2(0.8f, 0.5f), 0.15f));
             return Mathf.Min(d, Segment(p, new Vector2(0.25f, 0.5f), new Vector2(0.75f, 0.5f), 0.075f));
+        }
+
+        /// <summary>A round bomb with a shine, a short neck, a fuse and a spark at its tip.</summary>
+        private static float BombIcon(Vector2 p)
+        {
+            var c = new Vector2(0.42f, 0.40f);
+            float body = Circle(p, c, 0.31f);
+            // A thin shine cut out on the upper left, so the disc reads as a ball.
+            body = Mathf.Max(body, -Arc(p, c, 0.2f, 0.035f, 115f, 165f));
+            float neck = Segment(p, new Vector2(0.60f, 0.58f), new Vector2(0.67f, 0.65f), 0.08f);
+            float fuse = Segment(p, new Vector2(0.67f, 0.65f), new Vector2(0.75f, 0.78f), 0.03f);
+            var tip = new Vector2(0.79f, 0.84f);
+            var star = new Vector2[8];
+            for (int k = 0; k < 8; k++)
+            {
+                float a = (90f + k * 45f) * Mathf.Deg2Rad;
+                float r = (k & 1) == 0 ? 0.11f : 0.04f;
+                star[k] = tip + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+            }
+            float spark = Poly(p, star);
+            return Mathf.Min(Mathf.Min(body, neck), Mathf.Min(fuse, spark));
         }
 
         /// <summary>A target: the share of land to conquer.</summary>

@@ -4,10 +4,10 @@
 Two possible extensions on top of Liquide / Feu / Électricité. Each would be a new BiomeTheme (composite, bead and overlay graphs, FX,
 clip set) plus a default trait set in BiomeTraitTable (see docs/BIOME_TRAITS.md); the rules stay shared.
 - **Air**: the pawn is a soap bubble instead of a drop (iridescent thin-film sheen, wobbly round silhouette, transparency). Ideas to explore:
-  airy territories (clouds or bubble foam), a trail of small bubbles, a cut that pops the trail bubble by bubble. Possible traits: drift
+  airy domains (clouds or bubble foam), a trail of small bubbles, a cut that pops the trail bubble by bubble. Possible traits: drift
   (inertia), a lighter pawn pushed by "wind" zones.
 - **Cancer**: the pawn is a virus with sharp spiky asperities instead of a drop (crisp spikes, organic membrane). Ideas to explore:
-  territories as spreading cellular tissue (cells dividing at the edge), a trail like a filament, a cut that makes the filament wither;
+  domains as spreading cellular tissue (cells dividing at the edge), a trail like a filament, a cut that makes the filament wither;
   Propagation fits naturally. Mind the tone and the store guidelines: a stylized "infection / cells" look rather than a medical one, and
   check the name of the biome for sensitivity (for example "Virus" or "Cellules" as the player-facing name).
 

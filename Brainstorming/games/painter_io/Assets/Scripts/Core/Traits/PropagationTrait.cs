@@ -7,14 +7,14 @@ namespace PainterIO.Core
 {
     /// <summary>
     /// Propagation: at every tick end where Time crosses a multiple of Interval (t0 &lt; k Interval &lt;= t1, with a 1e-9
-    /// tolerance so tick times that are exact multiples count once), every alive player's territory grows by Rings rings.
+    /// tolerance so tick times that are exact multiples count once), every alive player's domain grows by Rings rings.
     /// One ring: every NEUTRAL arena cell 4-adjacent to cells of exactly one player becomes that player's, except
     /// - cells 4-adjacent to cells of two or more players (they stay neutral),
     /// - cells under any live head: its current Cell and every cell whose center lies within HeadRadius of the head,
     /// - for the claiming player, the cells of its own trail raster (GridRaster.RasterPolyline of its trail, which ends at
     ///   the head) and their 4-neighbours, so propagation never triggers that player's own return,
     /// - scorched cells (ScorchedEarth).
-    /// Each ring is computed against the grid left by the previous one. Emits one TerritoryGrew event per player that grew
+    /// Each ring is computed against the grid left by the previous one. Emits one DomainGrew event per player that grew
     /// (Player, Cells ascending, Time = the tick end time), in player order. At most one growth per tick (an Interval
     /// shorter than a tick grows once per tick). Only neutral cells change, so nobody is eliminated, no home player's cell
     /// changes and a trailing player's state is untouched. With Interval a multiple of 1/6 s the instants are common tick
@@ -24,7 +24,7 @@ namespace PainterIO.Core
     /// at the tick ends where Time crosses a multiple of ITS interval. The players due at the same tick end grow together,
     /// ring by ring: ring r grows every due player that has more than r rings, against the grid left by ring r - 1. The
     /// "next to exactly one player" rule counts the cells of EVERY player, growing or not, so a cell between a growing
-    /// land and any other land stays neutral. Events in ascending player index. With global rules every player has the
+    /// domain and any other domain stays neutral. Events in ascending player index. With global rules every player has the
     /// trait's P1 and P2 and this is exactly the rule above.
     /// </summary>
     public sealed class PropagationTrait : ISimTrait
@@ -88,7 +88,7 @@ namespace PainterIO.Core
         }
 
         /// <summary>
-        /// Grows every player i by due[i] rings now ('most' = the largest of them); raises the TerritoryGrew events. An
+        /// Grows every player i by due[i] rings now ('most' = the largest of them); raises the DomainGrew events. An
         /// eliminated player owns no cell, so it never grows whatever its entry says.
         /// </summary>
         private void Grow(Simulation sim, List<SimEvent> raised, double time, int most)
@@ -128,7 +128,7 @@ namespace PainterIO.Core
             {
                 if (grown[i].Count == 0) continue;
                 grown[i].Sort();
-                raised.Add(new SimEvent { Type = SimEventType.TerritoryGrew, Time = time, Player = i, Cells = grown[i].ToArray() });
+                raised.Add(new SimEvent { Type = SimEventType.DomainGrew, Time = time, Player = i, Cells = grown[i].ToArray() });
             }
         }
 

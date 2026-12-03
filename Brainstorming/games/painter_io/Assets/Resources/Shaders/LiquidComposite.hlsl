@@ -2,11 +2,11 @@
 // B1; owned by LIQ since wave B-2 (liquid polish against docs/reference_gouttes.png, contract 25.6).
 // Its .meta carries the fixed GUID 10ca3f7c333c41cbbebe89520819584d: the graph references this file by that GUID.
 //
-// One full-resolution pass over the static LiquidSurface quad ([-40, 40]^2, z = 0). LiquidSurface writes the world
+// One full-resolution pass over the static DomainArea quad ([-40, 40]^2, z = 0). DomainArea writes the world
 // position of each vertex into uv1, so UV1 is the world position w of the pixel. Per pixel:
-// - Territory layer: t_i from _PIO_TerritoryField times _PIO_PlayerFade (sampled at w plus a slow wobble of at most
+// - Domain layer: t_i from _PIO_DomainField times _PIO_PlayerFade (sampled at w plus a slow wobble of at most
 //   0.04 u), j = argmax t_i, cT = saturate((t_j - 0.5) / fwidth(t_j) + 0.5) (the contour). The relief HT and its
-//   gradient come from _PIO_TerritoryHeight (H of the wider relief field, scaled by the fade of j). Ground (navy, faint
+//   gradient come from _PIO_DomainHeight (H of the wider relief field, scaled by the fade of j). Ground (navy, faint
 //   woven grain, a soft vignette, a soft rim shadow, light grey outside the arena past a yellow neon line) under it, with a contact darkening
 //   right around the liquid (every tier, no extra fetch) and a soft lower-right drop shadow of everything (Medium and
 //   High); rival actors shadow the puddles. Two colors that touch both fall to H = 0, which draws the crease: within
@@ -21,18 +21,18 @@
 // - Actor layer, only where max a_i >= 0.003: k = argmax a_i, coverage cA from fA = a_k + t_k + PIO_FLARE a_k t_k
 //   (same-color fusion makes the necks; the product term widens the neck flare where a thread leaves its puddle, and
 //   vanishes with either term, so the contour off the junction is unchanged). The actor height HA blends two cases by
-//   "own" (how much the territory under the actor is its own color): on a rival puddle or bare ground HA = HT + H(a_k)
+//   "own" (how much the domain under the actor is its own color): on a rival puddle or bare ground HA = HT + H(a_k)
 //   (threads keep their full height on top of rival puddles); on its own puddle HA = H(C(max(a_k, tw_k) +
 //   PIO_UNION_FILLET min(a_k, tw_k))), a union with the wider relief field tw, where C leaves values <= 1 alone and
 //   saturates above 1 toward 1 + PIO_MERGE_CAP (tiny): the union of thread, neck, pearl blob and puddle is one surface
 //   level with the puddle at h0, with no blister, no terrace and no groove at the junction, and an actor lying on the
 //   flat of its own puddle is flush with it (self crossings of a thread level off the same way). HA equals HT where a_k
-//   goes to 0, and its normal is the territory normal plus the finite-difference gradient of the extra height HA - HT,
+//   goes to 0, and its normal is the domain normal plus the finite-difference gradient of the extra height HA - HT,
 //   so the switch between the layers is seamless. The coverage AA width uses fwidth(t) taken before the dynamic branch:
 //   no derivative instruction runs inside it.
 // - Lighting: PIO_ShadeLiquid of each layer with nTable = normalize(-dH/dx, -dH/dy, 1).
-// - Drop (wave D liq-drop, contract 28 F2: "every puddle reads as one big drop"). _PIO_TerritoryDome is a much wider
-//   field (sigma 0.8 u, TerritoryField) whose value t_dome is 0.5 on a straight edge and keeps rising for 1.5 - 2 u
+// - Drop (wave D liq-drop, contract 28 F2: "every puddle reads as one big drop"). _PIO_DomainDome is a much wider
+//   field (sigma 0.8 u, DomainField) whose value t_dome is 0.5 on a straight edge and keeps rising for 1.5 - 2 u
 //   inside a large puddle. The dome profile s = C(2 t_dome - 1) (C: a soft start, C1 at the dome's foot) times the bevel
 //   b = HT / h0 (0 on the contour, 1 past the narrow meniscus) gives the depth of the liquid, 0 on the edge and on thin
 //   strips, 1 in the thick center of a large puddle, and the dome's lighting normal nD from the stored dome gradient.
@@ -54,8 +54,8 @@
 //     paint stain: lighter, desaturated and matte, a faint crackle, and a darker coffee ring along its ragged edge.
 //   - Growth (Propagation, _PIO_GrowPulse): a liquid creep, a soft wet crest riding just behind the advancing edge and a
 //     faint film of the color spreading past it; much weaker than the fill ripple, never a capture.
-// Fetch budget (Medium): territory field 1, height 1, dome 1 (wave D), pocket 1, actor 1, reveal 1, shadow taps 2 (8
-// without actors; the territory shadow tap is skipped inside puddles, cT = 1); the actor path adds 2 x 2
+// Fetch budget (Medium): domain field 1, height 1, dome 1 (wave D), pocket 1, actor 1, reveal 1, shadow taps 2 (8
+// without actors; the domain shadow tap is skipped inside puddles, cT = 1); the actor path adds 2 x 2
 // forward-difference fetches (actor field and relief at +x and +y: 12). Low has no shadow taps (6 and 10). High uses
 // B-spline fetches and central differences (contract 12.2 item 4 allows it). Wave D-2 adds no fetch.
 #ifndef PIO_LIQUID_COMPOSITE_INCLUDED
@@ -74,7 +74,7 @@
 #define PIO_CONTACT_SHADOWED 0.14      // contact darkening of the table around the liquid with the drop shadow on
 #define PIO_CONTACT_LOW 0.32           // the same on Low, which has no shadow taps (it is then the only shadow)
 #define PIO_VIGNETTE 0.16              // the table darkens by up to this much (linear) in the corners of the view
-#define PIO_RELIEF_GAIN 1.7            // territory normals: slope multiplier so the rounded edges read at 30 px/u
+#define PIO_RELIEF_GAIN 1.7            // domain normals: slope multiplier so the rounded edges read at 30 px/u
 #define PIO_INNER_STREAK 0.25          // peak of the faint inner second streak on puddle bevels
 #define PIO_FLARE 1.0                  // neck flare of the same-color fusion (see the header)
 #define PIO_MERGE_CAP 0.002            // a fused field above 1 saturates toward 1 + PIO_MERGE_CAP: liquid unions level at h0
@@ -208,16 +208,16 @@ float4 PIO_SampleBSpline(TEXTURE2D_PARAM(tex, smp), float2 uv, float4 texel)
 }
 
 // t_i at uv (unfaded).
-float4 PIO_FetchTerritory(float2 uv, bool bicubic)
+float4 PIO_FetchDomain(float2 uv, bool bicubic)
 {
     float4 t;
     [branch] if (bicubic)
     {
-        t = PIO_SampleBSpline(TEXTURE2D_ARGS(_PIO_TerritoryField, sampler_PIO_TerritoryField), uv, _PIO_TerritoryTexel);
+        t = PIO_SampleBSpline(TEXTURE2D_ARGS(_PIO_DomainField, sampler_PIO_DomainField), uv, _PIO_DomainTexel);
     }
     else
     {
-        t = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryField, sampler_PIO_TerritoryField, uv, 0);
+        t = SAMPLE_TEXTURE2D_LOD(_PIO_DomainField, sampler_PIO_DomainField, uv, 0);
     }
     return t;
 }
@@ -225,7 +225,7 @@ float4 PIO_FetchTerritory(float2 uv, bool bicubic)
 // A raw relief sample converted to world units whatever the storage format: (H_T, dH/dx, dH/dy, max t of the wide field).
 float4 PIO_DecodeHeight(float4 s)
 {
-    if (_PIO_TerritoryUnorm > 0.5)
+    if (_PIO_DomainUnorm > 0.5)
     {
         s = float4(s.x * PIO_H0, (s.yz - 0.5) * (2.0 * PIO_GRAD_RANGE), s.w);
     }
@@ -237,11 +237,11 @@ float4 PIO_FetchHeight(float2 uv, bool bicubic)
     float4 s;
     [branch] if (bicubic)
     {
-        s = PIO_SampleBSpline(TEXTURE2D_ARGS(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight), uv, _PIO_TerritoryTexel);
+        s = PIO_SampleBSpline(TEXTURE2D_ARGS(_PIO_DomainHeight, sampler_PIO_DomainHeight), uv, _PIO_DomainTexel);
     }
     else
     {
-        s = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight, uv, 0);
+        s = SAMPLE_TEXTURE2D_LOD(_PIO_DomainHeight, sampler_PIO_DomainHeight, uv, 0);
     }
     return PIO_DecodeHeight(s);
 }
@@ -252,13 +252,13 @@ float4 PIO_FetchDome(float2 uv, bool bicubic)
     float4 s;
     [branch] if (bicubic)
     {
-        s = PIO_SampleBSpline(TEXTURE2D_ARGS(_PIO_TerritoryDome, sampler_PIO_TerritoryDome), uv, _PIO_TerritoryDomeTexel);
+        s = PIO_SampleBSpline(TEXTURE2D_ARGS(_PIO_DomainDome, sampler_PIO_DomainDome), uv, _PIO_DomainDomeTexel);
     }
     else
     {
-        s = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryDome, sampler_PIO_TerritoryDome, uv, 0);
+        s = SAMPLE_TEXTURE2D_LOD(_PIO_DomainDome, sampler_PIO_DomainDome, uv, 0);
     }
-    if (_PIO_TerritoryUnorm > 0.5)
+    if (_PIO_DomainUnorm > 0.5)
     {
         s.yz = (s.yz - 0.5) * (2.0 * PIO_DOME_GRAD_RANGE);
     }
@@ -313,7 +313,7 @@ float PIO_ValueNoise(float2 p)
 }
 
 // Wave D-2 scorched ground (header): a dried paint stain on the table color g. level = scorch level (0..1, already
-// faded by TerritoryField), w = world position, pix = world units per pixel. No derivative: called inside the ground
+// faded by DomainField), w = world position, pix = world units per pixel. No derivative: called inside the ground
 // branch. The stain's ragged edge comes from a noise threshold on the level, so the 0.125 u cells never show.
 float3 PIO_DriedStain(float3 g, float level, float2 w, float pix)
 {
@@ -350,7 +350,8 @@ float3 PIO_Ground(float2 w, float pix, float time)
     float mottle = PIO_ValueNoise(w * 1.7 + 17.0) - 0.5;
     float grain = 1.0 + fibers * 0.13 + mottle * 0.09;
     float rim = 1.0 - 0.32 * (1.0 - smoothstep(0.0, 1.4, -sd));
-    float3 inside = _PIO_GroundColor.rgb * grain * rim;
+    // A ground picture (GroundPictures) replaces the navy and its grain; the rim shadow stays.
+    float3 inside = PIO_GroundPicture(_PIO_GroundColor.rgb * grain, w, pix) * rim;
     return PIO_ArenaFrame(inside, sd, pix, time);
 }
 
@@ -363,7 +364,7 @@ float PIO_Vignette(float2 w)
 }
 
 // The faint inner second streak of a puddle's bevel (the reference shows a double line): the same tilt and azimuth
-// windows as the streak of PIO_ShadeLiquid, at 9 degrees of tilt. Territory layer only: on the small domes of beads
+// windows as the streak of PIO_ShadeLiquid, at 9 degrees of tilt. Domain layer only: on the small domes of beads
 // and threads it would merge with the main streak into a wedge. n need not be normalized.
 float PIO_InnerStreak(float3 n)
 {
@@ -419,7 +420,7 @@ float PIO_Compress(float f)
     return f <= 1.0 ? f : 1.0 + PIO_MERGE_CAP * (1.0 - exp(-(f - 1.0) * (1.0 / PIO_MERGE_CAP)));
 }
 
-// Actor-path sample at one offset (bilinear only): ak = a_k, HTp = the territory relief there (faded like the center),
+// Actor-path sample at one offset (bilinear only): ak = a_k, HTp = the domain relief there (faded like the center),
 // HA = the actor surface height (header): lerp(rival case HT + H(C(a_k)), own case H(C(union)), own) with the union
 // field max(a_k, tw) + PIO_UNION_FILLET min(a_k, tw). A plain sum a_k + tw (the coverage fusion) would lift the bevel
 // to the plateau as soon as a sliver of actor field appears on it, which drew the edge of a neck's field support as a
@@ -431,7 +432,7 @@ void PIO_ActorAt(float2 uvA, float2 uvT, float4 mk, float actorScale, float own,
                  out float ak, out float HTp, out float HA)
 {
     ak = dot(SAMPLE_TEXTURE2D_LOD(_PIO_ActorField, sampler_PIO_ActorField, uvA, 0), mk) / actorScale;
-    float4 hs = PIO_DecodeHeight(SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight, uvT, 0));
+    float4 hs = PIO_DecodeHeight(SAMPLE_TEXTURE2D_LOD(_PIO_DomainHeight, sampler_PIO_DomainHeight, uvT, 0));
     HTp = hs.x * fadeJ;
     float tw = hs.w * fadeK;
     float rival = PIO_Height(PIO_Compress(ak));
@@ -452,14 +453,14 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
     float lobes = _PIO_Quality.x;
     float actorScale = max(_PIO_ActorScale, 1e-4);
 
-    // ---- Territory layer ------------------------------------------------------------------------------------------
+    // ---- Domain layer ------------------------------------------------------------------------------------------
     float2 wt = w + PIO_Wobble(w, time);
     float2 uvT = (wt - _PIO_ArenaRect.xy) / _PIO_ArenaRect.zw;
     // Wave D-2 rim (header): a puddle that reaches the grid border ends there with a normal edge profile.
     float2 nB;
     float dB = PIO_GridBorder(wt, nB);
     float wallN = PIO_EdgeProfile(-dB / PIO_WALL_SIGMA_NARROW);
-    float4 t = min(PIO_FetchTerritory(uvT, bicubic), wallN) * _PIO_PlayerFade;
+    float4 t = min(PIO_FetchDomain(uvT, bicubic), wallN) * _PIO_PlayerFade;
     float4 ht = PIO_FetchHeight(uvT, bicubic);
     float4 dm = PIO_FetchDome(uvT, bicubic);                             // wave D: the wide dome field
     [branch] if (dB > -2.5)
@@ -491,7 +492,7 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
     // The AA width of the crease is the sum of the two channels' own fwidths: fwidth(gap) collapses in the 2 x 2 quads
     // that straddle the contact (gap is V-shaped there), which left every other quad uncreased. Every tier, no fetch.
     float fwCrease = max(dot(fwT, saturate(mj + m2)), 1e-4);
-    float creaseCore = (fwCrease / pix) * (_PIO_TerritoryTexel.x * _PIO_ArenaRect.z);   // gap across one relief texel
+    float creaseCore = (fwCrease / pix) * (_PIO_DomainTexel.x * _PIO_ArenaRect.z);   // gap across one relief texel
     float crease = 1.0 - smoothstep(creaseCore, creaseCore + max(0.5 * creaseCore, 2.0 * fwCrease), gap);
     float2 gT = ht.yz * (fadeJ * PIO_RELIEF_GAIN);
     float gLen = length(gT);
@@ -505,7 +506,7 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
     float domeShadow = (PIO_DROP_SHADOW * dropOn) * smoothstep(PIO_DROP_SHADOW_LO, PIO_DROP_SHADOW_HI, dm.w * fadeJ);
 
     // Fill ripple (header). It only modulates the light (a normal from screen derivatives of the bilinear reveal texture
-    // showed its texels and 2 x 2 pixel quads). The crests follow the territory contour, not the reveal times: any
+    // showed its texels and 2 x 2 pixel quads). The crests follow the domain contour, not the reveal times: any
     // function of the reveal age traces the cell staircase where fresh liquid meets old liquid (cells never revealed hold
     // -1000, older captures their own time, and bilinear filtering cannot smooth such jumps). So the crests sit at fixed
     // depths behind the contour, read from the smooth wide relief field (tw = 0.5 on the contour), and the reveal age only
@@ -537,9 +538,9 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
     // the only shadow.
     float contact = (shadows ? PIO_CONTACT_SHADOWED : PIO_CONTACT_LOW) * smoothstep(0.04, 0.5, saturate(ht.w * fadeJ + maxA));
 
-    // Soft drop shadows toward the lower right (the taps look toward the light). The territory source is max t_wide from
+    // Soft drop shadows toward the lower right (the taps look toward the light). The domain source is max t_wide from
     // the relief texture (height .w), broader than the contour field, so the shadow reads as a soft drop shadow at
-    // 30 px/u; own-color actors never shadow their own puddle (they merge into it). The territory tap only feeds the
+    // 30 px/u; own-color actors never shadow their own puddle (they merge into it). The domain tap only feeds the
     // ground shadow, so it is skipped where the puddle covers the pixel (cT = 1, wave C).
     float groundShadow = 0.0;
     float surfaceShadow = 0.0;
@@ -550,7 +551,7 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
         surfaceShadow = PIO_SURFACE_SHADOW * smoothstep(0.03, 0.85, PIO_Max4(aS * (1.0 - mj)));
         [branch] if (cT < 1.0)
         {
-            float tw = SAMPLE_TEXTURE2D_LOD(_PIO_TerritoryHeight, sampler_PIO_TerritoryHeight, uvT + off / _PIO_ArenaRect.zw, 0).w * fadeJ;
+            float tw = SAMPLE_TEXTURE2D_LOD(_PIO_DomainHeight, sampler_PIO_DomainHeight, uvT + off / _PIO_ArenaRect.zw, 0).w * fadeJ;
             float2 nOff;
             float dBoff = PIO_GridBorder(wt + off, nOff);                // wave D-2 rim: no shadow smeared past it
             tw = min(tw, PIO_EdgeProfile(-dBoff / PIO_WALL_SIGMA_WIDE));
@@ -559,7 +560,7 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
     }
 
     // Wave C (perf): the ground is only shaded where the puddle does not fully cover it (cT < 1) and the puddle only
-    // where it shows (cT > 0); cT is exactly 0 off the territory and exactly 1 inside it, so the lerp below gives the
+    // where it shows (cT > 0); cT is exactly 0 off the domain and exactly 1 inside it, so the lerp below gives the
     // same color as shading both everywhere. No derivative inside either branch (pix and every fwidth are taken above).
     float3 ground = float3(0.0, 0.0, 0.0);
     [branch] if (cT < 1.0)
@@ -602,7 +603,7 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
     }
     float3 color = lerp(ground, puddle, cT);
 
-    // Pending pockets: flat diagonal stripes on the territory layer, under the actors.
+    // Pending pockets: flat diagonal stripes on the domain layer, under the actors.
     float2 uvP = (w - _PIO_ArenaRect.xy) / _PIO_ArenaRect.zw;
     float4 pocket = PIO_FetchPocket(uvP, bicubic);
     float4 mp = PIO_ArgmaxMask(pocket);
@@ -654,13 +655,13 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
         float fA = ak + tk + PIO_FLARE * ak * tk;
         float fwA = (abs(gradA.x) * px + abs(gradA.y) * py) * (1.0 + PIO_FLARE * tk) + dot(fwT, mk) * (1.0 + PIO_FLARE * ak);
         float cA = saturate((fA - 0.5) / max(fwA, 1e-4) + 0.5);
-        // Normal: HA = HT + extra. The relief part is the territory layer's own gradient gT (B-spline on High, with the
+        // Normal: HA = HT + extra. The relief part is the domain layer's own gradient gT (B-spline on High, with the
         // same PIO_RELIEF_GAIN), the extra part comes from finite differences (both HA and HT are differenced from the same
         // bilinear relief, so their difference is consistent). Where a_k goes to 0 the extra vanishes and the normal is
-        // exactly the territory normal: the end of the actor's field support draws no seam.
+        // exactly the domain normal: the end of the actor's field support draws no seam.
         float2 gradH = gT + (gradHA - gradHT);
         float thickness = (hA0 - HT * (1.0 - own)) / PIO_H0;              // over a rival puddle: the thread's own height
-        // Wave D: on its own puddle an actor takes the drop terms of the territory under it (no seam at a neck or around
+        // Wave D: on its own puddle an actor takes the drop terms of the domain under it (no seam at a neck or around
         // a pearl at home); on bare ground (bevel 0) or on a rival puddle (own 0) it keeps its plain color and gloss.
         float bevel, dropDiffuse, dropExp;
         float3 nD;
@@ -668,7 +669,7 @@ void PIO_CompositeSG_float(float4 VertexColor, float2 UV1, out float3 BaseColor,
         float3 colK = PIO_ChannelColor(mk);
         float3 albK = pow(max(colK, 1e-4), lerp(1.0, dropExp, own)) * lerp(1.0, dropDiffuse, own);
         float3 actor = (float3)PIO_ShadeLiquid((half3)albK, float3(-gradH, 1.0), thickness, lobes);
-        actor += PIO_InnerStreak(float3(-gradH, 1.0));                    // as on the territory layer: no seam between them
+        actor += PIO_InnerStreak(float3(-gradH, 1.0));                    // as on the domain layer: no seam between them
         actor += PIO_DropGloss(colK, nD) * (bevel * own);
         color = lerp(color, actor, cA);
     }

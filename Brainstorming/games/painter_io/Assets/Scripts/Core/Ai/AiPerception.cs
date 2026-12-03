@@ -14,7 +14,7 @@ namespace PainterIO.Core
             if (trailing)
             {
                 if (!GridQueries.NearestOwned(g, myId, me.Pos, SearchRadius, out homePoint, out distHome)) distHome = double.PositiveInfinity;
-                // No SelfCross: home is the nearest land the bot reaches without crossing its own trail (a longer way,
+                // No SelfCross: home is the nearest domain the bot reaches without crossing its own trail (a longer way,
                 // so the safety checks below count the time it really needs).
                 else if (!my.SelfCross && HomeAroundTrail(me, ref homePoint, out double around)) distHome = around;
                 timeHome = distHome / speed + AiSenses.TurnTime(me.Heading, me.Pos, homePoint, cfg.TurnRateRad);
@@ -72,7 +72,7 @@ namespace PainterIO.Core
                 {
                     isVisible[i] = true;
                     visible[visibleCount++] = i;
-                    double vs = Math.Max(view.EffectiveSpeed(i), 1e-6);   // with that enemy's own Conduction while it is on its land
+                    double vs = Math.Max(view.EffectiveSpeed(i), 1e-6);   // with that enemy's own Conduction while it is on its domain
                     seenAt[i] = t;
                     seenPos[i] = pv.Pos;
                     seenSpeed[i] = vs;

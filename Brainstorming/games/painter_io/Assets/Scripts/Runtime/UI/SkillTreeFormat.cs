@@ -17,16 +17,24 @@ namespace PainterIO.Runtime
             return Strings.Has(key, Strings.Language) || Strings.Has(key, Strings.French);
         }
 
-        /// <summary>The name of a skill: "power.&lt;SkillId&gt;.name", else the id split into words ("Kill Speed Boost").</summary>
+        /// <summary>
+        /// The name of a skill: "skilltree.skill.&lt;SkillId&gt;.name" when the tree names it differently from the skills
+        /// page (a rule of the page that is a skill here), else "power.&lt;SkillId&gt;.name", else the id split into words
+        /// ("Kill Speed Boost").
+        /// </summary>
         public static string SkillName(string skill)
         {
+            string own = "skilltree.skill." + skill + ".name";
+            if (HasText(own)) return Strings.Get(own);
             string key = "power." + skill + ".name";
             return HasText(key) ? Strings.Get(key) : Words(skill);
         }
 
-        /// <summary>The description of a skill: "power.&lt;SkillId&gt;.desc", empty when the key is missing.</summary>
+        /// <summary>The description of a skill: "skilltree.skill.&lt;SkillId&gt;.desc", else "power.&lt;SkillId&gt;.desc", empty when both are missing.</summary>
         public static string SkillDescription(string skill)
         {
+            string own = "skilltree.skill." + skill + ".desc";
+            if (HasText(own)) return Strings.Get(own);
             string key = "power." + skill + ".desc";
             return HasText(key) ? Strings.Get(key) : string.Empty;
         }
@@ -75,6 +83,7 @@ namespace PainterIO.Runtime
                 case SkillParam.PropagationInterval:
                 case SkillParam.BoostSpawnInterval:
                 case SkillParam.ShieldSpawnInterval:
+                case SkillParam.BombSpawnInterval:
                     return Strings.Format("skilltree.fmt.every", Number(v));
                 case SkillParam.PropagationRings:
                     return Strings.Count("skilltree.fmt.rings", (int)Math.Round(v));
@@ -90,6 +99,16 @@ namespace PainterIO.Runtime
                 case SkillParam.SelfCross:
                 case SkillParam.Lasso:
                     return Strings.Get(v != 0.0 ? "skilltree.value.on" : "skilltree.value.off");
+                case SkillParam.SeveredCapture:
+                    return Strings.Get(v != 0.0 ? "skilltree.value.yours" : "skilltree.value.off");
+                case SkillParam.BridgeHalfWidth:
+                case SkillParam.BombRadius:
+                    return Strings.Format("power.unit.dist", Number(v));
+                // Rule v2.8: "× 4 ta vitesse" (the spark runs at 4 times its owner's speed), "× 1,2" away from home.
+                case SkillParam.SparkSpeedFactor:
+                    return Strings.Format("skilltree.fmt.yourspeed", Number(v));
+                case SkillParam.AwaySpeedFactor:
+                    return Strings.Format("skilltree.fmt.factor", Number(v));
                 default:
                     return Number(v);
             }

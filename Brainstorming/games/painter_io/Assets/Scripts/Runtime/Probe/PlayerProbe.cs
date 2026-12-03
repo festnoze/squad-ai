@@ -64,7 +64,7 @@ namespace PainterIO.Runtime
         public const ulong BotRoundSeed = 20261126UL;
         /// <summary>Log entries kept for the report (all are counted).</summary>
         public const int MaxLoggedProblems = 200;
-        /// <summary>B6 guard: shots that frame the human's puddle need at least this share of its color.</summary>
+        /// <summary>B6 guard: shots that frame the human's domain need at least this share of its color.</summary>
         public const double MinPaintFraction = 0.003;
         /// <summary>Hue tolerance of the paint guard (fraction of the hue circle, 25 degrees).</summary>
         public const float PaintHueTolerance = 25f / 360f;
@@ -72,7 +72,7 @@ namespace PainterIO.Runtime
         public const float PaintMinValue = 0.3f;
 
         /// <summary>Shaders every build must ship in Resources/Shaders (the current biome's three are added at run time).</summary>
-        public static readonly string[] BaseShaders = { "LiquidComposite", "Bead", "Overlay", "FieldBlob", "FieldStroke", "TerritoryBlur" };
+        public static readonly string[] BaseShaders = { "LiquidComposite", "Bead", "Overlay", "FieldBlob", "FieldStroke", "DomainBlur" };
 
         private const string ShaderIdProperty = "_PIO_ShaderId";
         private const string ShaderGraphPrefix = "Shader Graphs/";
@@ -643,13 +643,13 @@ namespace PainterIO.Runtime
                 if (s.MagentaFraction > MaxMagentaFraction) problems.Add("magenta " + Pct(s.MagentaFraction) + " > 0.2 %");
                 if (s.TopColorFraction > MaxSingleColorFraction) problems.Add("one color covers " + Pct(s.TopColorFraction) + " > 98 %");
                 // B6 guard beyond 18.2: plain ground + HUD passes both rules above, so the shots that frame the human's
-                // puddle must show enough of its (biome) color.
+                // domain must show enough of its (biome) color.
                 string paintNote = "";
                 if (captureNeedsPaint)
                 {
                     double paint = PaintFraction(pixels, Palette.ColorOf(DemoScenario.Human));
                     paintNote = " humanPaint=" + Pct(paint);
-                    if (paint < MinPaintFraction) problems.Add("the human's color covers only " + Pct(paint) + " (puddle not drawn?)");
+                    if (paint < MinPaintFraction) problems.Add("the human's color covers only " + Pct(paint) + " (domain not drawn?)");
                 }
                 Debug.Log("[Probe] shot " + name + ".png tick=" + tick + " " + s.Width + "x" + s.Height + " magenta=" + Pct(s.MagentaFraction)
                           + " topColor=" + Pct(s.TopColorFraction) + " #" + Hex(s.TopColor) + paintNote + (problems.Count == 0 ? " ok" : " BAD"));
@@ -756,7 +756,7 @@ namespace PainterIO.Runtime
             return hits / (double)pixels.Length;
         }
 
-        /// <summary>Shots in which the human's puddle is framed (it is alive and the camera follows it).</summary>
+        /// <summary>Shots in which the human's domain is framed (it is alive and the camera follows it).</summary>
         public static bool NeedsHumanPaint(string shotName)
         {
             return shotName == "thread" || shotName == "fill" || shotName == "cut" || shotName == "saved" || shotName == "pocket";

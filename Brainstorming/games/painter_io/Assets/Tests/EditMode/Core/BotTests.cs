@@ -33,7 +33,7 @@ namespace PainterIO.Tests
             public int Cuts;
             public int SparkEliminations;
             public int EscapableSparkEliminations;
-            public int TerritoryLostEliminations;
+            public int DomainLostEliminations;
             public int Pockets;
             public int AttackStarts;        // entries into Attack mode
             public int DeliberateCuts;      // Cut events dealt while the attacker was in Attack mode on that victim
@@ -228,7 +228,7 @@ namespace PainterIO.Tests
                         if (escapable[e.Player]) stats.EscapableSparkEliminations++;
                         break;
                     case SimEventType.Eliminated:
-                        if (e.Cause == EliminationCause.TerritoryLost) stats.TerritoryLostEliminations++;
+                        if (e.Cause == EliminationCause.DomainLost) stats.DomainLostEliminations++;
                         break;
                     case SimEventType.LassoPocket:
                         stats.Pockets++;
@@ -311,7 +311,7 @@ namespace PainterIO.Tests
             public double[] TrailingShare;         // trailing ticks / alive ticks per player
             public double[] AliveAtEndShare, FirstShare;
             public double MeanDecisionMs, P99DecisionMs, MaxDecisionMs;
-            public int SparkEliminations, EscapableSparkEliminations, Pockets, TerritoryLost;
+            public int SparkEliminations, EscapableSparkEliminations, Pockets, DomainLost;
             public int Cuts, AttackStarts, DeliberateCuts, DeliberateKills;
             public int ChasedReturns, ChasedCaptures;
             public long HeldTicks;
@@ -330,7 +330,7 @@ namespace PainterIO.Tests
                   .Append(", TimeUp share ").Append(TimeUpShare.ToString("P0", ci))
                   .Append(", mean coverage ").Append(MeanCoverage.ToString("F1", ci)).Append(" %\n");
                 sb.Append("  spark eliminations ").Append(SparkEliminations).Append(" (escapable ").Append(EscapableSparkEliminations)
-                  .Append(" = ").Append(EscapableShare.ToString("P1", ci)).Append("), territory-lost ").Append(TerritoryLost)
+                  .Append(" = ").Append(EscapableShare.ToString("P1", ci)).Append("), domain-lost ").Append(DomainLost)
                   .Append(", pockets ").Append(Pockets).Append(", held ticks ").Append(HeldTicks).Append('\n');
                 sb.Append("  cuts ").Append(Cuts).Append(" (deliberate ").Append(DeliberateCuts).Append(" from ").Append(AttackStarts).Append(" attacks), deliberate kills ").Append(DeliberateKills)
                   .Append(", deaths per player ").Append(string.Join(",", Deaths)).Append(", kills per player ").Append(string.Join(",", KillsBy)).Append('\n');
@@ -391,7 +391,7 @@ namespace PainterIO.Tests
                 s.SparkEliminations += r.SparkEliminations;
                 s.EscapableSparkEliminations += r.EscapableSparkEliminations;
                 s.Pockets += r.Pockets;
-                s.TerritoryLost += r.TerritoryLostEliminations;
+                s.DomainLost += r.DomainLostEliminations;
                 decisions += r.Decisions;
                 decisionSeconds += r.DecisionSeconds;
                 maxDecision = Math.Max(maxDecision, r.MaxDecisionSeconds);
@@ -656,8 +656,8 @@ namespace PainterIO.Tests
                 {
                     if (view.Arena.SignedDistance(p) > -inset + 1e-9) Failures.Add(at + "plan point " + p + " outside the clamped arena");
                 }
-                if (view.Grid.OwnerAt(p1) == id) Failures.Add(at + "first plan point is own land");
-                if (view.Grid.OwnerAt(r) != id) Failures.Add(at + "R is not own land");
+                if (view.Grid.OwnerAt(p1) == id) Failures.Add(at + "first plan point is own domain");
+                if (view.Grid.OwnerAt(r) != id) Failures.Add(at + "R is not own domain");
                 double depth = Vec2d.Distance(p1, e);
                 if (depth > bp.MaxOut + 1e-6) Failures.Add(at + "depth " + depth + " > MaxOut");
                 bool clamped1 = Math.Abs(view.Arena.SignedDistance(p1) + inset) < 1e-6;

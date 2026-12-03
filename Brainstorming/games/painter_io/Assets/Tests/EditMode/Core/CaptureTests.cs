@@ -123,7 +123,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void C3_BorderHuggingExcursion_CapturesOnlyRegionBetweenTrailAndTerritory()
+        public void C3_BorderHuggingExcursion_CapturesOnlyRegionBetweenTrailAndDomain()
         {
             OwnerGrid g = GridTestKit.NewGrid();
             g.FillDisc(V(0, -24), Tuning.StartDiscRadius, P1);
@@ -150,11 +150,11 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void C4_HoleEnclosedByOwnTerritory_NotCaptured()
+        public void C4_HoleEnclosedByOwnDomain_NotCaptured()
         {
             OwnerGrid g = GridTestKit.NewGrid();
             g.FillDisc(V(0, 0), 5.0, P1);
-            g.FillDisc(V(0, 0), 2.5, OwnerGrid.Neutral);   // annulus: a hole enclosed by own territory alone
+            g.FillDisc(V(0, 0), 2.5, OwnerGrid.Neutral);   // annulus: a hole enclosed by own domain alone
             g.FillDisc(V(0.6, 0.6), 0.3, P2);              // a rival speck inside the hole
             Func<int, bool> inHole = idx => g.Cells[idx] != P1 && Vec2d.Distance(g.CellCenter(idx % g.Size, idx / g.Size), V(0, 0)) < 5.0;
 
@@ -338,7 +338,7 @@ namespace PainterIO.Tests
                     g.FillDisc(V(rng.Range(-0.7 * h, 0.7 * h), rng.Range(-0.7 * h, 0.7 * h)), rng.Range(0.4, 0.25 * h), P1);
                 if (rng.NextInt(3) == 0)
                 {
-                    // An annulus hole somewhere in own territory.
+                    // An annulus hole somewhere in own domain.
                     var c = V(rng.Range(-0.5 * h, 0.5 * h), rng.Range(-0.5 * h, 0.5 * h));
                     double ro = rng.Range(0.3 * h, 0.45 * h);
                     g.FillDisc(c, ro, P1);
@@ -575,7 +575,7 @@ namespace PainterIO.Tests
         }
 
         /// <summary>
-        /// For an outline that starts and ends inside own territory with the closing edge inside it too: Interior =
+        /// For an outline that starts and ends inside own domain with the closing edge inside it too: Interior =
         /// cells whose center has non-zero winding inside the closed outline, minus own, trail and excluded cells; the
         /// capture must equal Interior plus the trail cells 8-adjacent to it (D1), exactly.
         /// </summary>

@@ -239,7 +239,7 @@ namespace PainterIO.Runtime
                 case SimEventType.Exit:
                     // A new excursion: a pending lesson belongs to the previous one. The bubble gives way too, but only
                     // once it has been read (SelfCrossDoneSeconds on screen): the edge flicker of 23.3 raises Exit events
-                    // along the territory border and must not blink the lesson away before it could be read.
+                    // along the domain border and must not blink the lesson away before it could be read.
                     selfCrossPending = false;
                     if (selfCrossDone) selfCrossActive = false;
                     // Rule v2.0 (contract 35): with the Lasso power on, every exit earns a charge (no ring any more), so the

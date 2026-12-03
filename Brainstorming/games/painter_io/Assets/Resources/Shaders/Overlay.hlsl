@@ -258,7 +258,7 @@ void PIO_OverlaySG_float(float4 VertexColor, float4 UV0, float4 UV1, float4 UV2,
     }
     else if (shape < 2.5)
     {
-        // Chevron pointing toward local +x, with a dark outline for contrast over bright puddles.
+        // Chevron pointing toward local +x, with a dark outline for contrast over bright domains.
         float t = max(UV1.y, 1e-4);
         float ow = max(UV1.z, 0.0);
         float d = min(PIO_OverlaySegmentDistance(q, float2(-0.26, 0.4), float2(0.45, 0.0)),

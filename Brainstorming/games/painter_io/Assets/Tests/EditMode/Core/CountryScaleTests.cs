@@ -161,7 +161,7 @@ namespace PainterIO.Tests
                 int best = 0;
                 for (int i = 0; i < 4; i++) best = Math.Max(best, round.Grid.CountOf(round.Players[i].Id));
                 lines.Add(string.Format(CultureInfo.InvariantCulture,
-                    "x{0} Italy 120 s bot round: {1} steps, mean step {2:0.000} ms, max step {3:0.0} ms, {4} returns, largest capture {5} cells, best territory {6:0.0} % of conquerable, end {7}",
+                    "x{0} Italy 120 s bot round: {1} steps, mean step {2:0.000} ms, max step {3:0.0} ms, {4} returns, largest capture {5} cells, best domain {6:0.0} % of conquerable, end {7}",
                     factor, steps, total / steps, maxStep, returns, maxCells, round.ConquestPercentOf(best), round.Result.Reason));
                 Assert.That(returns, Is.GreaterThan(4), "the bots capture at x" + factor);
             }

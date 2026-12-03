@@ -138,6 +138,7 @@ namespace PainterIO.Runtime
             for (int k = 0; k < all.Count; k++)
             {
                 PowerDef def = all[k];
+                if (!PowerSettings.OnPage(def)) continue;   // the round settings are in the Options panel
                 if (first || def.Group != lastGroup)
                 {
                     first = false;
@@ -331,6 +332,14 @@ namespace PainterIO.Runtime
         {
             if (HelpOpen) { CloseHelp(); return; }
             if (Root != null) Root.ClosePowers();
+        }
+
+        /// <summary>Enter / Space: closes the explanation that is open, else leaves the page (its Back button).</summary>
+        public override bool PrimaryAction()
+        {
+            UiRoot.RaiseButtonClicked();
+            OnBack();
+            return true;
         }
 
         private void RefreshAll()

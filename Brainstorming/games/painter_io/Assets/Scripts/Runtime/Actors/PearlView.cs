@@ -5,6 +5,9 @@
 // Return event (only for a Return with cells or after a visible detach), and the 1.0 to 1.08 pulse at 4 Hz while chased.
 // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md, biome mix): the character drawn over the bead is the one of
 // GameSession.CharacterBiome(player), which may differ from the round's biome for a bot.
+// 2026-12-02: the Liquid body is drawn with the shader outline of CharacterRecolor (dark tinted rim outside the silhouette,
+// thin light edge inside; its sprite is a cropped full quad so the rim is not clipped), and the face turns on a sphere for
+// sideways headings (see "Face perspective" below; the up / down warp is unchanged).
 using System;
 using PainterIO.Core;
 using UnityEngine;
@@ -31,7 +34,8 @@ namespace PainterIO.Runtime
         private readonly Mesh faceMesh;
         private readonly MeshRenderer faceRenderer;
         private readonly MaterialPropertyBlock faceProperties = new MaterialPropertyBlock();
-        private const int FaceSegments = 12;
+        // 40 x 40 cells: fine enough for the gaze shift inside each eye (an eye is about 9 cells wide).
+        private const int FaceSegments = 40;
         private readonly Vector3[] faceVertices = new Vector3[(FaceSegments + 1) * (FaceSegments + 1)];
         private readonly Color[] faceColors = new Color[(FaceSegments + 1) * (FaceSegments + 1)];
         private static readonly Sprite[] portraits = new Sprite[3];
@@ -93,6 +97,9 @@ namespace PainterIO.Runtime
         private static readonly int RecolorId = Shader.PropertyToID("_Recolor");
         private static readonly int HuesId = Shader.PropertyToID("_Hues");
         private static readonly int ShadeId = Shader.PropertyToID("_Shade");
+        private static readonly int OutlineId = Shader.PropertyToID("_Outline");
+        private static readonly int OutlineSizeId = Shader.PropertyToID("_OutlineSize");
+        private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
         private readonly MaterialPropertyBlock portraitProperties = new MaterialPropertyBlock();
 
         /// <summary>The shared CharacterRecolor material, or null when the shader is missing (the old tint is used then).</summary>
@@ -114,8 +121,23 @@ namespace PainterIO.Runtime
             portraitProperties.SetFloat(RecolorId, recolor);
             portraitProperties.SetVector(HuesId, hues);
             portraitProperties.SetVector(ShadeId, shade);
+            // The Liquid outline (CharacterRecolor.OutlineFor; zero for Fire and Electric). SetColor converts the sRGB rim
+            // to linear in a linear project.
+            Texture2D body = portraitRenderer.sprite != null ? portraitRenderer.sprite.texture : null;
+            CharacterRecolor.OutlineFor(biome, Palette.ColorOf(player), body != null ? body.width : 0, body != null ? body.height : 0,
+                out Vector4 outline, out Vector4 outlineSize, out Color rim);
+            portraitProperties.SetVector(OutlineId, outline);
+            portraitProperties.SetVector(OutlineSizeId, outlineSize);
+            portraitProperties.SetColor(OutlineColorId, rim);
             portraitRenderer.SetPropertyBlock(portraitProperties);
         }
+
+        /// <summary>
+        /// Part of the Liquid Body.png kept as its sprite (texture uv): the silhouette (x 316..1219, y 81..888 px of 1536 x
+        /// 1024, y up) plus a margin wider than the outline rim. The outlined sprite is a full quad (a tight mesh hugs the
+        /// alpha and would clip the rim drawn outside the silhouette); the crop keeps that quad small.
+        /// </summary>
+        private static readonly Rect OutlinedCrop = new Rect(.175f, .035f, .65f, .885f);
 
         private static Sprite Portrait(BiomeId biome)
         {
@@ -124,7 +146,19 @@ namespace PainterIO.Runtime
             if (portraits[index] == null)
             {
                 Texture2D texture = Resources.Load<Texture2D>("BiomeCharacters/" + portraitNames[index] + "/Body");
-                if (texture != null)
+                if (texture != null && CharacterRecolor.HasOutline(biome))
+                {
+                    // Same scale and anchor as the full image: one local unit = the texture width, the pivot stays on
+                    // the texture centre, so the face placement (faceBubble, faceCenterY) is unchanged.
+                    float x0 = Mathf.Clamp(Mathf.Floor(OutlinedCrop.xMin * texture.width), 0f, texture.width - 1f);
+                    float y0 = Mathf.Clamp(Mathf.Floor(OutlinedCrop.yMin * texture.height), 0f, texture.height - 1f);
+                    float x1 = Mathf.Clamp(Mathf.Ceil(OutlinedCrop.xMax * texture.width), x0 + 1f, texture.width);
+                    float y1 = Mathf.Clamp(Mathf.Ceil(OutlinedCrop.yMax * texture.height), y0 + 1f, texture.height);
+                    var rect = new Rect(x0, y0, x1 - x0, y1 - y0);
+                    var pivot = new Vector2((texture.width * .5f - x0) / rect.width, (texture.height * .5f - y0) / rect.height);
+                    portraits[index] = Sprite.Create(texture, rect, pivot, texture.width, 0, SpriteMeshType.FullRect);
+                }
+                else if (texture != null)
                     portraits[index] = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                         new Vector2(.5f, .5f), texture.width);
             }
@@ -171,40 +205,131 @@ namespace PainterIO.Runtime
 
         private readonly Vector2[] hullPoints = new Vector2[16];
 
-        /// <summary>
-        /// One face point (u, v centred, v scaled by the texture aspect) seen on a ball turned toward the direction of travel:
-        /// the leading side is compressed and narrowed on both axes, rows bow when looking up or down.
-        /// </summary>
-        private static Vector2 WarpFace(float u, float v, Vector2 direction, float size, float travelX, float travelY, float centerY)
+        // ------------------------------------------------------------------------------------------------------------
+        // Face perspective (rework 2026-12-02, shared by the three biomes). The old warp narrowed the LEADING side of the
+        // face with u - 0.8 dx u^2 and a column height 1 - 1.1 dx u: for a full sideways heading the leading eye (u = 0.176)
+        // came out 0.72 x 0.81 of its size and the trailing one 1.28 x 1.19 (enlarged), then the whole face was scaled by
+        // 0.88 x 0.78 (leading eye 0.63 x 0.63), tilted (+0.10 dx u), and pushed back and shrunk to stay inside the bubble,
+        // so the leading eye ended near half its size. Now the up / down part of the warp is the old one unchanged (WarpVertical), and a sideways heading turns
+        // the face on a sphere (TurnSideways): each column's offset from the ball centre is an arc of a "face sphere"
+        // FaceSphereFactor times the ball radius, rotated by a yaw that brings the trailing (near) eye exactly in front, then
+        // projected straight down. The near eye keeps its full size, the far eye is foreshortened by cos(phi) (about 0.72
+        // wide for Liquid and Electric, 0.88 for Fire, and a little shorter: FaceFarHeightShare) and its outer part fades out
+        // where it goes past the ball's rim (LimbFadeFrom) instead of being shrunk. The pupils shift toward the heading
+        // inside each eye (GazeShiftX / GazeShiftY). Every sideways term is weighted by |dx|, so a pure up or down heading
+        // draws exactly the old face (apart from the small vertical gaze shift).
+
+        /// <summary>Radius of the face sphere over the ball radius: above 1 the face is flatter and the far eye keeps more width.</summary>
+        public static float FaceSphereFactor = 1.45f;
+
+        /// <summary>Share of the yaw that puts the near eye exactly in front, for a full sideways heading.</summary>
+        public static float FaceYawShare = 1f;
+
+        /// <summary>Share of the far side's foreshortening also applied to its height (0 = width only).</summary>
+        public static float FaceFarHeightShare = .25f;
+
+        /// <summary>Pupil shift toward the heading, in eye radii: sideways, and up or down.</summary>
+        public static float GazeShiftX = .22f, GazeShiftY = .08f;
+
+        /// <summary>Radius (in eye radii) inside which the gaze shift is whole; it falls to 0 at the eye's rim.</summary>
+        public static float GazePlateau = .35f;
+
+        /// <summary>A turned face fades out from this share of the ball radius to the ball's rim.</summary>
+        public static float LimbFadeFrom = .9f;
+
+        // Right eye of each Face.png (the left one mirrors it), by BiomeId: centre (u, v: texture uv centred on 0.5, v scaled
+        // by the texture aspect) and radius in the same units, measured on the white of the eyes.
+        private static readonly Vector3[] faceEye =
         {
-            float sideways = Mathf.Abs(direction.x), vertical = Mathf.Abs(direction.y);
-            float projectedX = u - .8f * direction.x * u * u;
-            float projectedY = v - .9f * direction.y * v * v;
-            float columnHeight = 1f - 1.1f * direction.x * u;
-            float rowWidth = 1f - .45f * direction.y * v;
-            return new Vector2(travelX * direction.x + size * projectedX * rowWidth * (1f - .12f * sideways),
-                centerY + travelY * direction.y - .035f * sideways + .10f * direction.x * u - .10f * direction.y * u * u
-                + size * projectedY * columnHeight * (1f - .22f * sideways) * (1f - .10f * vertical));
+            new Vector3(.176f, -.017f, .115f),
+            new Vector3(.146f, -.005f, .095f),
+            new Vector3(.177f, -.024f, .106f),
+        };
+
+        // Radius of the round ball of each Body.png (sprite units), by BiomeId: the limb a turned face goes around.
+        private static readonly float[] faceLimb = { .2196f, .247f, .2313f * .95f };
+
+        /// <summary>
+        /// The front view and the up / down part of the face warp (the old warp with no sideways component): one face point
+        /// (u, v centred, v scaled by the texture aspect) for a heading whose vertical component is dy. The leading side
+        /// (top when going up) is compressed and narrowed, rows bow.
+        /// </summary>
+        private static Vector2 WarpVertical(float u, float v, float dy, float size, float travelY, float centerY)
+        {
+            float vertical = Mathf.Abs(dy);
+            float projectedY = v - .9f * dy * v * v;
+            float rowWidth = 1f - .45f * dy * v;
+            return new Vector2(size * u * rowWidth,
+                centerY + travelY * dy - .10f * dy * u * u + size * projectedY * (1f - .10f * vertical));
+        }
+
+        /// <summary>
+        /// A point of the (flat, contained) face turned sideways on the face sphere: its horizontal offset from the ball centre
+        /// is an arc of that sphere, rotated by yaw and projected straight down; its height above the face centre line shrinks
+        /// a little with the foreshortening. blend 0 returns the flat point (front view), 1 the turned one.
+        /// </summary>
+        public static Vector2 TurnSideways(Vector2 p, Vector2 ballCentre, float faceCentreY, float sphere, float yaw, float blend)
+        {
+            if (!(sphere > 1e-5f) || blend <= 0f) return p;
+            float phi = Mathf.Clamp((p.x - ballCentre.x) / sphere + yaw, -1.45f, 1.45f);
+            float x = Mathf.Lerp(p.x - ballCentre.x, sphere * Mathf.Sin(phi), blend);
+            float height = 1f - blend * FaceFarHeightShare * (1f - Mathf.Cos(phi));
+            return new Vector2(ballCentre.x + x, faceCentreY + (p.y - faceCentreY) * height);
+        }
+
+        /// <summary>
+        /// The gaze shift of a face point (u, v as in WarpVertical): whole inside the plateau of the nearer eye, smoothly 0 at
+        /// that eye's rim and outside it. gaze is the shift in the same units.
+        /// </summary>
+        private static Vector2 GazeOffset(float u, float v, Vector3 eye, Vector2 gaze)
+        {
+            if (!(eye.z > 1e-5f)) return Vector2.zero;
+            float du = u - (u >= 0f ? eye.x : -eye.x), dv = v - eye.y;
+            float r = Mathf.Sqrt(du * du + dv * dv) / eye.z;
+            float t = Mathf.Clamp01((r - GazePlateau) / Mathf.Max(1e-3f, 1f - GazePlateau));
+            return gaze * (1f - t * t * (3f - 2f * t));
+        }
+
+        /// <summary>Visibility of a turned face point at distance d from the ball centre (limb radius limb): 1 inside, 0 past the rim.</summary>
+        public static float LimbFade(float d, float limb)
+        {
+            if (!(limb > 1e-5f)) return 1f;
+            float t = Mathf.Clamp01((d / limb - LimbFadeFrom) / Mathf.Max(1e-3f, 1f - LimbFadeFrom));
+            return 1f - t * t * (3f - 2f * t);
+        }
+
+        /// <summary>
+        /// The yaw (radians) of a full sideways heading for a face of this size (sprite units per texture width), right eye
+        /// centre eyeU and face sphere radius: the near eye's arc, so that eye faces the camera.
+        /// </summary>
+        public static float FullYaw(float size, float eyeU, float sphere)
+        {
+            return sphere > 1e-5f ? FaceYawShare * size * Mathf.Abs(eyeU) / sphere : 0f;
         }
 
         private void UpdateFace(Texture2D texture, BiomeId biome, Vector2 direction, Color tint)
         {
-            // Narrow the leading side in both axes; blend continuously with the front view.
             float aspect = (float)texture.height / texture.width;
             int b = Mathf.Clamp((int)biome, 0, faceBubble.Length - 1);
             // The fire character's flames and hands occupy more of its image than its round body.
             bool fire = biome == BiomeId.Fire;
             float size = fire ? .52f : .60f;
-            float travelX = fire ? .08f : .12f;
             float travelY = fire ? .07f : .10f;
             float centerY = faceCenterY[b];
+            float dy = direction.y;
+            float sideways = Mathf.Clamp01(Mathf.Abs(direction.x));
+            Vector3 eye = faceEye[b];
+            float sphere = FaceSphereFactor * faceLimb[b];
+            float yaw = Mathf.Clamp(direction.x, -1f, 1f) * FullYaw(size, eye.x, sphere);
+            var gaze = new Vector2(Mathf.Clamp(direction.x, -1f, 1f) * GazeShiftX, Mathf.Clamp(dy, -1f, 1f) * GazeShiftY) * eye.z;
 
             // Keep the features inside the bubble: slide the face back toward the bubble centre (up to FaceMaxContainShift),
-            // then shrink it around that centre for what is still out (checked on the features' hull).
+            // then shrink it around that centre for what is still out (checked on the features' hull). Only the front and
+            // up / down warp is contained (as before for those headings); a sideways turn may go past the rim, where it fades.
             Vector2[] hull = faceHull[b];
             int count = Mathf.Min(hull.Length, hullPoints.Length);
             for (int h = 0; h < count; h++)
-                hullPoints[h] = WarpFace(hull[h].x - .5f, (hull[h].y - .5f) * aspect, direction, size, travelX, travelY, centerY);
+                hullPoints[h] = WarpVertical(hull[h].x - .5f, (hull[h].y - .5f) * aspect, dy, size, travelY, centerY);
             var centre = new Vector2(faceBubble[b].x, faceBubble[b].y);
             float radius = faceBubble[b].z;
             Vector2 shift = Vector2.zero;
@@ -227,6 +352,9 @@ namespace PainterIO.Runtime
             float reach = 0f;
             for (int h = 0; h < count; h++) reach = Mathf.Max(reach, (hullPoints[h] + shift - centre).magnitude);
             float shrink = reach > radius ? radius / reach : 1f;
+            // The face centre line after the containment (the turned face keeps its height around it).
+            float faceCentreY = centre.y + (centerY + travelY * dy + shift.y - centre.y) * shrink;
+            float limb = faceLimb[b];
 
             for (int y = 0; y <= FaceSegments; y++)
                 for (int x = 0; x <= FaceSegments; x++)
@@ -234,9 +362,13 @@ namespace PainterIO.Runtime
                     int i = y * (FaceSegments + 1) + x;
                     float u = (float)x / FaceSegments - .5f;
                     float v = ((float)y / FaceSegments - .5f) * aspect;
-                    Vector2 p = centre + (WarpFace(u, v, direction, size, travelX, travelY, centerY) + shift - centre) * shrink;
+                    // The texture point (u, v) is drawn where (u, v) + gaze would be: the pupils move toward the heading.
+                    Vector2 g = GazeOffset(u, v, eye, gaze);
+                    Vector2 p = centre + (WarpVertical(u + g.x, v + g.y, dy, size, travelY, centerY) + shift - centre) * shrink;
+                    p = TurnSideways(p, centre, faceCentreY, sphere, yaw, sideways);
                     faceVertices[i] = new Vector3(p.x, p.y, 0f);
-                    faceColors[i] = tint;
+                    float visible = 1f - sideways * (1f - LimbFade((p - centre).magnitude, limb));
+                    faceColors[i] = new Color(tint.r, tint.g, tint.b, tint.a * visible);
                 }
             faceMesh.vertices = faceVertices;
             faceMesh.colors = faceColors;

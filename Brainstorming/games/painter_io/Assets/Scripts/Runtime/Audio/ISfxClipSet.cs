@@ -6,10 +6,12 @@
 // Sfx can synthesize the sets of the other biomes on a worker thread at startup (Synthesize: pure C#, thread-safe) and make
 // their AudioClips on the main thread later (BuildSlot, one clip at a time). Build(rate) is exactly every BuildSlot of
 // Synthesize(rate), so both paths give the same samples.
-// Wave D-2 (traits-infra, docs/BIOME_TRAITS.md section 5), additive: the optional Grow clip (the human's own territory
+// Wave D-2 (traits-infra, docs/BIOME_TRAITS.md section 5), additive: the optional Grow clip (the human's own domain
 // growth from Propagation, played at -18 dB). It is the extra slot SfxSlot.Grow, after the eight base slots: SlotCount
 // (and SfxClipSamples.Hash) still cover the eight base slots only; AllSlotCount counts the extra slot too, and Build /
 // the background loader make it last.
+// Audio rework (phase 2), additive: IVariantSfxClipSet, the extra versions of the one-shot slots and the ambience accents
+// (SfxVariantSamples, made into clips by Sfx after startup); the slots above stay the reference clips (version 0).
 using System;
 using UnityEngine;
 
@@ -19,7 +21,7 @@ namespace PainterIO.Runtime
     {
         BiomeId Biome { get; }
 
-        /// <summary>The pearl leaves its territory (liquid: droplet plop).</summary>
+        /// <summary>The pearl leaves its domain (liquid: droplet plop).</summary>
         AudioClip Exit { get; }
 
         /// <summary>The pearl merges back home (liquid: gloop).</summary>
@@ -44,7 +46,7 @@ namespace PainterIO.Runtime
         AudioClip Ambient { get; }
 
         /// <summary>
-        /// Wave D-2 (optional, BIOME_TRAITS 5): the human's own territory growth (Propagation): a soft creep / crackle that
+        /// Wave D-2 (optional, BIOME_TRAITS 5): the human's own domain growth (Propagation): a soft creep / crackle that
         /// Sfx plays at -18 dB, rate limited. Null when the set has none.
         /// </summary>
         AudioClip Grow { get; }
@@ -81,6 +83,28 @@ namespace PainterIO.Runtime
 
         /// <summary>Main thread: makes the AudioClip of one slot from samples (a failed or empty slot stays null, logged).</summary>
         void BuildSlot(SfxClipSamples samples, SfxSlot slot);
+    }
+
+    /// <summary>
+    /// Audio rework (phase 2), additive: a clip set with extra versions of its one-shot slots and ambience accents.
+    /// SynthesizeVariants is pure C# (a worker thread runs it after startup); Sfx makes the clips later, one per frame, and
+    /// plays the slot clip (version 0) until they exist. The Fill slot's versions are size tiers (SfxVariety.FillTier), the
+    /// others are picked at random, never the same twice in a row. The accents are the rare one-shots (a crackle, a zap)
+    /// played over the soft Ambient bed during a real round, every AccentMinSeconds to AccentMaxSeconds.
+    /// </summary>
+    public interface IVariantSfxClipSet : ISplitSfxClipSet
+    {
+        /// <summary>Versions of a slot, version 0 (the slot clip) included; 1 for a slot without extra versions.</summary>
+        int VersionCount(SfxSlot slot);
+
+        /// <summary>The extra versions (keyed by SfxSlot) and the accents (thread-safe, deterministic).</summary>
+        SfxVariantSamples SynthesizeVariants(int sampleRate);
+
+        /// <summary>Shortest real seconds between two ambience accents (0 when the set has none).</summary>
+        float AccentMinSeconds { get; }
+
+        /// <summary>Longest real seconds between two ambience accents.</summary>
+        float AccentMaxSeconds { get; }
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 // Owned by B4. Contract 15.5: the results, shown by GameDirector only (after the 1.0 s death beat, or 0.6 s after a round end
 // with the human alive). Reads GameDirector.LastOutcome only, never Simulation.Result, and never updates later. Big rank
 // ("1er", "Ex æquo 1er"), final area, the cause line and the WHY line (saved margin, caught by whom and how far from home,
-// territory lost, time up, last survivor, all eliminated), the stats line, a "réglages modifiés" tag when the test settings
+// domain lost, time up, last survivor, all eliminated), the stats line, a "réglages modifiés" tag when the test settings
 // (or a command-line override) differ from Tuning, and REJOUER / MENU. Buttons ignore input for 0.5 s after the panel
 // appears. The background match keeps playing behind a navy dim.
 // Wave C (feel-11): a darker dim (0.86) behind the key numbers, cause and WHY paragraphs 880 units wide, and the lines below
@@ -11,7 +11,7 @@
 // reads "Étincelle éteinte : boucle perdue." instead of "Sauvé de justesse" (its margin is 0). Nothing changes otherwise.
 // Rule v1.7 (contract 31): the area is the conquest percentage ("territoire conquis"), a conquest win reads "Territoire
 // conquis à 100 % !" (a rival's: "Safran a conquis tout le territoire."), a time-up end adds "Le plus grand territoire
-// l'emporte.", and the buttons are PAYS SUIVANT (the country screen, GameDirector.ToCountryScreen) and REJOUER (the same
+// l'emporte.", and the buttons are SUIVANT (the country screen, GameDirector.ToCountryScreen) and REJOUER (the same
 // country again).
 using PainterIO.Core;
 using UnityEngine;
@@ -44,6 +44,11 @@ namespace PainterIO.Runtime
         private readonly Image replayBg;
         private readonly RectTransform secondaryButton;
         private readonly RectTransform panel;
+        // Ads (docs/ADS.md): the rewarded offer of this results screen, under the two buttons.
+        private readonly Button offerButton;
+        private readonly Text offerLabel;
+        private AdOffer offer;
+        private bool offerClaimed;
         private HumanOutcome outcome;
         private float shownAt = -10f;
         private float appear;
@@ -91,7 +96,22 @@ namespace PainterIO.Runtime
             Button replay = UiKit.Btn(Safe, "Replay", new Vector2(440f, 124f), UiKit.WithAlpha(UiKit.NavyLight, 0.95f), 62f, 52, UiKit.Light, OnSecondary, out menuLabel);
             secondaryButton = (RectTransform)replay.transform;
             UiKit.Place(secondaryButton, UiKit.BottomCenter, new Vector2(0f, 250f), new Vector2(440f, 124f));
+
+            // Ads: one opt-in rewarded offer (bonus credits after a win, easier opponents after a defeat), hidden when none.
+            offerButton = UiKit.Btn(Safe, "AdOffer", OfferSize, UiKit.WithAlpha(UiKit.Navy, 0.9f), 48f, 40, UiKit.Saffron, aOnOffer, out offerLabel);
+            UiKit.Place((RectTransform)offerButton.transform, UiKit.BottomCenter, new Vector2(0f, OfferY), OfferSize);
+            offerLabel.resizeTextForBestFit = true;
+            offerLabel.resizeTextMinSize = 26;
+            offerLabel.resizeTextMaxSize = 40;
+            offerButton.gameObject.SetActive(false);
         }
+
+        /// <summary>The rewarded offer button: its place above the bottom edge and its size.</summary>
+        public const float OfferY = 96f;
+        public static readonly Vector2 OfferSize = new Vector2(700f, 96f);
+
+        /// <summary>The rewarded offer currently shown (tests).</summary>
+        public AdOffer Offer => offerButton.gameObject.activeSelf ? offer : AdOffer.None;
 
         /// <summary>Buttons ignore input for 0.5 s after the panel appears.</summary>
         protected override bool AcceptsInput => Time.unscaledTime - shownAt >= InputGuardSeconds;
@@ -108,6 +128,8 @@ namespace PainterIO.Runtime
             shownAt = Time.unscaledTime;
             appear = 0f;
             treePending = TreeDueAfter(o);
+            offerClaimed = false;
+            offer = AdDirector.OfferFor(Director, Session, o);
             Fill();
         }
 
@@ -146,6 +168,12 @@ namespace PainterIO.Runtime
             return pending;
         }
 
+        /// <summary>Rule v2.6: the skill tree is due after these results and was not opened yet (read without taking it).</summary>
+        public bool TreePending => treePending;
+
+        /// <summary>Rule v2.6: the results show a victory (rank 1), the only results a due bonus level starts from.</summary>
+        public bool ShowsVictory => outcome != null && outcome.Rank == 1;
+
         protected override void OnShow()
         {
             if (Time.unscaledTime - shownAt > 0.1f)
@@ -174,6 +202,7 @@ namespace PainterIO.Runtime
         {
             HumanOutcome o = outcome;
             bool failed = o != null && o.Rank != 1;
+            FillOffer();
             replayLabel.text = Strings.Get(failed ? "results.retry" : "results.next_country");
             menuLabel.text = Strings.Get(failed ? "results.return_map" : "results.replay");
             secondaryButton.sizeDelta = new Vector2(failed ? 600f : 440f, 124f);
@@ -317,6 +346,12 @@ namespace PainterIO.Runtime
                     else cause = hasDistance ? Strings.Format("results.caught_unknown", dist) : Strings.Format("results.caught_unknown", "?");
                 }
                 else if (o.Cause == EliminationCause.SelfCross) cause = Strings.Get("results.self_cross");
+                // Rule v2.5: caught in the explosion of a bomb (the attacker is the player that picked it up).
+                else if (o.Cause == EliminationCause.Bomb)
+                    cause = o.Attacker >= 0 ? Strings.Format("results.bomb", Strings.PlayerName(o.Attacker, -1)) : Strings.Get("results.bomb_unknown");
+                // Rule v2.8: no spark skill, the trail was cut and the human died at once (the attacker is the cutter).
+                else if (o.Cause == EliminationCause.TrailCut)
+                    cause = o.Attacker >= 0 ? Strings.Format("results.trail_cut", Strings.PlayerName(o.Attacker, -1)) : Strings.Get("results.trail_cut_unknown");
                 else cause = Strings.Get("results.territory_lost");
                 if (o.Reason == RoundEndReason.AllEliminated) why = Strings.Get("results.all_eliminated");
                 return;
@@ -357,11 +392,59 @@ namespace PainterIO.Runtime
             whyLine.text = string.IsNullOrEmpty(why) ? " " : why;
         }
 
+        /// <summary>The offer button: its text for the offer, or what was earned once claimed; hidden without an offer.</summary>
+        private void FillOffer()
+        {
+            if (offerButton == null) return;
+            bool show = offer != AdOffer.None;
+            offerButton.gameObject.SetActive(show);
+            if (!show) return;
+            offerButton.interactable = !offerClaimed;
+            offerLabel.color = offerClaimed ? UiKit.Light : UiKit.Saffron;
+            if (offerClaimed) offerLabel.text = Strings.Get(offer == AdOffer.Credit ? "ads.offer.done.credit" : "ads.offer.done.help");
+            else if (offer == AdOffer.Credit) offerLabel.text = Strings.Count("ads.offer.credit", AdService.Config.rewardCredits);
+            else offerLabel.text = Strings.Get("ads.offer.help");
+        }
+
+        private async void aOnOffer()
+        {
+            if (!AcceptsInput || AdDirector.Busy || offerClaimed || offer == AdOffer.None) return;
+            try
+            {
+                bool earned = await AdDirector.aClaim(offer, Director);
+                if (offerLabel == null) return;   // the screen was destroyed under the ad
+                if (earned)
+                {
+                    offerClaimed = true;
+                    FillOffer();
+                }
+                else offerLabel.text = Strings.Get("ads.offer.unavailable");
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Rewarded offer failed: " + e.Message);
+            }
+        }
+
+        // Ads: both ways out of the results go through AdDirector.LeaveResults, which shows the interstitial when one is
+        // due and then does the action (at once, in the same frame, when no ad is due). The action only runs if the
+        // game is still on the results (the player may have left through Escape under a simulated ad).
         private void OnReplay()
         {
-            if (!AcceptsInput) return;
+            if (!AcceptsInput || AdDirector.Busy) return;
             GameDirector d = Director;
-            if (d != null) d.StartRound();
+            if (d == null) return;
+            AdDirector.aLeaveResults(() =>
+            {
+                if (d != null && d.State == GameState.Results) d.StartRound();
+            });
+        }
+
+        /// <summary>Enter / Space: the main button (retry after a defeat, next country after a win), after the input guard like a click.</summary>
+        public override bool PrimaryAction()
+        {
+            Press(replayBg.GetComponent<Button>());
+            return true;
         }
 
         private void OnPrimary()
@@ -377,16 +460,25 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Rule v1.7: "PAYS SUIVANT" goes on to the country screen, whatever the outcome. Rule v2.1: after a counted
+        /// Rule v1.7: "SUIVANT" goes on to the country screen, whatever the outcome. Rule v2.1: after a counted
         /// victory in skill tree mode the skill tree opens first, and the country screen follows when it closes.
+        /// Rule v2.7 (bonus level, plan section 9): after the victory that earns a bonus level (GameDirector.BonusLevelDue),
+        /// the bonus level starts instead, and the tree that was due waits for the post-level screen
+        /// (UiRoot.TryStartDueBonusLevel does not take it). The interstitial of these results (AdDirector.aLeaveResults)
+        /// still plays first, as it did before the tree.
         /// </summary>
         private void OnNextCountry()
         {
-            if (!AcceptsInput) return;
+            if (!AcceptsInput || AdDirector.Busy) return;
             GameDirector d = Director;
             if (d == null) return;
-            if (TakeTreePending() && Root != null && Root.OpenSkillTree(() => d.ToCountryScreen())) return;
-            d.ToCountryScreen();
+            AdDirector.aLeaveResults(() =>
+            {
+                if (d == null || d.State != GameState.Results) return;
+                if (Root != null && Root.TryStartDueBonusLevel()) return;
+                if (TakeTreePending() && Root != null && Root.OpenSkillTree(() => d.ToCountryScreen())) return;
+                d.ToCountryScreen();
+            });
         }
     }
 }

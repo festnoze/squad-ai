@@ -12,8 +12,8 @@ namespace PainterIO.Runtime
         /// <summary>The choices of the Options row "Taille des pays" / "Country size" (area factors).</summary>
         public static readonly int[] Choices = { 1, 2, 3, 5 };
 
-        /// <summary>The default area factor.</summary>
-        public const int Default = 1;
+        /// <summary>The default area factor (x2 since 2026-12-02, x1 before).</summary>
+        public const int Default = 2;
 
         /// <summary>Range of the -countryScale launch flag (any value, not only the choices).</summary>
         public const double FlagMin = 1.0, FlagMax = ArenaScale.MaxAreaFactor;

@@ -1,6 +1,6 @@
 // Owned by B2 (actors). Development aid for the visual check loop (contract 23.3): with "-actorgallery" on the command
-// line, ActorViews also draws the overlays the demo round never shows (lasso ring with halo, a pearl carrying a charge
-// ring with the home arrow chevron, glint, cut flash ring, ring indicator and spark edge chevron) at fixed places of the
+// line, ActorViews also draws the overlays the demo round never shows (lasso ring with halo, a pearl with the home arrow
+// chevron, glint, cut flash ring, ring indicator and spark edge chevron) at fixed places of the
 // current view, so a DevShot run shows them next to the real actors. Without the flag nothing here runs.
 using UnityEngine;
 
@@ -34,11 +34,10 @@ namespace PainterIO.Runtime
             var ringPos = new Vector2(v.xMin + v.width * 0.22f, v.yMin + v.height * 0.8f + RingView.Bob * Mathf.Sin(2f * Mathf.PI * RingView.BobHz * t));
             RingView.DrawRing(ctx, ringPos, 1f, t, 1f, true);
 
-            // A pearl (player 0's color) carrying a charge, with the home arrow chevron, upper right.
+            // A pearl (player 0's color) with the home arrow chevron, upper right.
             var pearlPos = new Vector2(v.xMin + v.width * 0.7f, v.yMin + v.height * 0.8f);
             float radius = 0.45f;
             ctx.Pearls?.AddBead(pearlPos, radius, Vector2.right, 1.04f, ctx.LinearColor(0), 1f, PearlView.ShadowStrength, ctx.Lobes, PearlView.HighlightBoost);
-            ChargeRing.DrawAround(ctx, pearlPos, radius, t, 0);
             HomeArrow.DrawChevron(ctx, pearlPos, new Vector2(-0.6f, -0.8f), radius, rt);
 
             // Glint and a cut flash ring (looping), lower left (clear of the tutorial bubble).

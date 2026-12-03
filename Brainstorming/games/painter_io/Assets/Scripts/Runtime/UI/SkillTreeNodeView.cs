@@ -24,6 +24,10 @@ namespace PainterIO.Runtime
 
         public readonly SkillNode Node;
         public readonly RectTransform Root;
+        /// <summary>Whether the pointer is over the node's tap area (the screen shows the node's tooltip after a moment).</summary>
+        public readonly UiHover Hover;
+        /// <summary>Half the diameter of the ring, in the node's own units.</summary>
+        public readonly float Radius;
 
         private readonly RectTransform visual, costPill;
         private readonly Image glow, veil, checkDisc, costBg;
@@ -45,6 +49,8 @@ namespace PainterIO.Runtime
                                       UiKit.Light, () => onTap?.Invoke(node), out _);
             Root = (RectTransform)button.transform;
             UiKit.Place(Root, Vector2.zero, Vector2.zero, new Vector2(HitSize, HitSize));
+            Hover = Root.gameObject.AddComponent<UiHover>();
+            Radius = size * 0.5f;
 
             visual = UiKit.Rect("Visual", Root);
             UiKit.Place(visual, UiKit.Center, Vector2.zero, new Vector2(size, size));

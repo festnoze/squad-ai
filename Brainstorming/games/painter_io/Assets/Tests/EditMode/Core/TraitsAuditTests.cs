@@ -68,8 +68,8 @@ namespace PainterIO.Tests
         [Test]
         public void TraitsAudit_1_NullParsedAndDisabledInvalidSetsAreBitIdenticalToClassic()
         {
-            // Rule v1.5 (contract 29): the default SeveredTerritory (Neutral) severs territory in this round; the pre-trait
-            // 8CB763231AC73608 is now the value with SeveredTerritory = Off (TraitsClassicTests pins both).
+            // Rule v1.5 (contract 29): the default SeveredDomain (Neutral) severs domain in this round; the pre-trait
+            // 8CB763231AC73608 is now the value with SeveredDomain = Off (TraitsClassicTests pins both).
             // Rule v1.8 (contract 32): C042710F17995DCB is now the value with SingleDomain = Off; the default is
             // TraitsClassicTests.ClassicSeed1V18.
             const ulong expected = TraitsClassicTests.ClassicSeed1V18;
@@ -532,7 +532,7 @@ namespace PainterIO.Tests
 
         /// <summary>
         /// Propagation spares the cells under a HOME claimant's own head: player 0 walks North / South on the last column of
-        /// its land [-10, -2] x [-4, 4] and is at (-2.0625, -2.9375) at t = 4. The 7 cells of the first neutral column whose
+        /// its domain [-10, -2] x [-4, 4] and is at (-2.0625, -2.9375) at t = 4. The 7 cells of the first neutral column whose
         /// centers lie within HeadRadius stay neutral, the other 57 grow, the player stays home, at every rate.
         /// </summary>
         [Test]
@@ -553,7 +553,7 @@ namespace PainterIO.Tests
                 PlayerState p = sim.Players[0];
                 Assert.IsTrue(p.Home, "the claimant is home on its edge column");
                 AssertNear(V(-2 - H, -3 + H), p.Pos, 1e-9, "head at t = 4");
-                SimEvent grew = run.Log.Single(SimEventType.TerritoryGrew, 0);
+                SimEvent grew = run.Log.Single(SimEventType.DomainGrew, 0);
                 int[] column = TraitTestKit.RectCells(sim.Grid, -1.95, -4, -1.9, 4);
                 Assert.AreEqual(64, column.Length);
                 int spared = 0;
@@ -782,12 +782,12 @@ namespace PainterIO.Tests
         ///   SpeedMultiplier at the cut (exactly the base without KillSpeedBoost; Conduction never speeds a spark);
         /// - cuts (R10 / R11, ArcReach): the attacker's head at the cut time is within ContactRadius of the cut point, the
         ///   cut point is Trail.PointAt(s_cut) and s_cut &lt;= L(t) - HeadGrace;
-        /// - Propagation: TerritoryGrew only at interval crossings, after the event-loop events and before RingSpawned, and
+        /// - Propagation: DomainGrew only at interval crossings, after the event-loop events and before RingSpawned, and
         ///   its cells equal an independent ring oracle run on the grid rebuilt as it was just before the growth (neutral,
         ///   one claimant, not under a live head, not scorched, not on or next to the claimant's own trail raster);
         ///   with ScorchedEarth the grown cells were neutral before the tick; a Return in the next tick never enters a cell
         ///   grown for that player at that instant (Propagation never triggers its owner's return);
-        /// - Coalescence: after a tick whose only grid change is one unchased Return, the returner's territory encloses no
+        /// - Coalescence: after a tick whose only grid change is one unchased Return, the returner's domain encloses no
         ///   neutral hole smaller than MaxHoleArea that still has an unscorched cell.
         /// </summary>
         private sealed class Auditor
@@ -952,11 +952,11 @@ namespace PainterIO.Tests
                 for (int k = 0; k < events.Count; k++)
                 {
                     SimEvent e = events[k];
-                    if (e.Type == SimEventType.TerritoryGrew)
+                    if (e.Type == SimEventType.DomainGrew)
                     {
                         if (firstGrow < 0) firstGrow = k;
                         lastGrow = k;
-                        if (e.Player <= prevPlayer) Assert.Fail(At + "TerritoryGrew not one per player in player order");
+                        if (e.Player <= prevPlayer) Assert.Fail(At + "DomainGrew not one per player in player order");
                         prevPlayer = e.Player;
                         grown[e.Player].AddRange(e.Cells);
                     }
@@ -965,18 +965,18 @@ namespace PainterIO.Tests
                 }
                 if (spec == null)
                 {
-                    if (firstGrow >= 0) Assert.Fail(At + "TerritoryGrew without Propagation");
+                    if (firstGrow >= 0) Assert.Fail(At + "DomainGrew without Propagation");
                     return;
                 }
                 if (firstGrow >= 0 && (firstGrow < lastOther || lastGrow > firstRing))
-                    Assert.Fail(At + "TerritoryGrew must come after the event-loop events and before RingSpawned\n" + TraitTestKit.Dump(events));
+                    Assert.Fail(At + "DomainGrew must come after the event-loop events and before RingSpawned\n" + TraitTestKit.Dump(events));
 
                 double interval = spec.P1, now = sim.Time;
                 int rings = (int)Math.Round(spec.P2);
                 bool crossed = rings > 0 && Math.Floor(now / interval + 1e-9) > Math.Floor(t0 / interval + 1e-9);
                 if (!crossed)
                 {
-                    if (firstGrow >= 0) Assert.Fail(At + "TerritoryGrew outside an interval crossing");
+                    if (firstGrow >= 0) Assert.Fail(At + "DomainGrew outside an interval crossing");
                     return;
                 }
 
@@ -1107,8 +1107,8 @@ namespace PainterIO.Tests
                 HashSet<int> severed = null;
                 foreach (SimEvent e in sim.LastEvents)
                 {
-                    if (e.Type == SimEventType.Eliminated || e.Type == SimEventType.TerritoryGrew) return;
-                    if (e.Type == SimEventType.TerritorySevered)
+                    if (e.Type == SimEventType.Eliminated || e.Type == SimEventType.DomainGrew) return;
+                    if (e.Type == SimEventType.DomainSevered)
                     {
                         if (severed == null) severed = new HashSet<int>();
                         severed.UnionWith(e.Cells);
@@ -1130,11 +1130,11 @@ namespace PainterIO.Tests
                 for (int seed = 0; seed < cells.Length; seed++)
                 {
                     if (cells[seed] != OwnerGrid.Neutral || seen[seed]) continue;
-                    // Only components next to the returner's land can be its holes.
+                    // Only components next to the returner's domain can be its holes.
                     int si = seed % size, sj = seed / size;
-                    bool nextToLand = (si + 1 < size && cells[seed + 1] == id) || (si > 0 && cells[seed - 1] == id)
+                    bool nextToDomain = (si + 1 < size && cells[seed + 1] == id) || (si > 0 && cells[seed - 1] == id)
                                       || (sj + 1 < size && cells[seed + size] == id) || (sj > 0 && cells[seed - size] == id);
-                    if (!nextToLand) continue;
+                    if (!nextToDomain) continue;
                     int count = 0;
                     bool enclosed = true, unscorched = false, severedHole = false;
                     seen[seed] = true;

@@ -1,13 +1,24 @@
 // Field bonuses (rule v2.0, contract 35, designer request "boost and shield pickups on the field").
 namespace PainterIO.Core
 {
-    /// <summary>The two field bonuses. Values are stable (saved, hashed, used as array indices).</summary>
+    /// <summary>The field bonuses. Values are stable (saved, hashed, used as array indices: BonusTypes.Count of them).</summary>
     public enum BonusType
     {
         /// <summary>Temporary speed multiplier (SimConfig.BoostSpeedFactor) for BonusSpec.Duration seconds.</summary>
         Boost = 0,
         /// <summary>Temporary invincibility of the trail (the KillShield semantics) for BonusSpec.Duration seconds.</summary>
         Shield = 1,
+        /// <summary>
+        /// Rule v2.5 (docs/skills/SKILLS_CONTRACT.md section 9): no lasting effect. The head that picks it up sets it off:
+        /// every rival head within the picker's bomb radius is eliminated and the disc becomes the picker's domain.
+        /// </summary>
+        Bomb = 2,
+    }
+
+    public static class BonusTypes
+    {
+        /// <summary>Number of BonusType values (the size of the per-type arrays).</summary>
+        public const int Count = 3;
     }
 
     /// <summary>
@@ -18,7 +29,7 @@ namespace PainterIO.Core
         /// <summary>The pre-v2.0 behaviour (the Core default, every pinned hash keeps its value): a ring appears on the field and a head that touches it holds one charge.</summary>
         Rings = 0,
         /// <summary>
-        /// No ring ever exists. Every player gets one charge at each exit from its territory (PlayerState.Charged is set at
+        /// No ring ever exists. Every player gets one charge at each exit from its domain (PlayerState.Charged is set at
         /// the Exit); the first pocket consumes it, an unused charge is discarded when the player returns.
         /// </summary>
         PerExit = 1,

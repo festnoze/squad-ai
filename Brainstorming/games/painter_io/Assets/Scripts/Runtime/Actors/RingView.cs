@@ -16,6 +16,9 @@ namespace PainterIO.Runtime
         public const float SpinRadPerSecond = 0.55f;
         public const float PopSeconds = 0.35f;
         public const float FlySeconds = 0.22f;
+        /// <summary>Distance between the picker's pearl rim and the ring's centerline at the end of the pickup flight (world
+        /// units). The ring (and a picked field bonus) shrinks onto the pearl and vanishes there: no ring stays around it.</summary>
+        public const float FlyGap = 0.2f;
 
         /// <summary>Pearl white, linear.</summary>
         public static readonly Color RingColor = new Color(0.93f, 0.93f, 0.96f, 1f);
@@ -75,7 +78,7 @@ namespace PainterIO.Runtime
                 {
                     float e = 1f - (1f - u) * (1f - u);
                     Vector2 pos = Vector2.Lerp(flyFrom, pearls[flyTarget].LastPosition, e);
-                    float target = (pearls[flyTarget].LastRadius + ChargeRing.Gap) / CenterRadius;
+                    float target = (pearls[flyTarget].LastRadius + FlyGap) / CenterRadius;
                     DrawRing(ctx, pos, Mathf.Lerp(1f, target, e), now, 1f - 0.3f * u, false);
                 }
             }

@@ -13,9 +13,9 @@ namespace PainterIO.Tests
         private const double KillTime = 1.013;
 
         /// <summary>
-        /// Victim (player 0): land far away, teleported at t = 0 to a trail East on y = -15 + H with a spark of the killer that
+        /// Victim (player 0): domain far away, teleported at t = 0 to a trail East on y = -15 + H with a spark of the killer that
         /// catches it at KillTime. Killer (player 1): owns [-10, -2] x [-4, 4] and follows 'killer' from (-3 + H, H) heading
-        /// East (exit at x = -2, t = 0.15625). Enemy (player 2): heads North on x = enemyX from a land below, so that its head
+        /// East (exit at x = -2, t = 0.15625). Enemy (player 2): heads North on x = enemyX from a domain below, so that its head
         /// comes within ContactRadius of the line y = H at t = contactTime. Player 3 idles.
         /// </summary>
         private static Simulation Build(int rate, RuleTraits traits, IController killer, double contactTime, double enemyX)
@@ -211,9 +211,9 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void KillShield_TerritoryLossToZeroCellsStillEliminatesAShieldedPlayer()
+        public void KillShield_DomainLossToZeroCellsStillEliminatesAShieldedPlayer()
         {
-            // R9 (contract): A's return at t = 0.349 encloses all of B's land. B killed V at t = 0.1 and is shielded.
+            // R9 (contract): A's return at t = 0.349 encloses all of B's domain. B killed V at t = 0.1 and is shielded.
             var b = new SimBuilder(60);
             b.Config.Traits = TraitTestKit.One(TraitId.KillShield);
             b.AddRect(-8, -8, 0, 8, V(-4, H), West, new ConstantHeadingController(West));
@@ -227,7 +227,7 @@ namespace PainterIO.Tests
             Assert.IsTrue(sim.View.IsShielded(bIdx), "B is shielded before the capture");
             RunUntilTime(sim, 0.45);
             SimEvent elim = log.Single(SimEventType.Eliminated, bIdx);
-            Assert.AreEqual(EliminationCause.TerritoryLost, elim.Cause, "territory loss to 0 cells still eliminates");
+            Assert.AreEqual(EliminationCause.DomainLost, elim.Cause, "domain loss to 0 cells still eliminates");
             Assert.IsFalse(sim.View.IsShielded(bIdx));
             Assert.IsFalse(sim.Players[bIdx].Shielded, "an elimination ends the shield");
             Assert.AreEqual(0, log.Count(SimEventType.ShieldEnded), "silently");

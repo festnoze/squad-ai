@@ -45,7 +45,7 @@ namespace PainterIO.Runtime
             { "menu.options", "Options" },
             // Rule v2.0: the Powers page (button of the menu, title of the page). The rows come from PowerSettings.Texts.
             // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the player reads "compétences" / "skills"; the keys keep their names.
-            { "menu.powers", "Compétences" },
+            { "menu.powers", "Admin" },
             { "powers.title", "Compétences et règles" },
             { "menu.color", "Ta couleur" },
             { "menu.best", "Meilleur : {0} · {1}" },
@@ -61,6 +61,8 @@ namespace PainterIO.Runtime
             // Options (15.2).
             { "options.title", "Options" },
             { "options.sound", "Son" },
+            { "options.music", "Musique" },
+            { "options.sfx", "Bruitages" },
             { "options.haptics", "Vibrations" },
             { "options.characters", "Personnages" },
             { "options.language", "Langue" },
@@ -81,6 +83,30 @@ namespace PainterIO.Runtime
             { "options.quality_medium", "Moyenne" },
             { "options.quality_low", "Basse" },
             // Contract 34: the size of the countries (area factor of country rounds).
+            // The in-round mini-map (bottom left of the HUD) and its three sizes.
+            { "options.minimap", "Mini-carte" },
+            { "options.minimap_small", "Petite" },
+            { "options.minimap_medium", "Moyenne" },
+            { "options.minimap_large", "Grande" },
+            // The picture of the free ground (GroundPictures).
+            { "options.ground", "Fond de carte" },
+            { "ground.random", "Aléatoire" },
+            { "ground.auto", "Auto (selon le biome)" },
+            { "ground.classic", "Classique" },
+            { "ground.water", "Eau turquoise" },
+            { "ground.clouds_light", "Nuages clairs" },
+            { "ground.embers_warm", "Braises chaudes" },
+            { "ground.copper", "Cuivre géométrique" },
+            { "ground.electronics", "Électronique" },
+            { "ground.clouds", "Nuages" },
+            { "ground.embers", "Braises" },
+            { "ground.circuit", "Circuit doré" },
+            { "ground.brushed", "Acier brossé" },
+            { "ground.brushed_light", "Métal clair" },
+            { "options.round_time", "Durée de manche" },
+            { "options.round_5", "5 min" },
+            { "options.round_10", "10 min" },
+            { "options.round_15", "15 min" },
             { "options.country_size", "Taille des pays" },
             { "options.country_size_1", "×1" },
             { "options.country_size_2", "×2" },
@@ -127,6 +153,10 @@ namespace PainterIO.Runtime
             { "toast.eliminated", "{0} a été éliminé" },
             { "toast.cut", "Tu as coupé {0} !" },
             { "toast.spark_kill", "Ton étincelle a eu {0} !" },
+            // Rule v2.5: a rival caught in the explosion of a bomb the human set off.
+            { "toast.bomb_kill", "Ta bombe a eu {0} !" },
+            // Rule v2.8: a rival without spark died at the human's cut.
+            { "toast.cut_kill", "Ta coupe a eu {0} !" },
             { "toast.lasso_ready", "Lasso prêt !" },
             // Wave D-2 (BIOME_TRAITS 7.2): the human's kill rewards and the compact reward chips.
             { "toast.inherit", "Tu as pris le terrain de {0} !" },
@@ -140,6 +170,10 @@ namespace PainterIO.Runtime
             { "hud.seconds", "{0} s" },
             // Rule v1.7 (contract 31): the conquest goal under the timer.
             { "hud.goal", "Objectif {0}" },
+            // Rule v2.6 (bonus level): the stock waiting at the ready gate of the next country round.
+            { "hud.start_effects", "Départ : {0}" },
+            { "hud.start_speed", "vitesse {0} s" },
+            { "hud.start_shield", "bouclier {0} s" },
 
             // Tutorial (15.4; brief section 1 verbatim, the first-cut line as changed by the user in contract 24, v1.4).
             { "hint.steer", "Glisse ton doigt pour diriger" },
@@ -164,6 +198,12 @@ namespace PainterIO.Runtime
             { "results.caught_unknown", "L’étincelle t’a rattrapé à {0} m de chez toi." },
             { "results.territory_lost", "Ton dernier morceau de terrain a été pris." },
             { "results.self_cross", "Tu as recroisé ton propre fil. La compétence Croisement libre t’en protège." },
+            // Rule v2.5: the human was eliminated by a bomb ({0} = whoever set it off).
+            { "results.bomb", "Soufflé par la bombe de {0}." },
+            { "results.bomb_unknown", "Soufflé par une bombe." },
+            // Rule v2.8: the human had no spark and died at the cut ({0} = the cutter).
+            { "results.trail_cut", "Ton trait a été coupé par {0}." },
+            { "results.trail_cut_unknown", "Ton trait a été coupé." },
             { "results.time_up", "Temps écoulé." },
             { "results.last_survivor", "Dernier survivant !" },
             // Rule v1.7 (contract 31): the conquest goal.
@@ -189,9 +229,9 @@ namespace PainterIO.Runtime
             { "results.stat.shields.other", "{0} boucliers" },
             { "results.replay", "REJOUER" },
             { "results.menu", "MENU" },
-            { "results.next_country", "PAYS SUIVANT" },
-            { "results.retry", "RÉESSAYER" },
-            { "results.return_map", "RETOUR À LA CARTE" },
+            { "results.next_country", "SUIVANT" },
+            { "results.retry", "REJOUER" },
+            { "results.return_map", "RETOUR" },
 
             // Pause and quit (15.7).
             { "pause.title", "Pause" },
@@ -218,7 +258,7 @@ namespace PainterIO.Runtime
             { "menu.title", "Painter.io" },
             { "menu.play", "PLAY" },
             { "menu.options", "Options" },
-            { "menu.powers", "Skills" },
+            { "menu.powers", "Admin" },
             { "powers.title", "Skills and rules" },
             { "menu.color", "Your color" },
             { "menu.best", "Best: {0} · {1}" },
@@ -232,6 +272,8 @@ namespace PainterIO.Runtime
 
             { "options.title", "Options" },
             { "options.sound", "Sound" },
+            { "options.music", "Music" },
+            { "options.sfx", "Sound effects" },
             { "options.haptics", "Vibration" },
             { "options.characters", "Characters" },
             { "options.language", "Language" },
@@ -251,6 +293,28 @@ namespace PainterIO.Runtime
             { "options.quality_high", "High" },
             { "options.quality_medium", "Medium" },
             { "options.quality_low", "Low" },
+            { "options.minimap", "Minimap" },
+            { "options.minimap_small", "Small" },
+            { "options.minimap_medium", "Medium" },
+            { "options.minimap_large", "Large" },
+            { "options.ground", "Map background" },
+            { "ground.random", "Random" },
+            { "ground.auto", "Auto (by biome)" },
+            { "ground.classic", "Classic" },
+            { "ground.water", "Turquoise water" },
+            { "ground.clouds_light", "Light clouds" },
+            { "ground.embers_warm", "Warm embers" },
+            { "ground.copper", "Geometric copper" },
+            { "ground.electronics", "Electronics" },
+            { "ground.clouds", "Clouds" },
+            { "ground.embers", "Embers" },
+            { "ground.circuit", "Gold circuit" },
+            { "ground.brushed", "Brushed steel" },
+            { "ground.brushed_light", "Light metal" },
+            { "options.round_time", "Round time" },
+            { "options.round_5", "5 min" },
+            { "options.round_10", "10 min" },
+            { "options.round_15", "15 min" },
             { "options.country_size", "Country size" },
             { "options.country_size_1", "×1" },
             { "options.country_size_2", "×2" },
@@ -293,6 +357,8 @@ namespace PainterIO.Runtime
             { "toast.eliminated", "{0} was eliminated" },
             { "toast.cut", "You cut {0}!" },
             { "toast.spark_kill", "Your spark got {0}!" },
+            { "toast.bomb_kill", "Your bomb got {0}!" },
+            { "toast.cut_kill", "Your cut got {0}!" },
             { "toast.lasso_ready", "Lasso ready!" },
             { "toast.inherit", "You took {0}'s land!" },
             { "toast.speed", "Speed +{0}%" },
@@ -304,6 +370,9 @@ namespace PainterIO.Runtime
             { "hud.speed", "+{0}%" },
             { "hud.seconds", "{0} s" },
             { "hud.goal", "Goal {0}" },
+            { "hud.start_effects", "Start: {0}" },
+            { "hud.start_speed", "speed {0} s" },
+            { "hud.start_shield", "shield {0} s" },
 
             { "hint.steer", "Swipe to steer" },
             { "tut.exit", "Leave your color and come back to grow your land." },
@@ -325,6 +394,10 @@ namespace PainterIO.Runtime
             { "results.caught_unknown", "The spark caught you {0} m from home." },
             { "results.territory_lost", "Your last piece of land was taken." },
             { "results.self_cross", "You crossed your own trail. The Safe self-crossing skill protects you from it." },
+            { "results.bomb", "Blown up by {0}'s bomb." },
+            { "results.bomb_unknown", "Blown up by a bomb." },
+            { "results.trail_cut", "Your trail was cut by {0}." },
+            { "results.trail_cut_unknown", "Your trail was cut." },
             { "results.time_up", "Time's up." },
             { "results.last_survivor", "Last survivor!" },
             { "results.conquest", "100% of the land conquered!" },
@@ -348,9 +421,9 @@ namespace PainterIO.Runtime
             { "results.stat.shields.other", "{0} shields" },
             { "results.replay", "PLAY AGAIN" },
             { "results.menu", "MENU" },
-            { "results.next_country", "NEXT COUNTRY" },
-            { "results.retry", "RETRY" },
-            { "results.return_map", "BACK TO MAP" },
+            { "results.next_country", "NEXT" },
+            { "results.retry", "PLAY AGAIN" },
+            { "results.return_map", "BACK" },
 
             { "pause.title", "Paused" },
             { "pause.resume", "RESUME" },
@@ -371,6 +444,12 @@ namespace PainterIO.Runtime
             // Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the texts of the skill tree screen (SkillTreeTexts).
             foreach (KeyValuePair<string, string> kv in SkillTreeTexts.Texts(French)) Fr[kv.Key] = kv.Value;
             foreach (KeyValuePair<string, string> kv in SkillTreeTexts.Texts(English)) En[kv.Key] = kv.Value;
+            // Ads (docs/ADS.md): the texts of the ad layer (AdTexts).
+            foreach (KeyValuePair<string, string> kv in AdTexts.Texts(French)) Fr[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, string> kv in AdTexts.Texts(English)) En[kv.Key] = kv.Value;
+            // Rule v2.6 (docs/BONUS_LEVEL_PLAN.md): the texts of the bonus level (BonusLevelTexts).
+            foreach (KeyValuePair<string, string> kv in BonusLevelTexts.Texts(French)) Fr[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, string> kv in BonusLevelTexts.Texts(English)) En[kv.Key] = kv.Value;
         }
 
         private static int languageOverride = -2;   // -2 not read yet, -1 none, else the "-lang fr|en" command-line value

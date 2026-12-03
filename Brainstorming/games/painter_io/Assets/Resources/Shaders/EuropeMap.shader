@@ -3,7 +3,8 @@
 // one material, its texture coming from a MaterialPropertyBlock). _Cutout = 1 discards texels with alpha < 0.5 (the
 // conquered medal). Land meshes carry TEXCOORD1 = (lift weight, rim weight): _Lift raises the vertices of weight 1 (the
 // top face, the top edge of the walls and the outline), so a selected country rises with its walls stretching up from
-// the sea; _Rim (a = strength) tints the walls gold toward that raised edge and the outline fully.
+// the sea; _Rim (a = strength) tints the walls gold toward that raised edge, with a pale hot band right under it, and
+// the outline fully (per pixel, so the band keeps its shape on a tall wall).
 Shader "PainterIO/EuropeMap"
 {
     Properties
@@ -53,6 +54,7 @@ Shader "PainterIO/EuropeMap"
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float3 color : COLOR;
+                float rim : TEXCOORD1;
             };
 
             Varyings Vert(Attributes input)
@@ -67,8 +69,8 @@ Shader "PainterIO/EuropeMap"
                 output.positionCS = TransformObjectToHClip(position);
                 output.uv = input.uv;
                 output.color = lerp(input.color.rgb, (0.91 + 0.09 * cos(phase) + 0.025 * sin(phase * 1.8)).xxx, _Wave) * _Tint.rgb;
-                // Selection: the walls (lift.y = 1) turn gold toward their raised top edge, the top outline fully.
-                output.color = lerp(output.color, _Rim.rgb, saturate(_Rim.a * input.lift.y * input.lift.x));
+                // Selection: 0 at the foot of a wall (and on the top face), _Rim.a at its raised top edge and on the outline.
+                output.rim = _Rim.a * input.lift.y * input.lift.x;
                 return output;
             }
 
@@ -77,7 +79,13 @@ Shader "PainterIO/EuropeMap"
                 half4 texel = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
                 UNITY_BRANCH
                 if (_Cutout > 0.5) clip(texel.a - 0.5);
-                return half4(texel.rgb * input.color, 1);
+                half3 color = texel.rgb * input.color;
+                // Selection: the walls turn gold from the sea up (eased, so most of the wall is lit) and end in a pale
+                // hot band under the raised edge; the outline, at full weight, is that pale color.
+                float w = saturate(input.rim);
+                color = lerp(color, _Rim.rgb, w * (2.0 - w));
+                color = lerp(color, half3(1.0, 0.97, 0.80), smoothstep(0.72, 1.0, w) * 0.9);
+                return half4(color, 1);
             }
             ENDHLSL
         }

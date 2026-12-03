@@ -9,6 +9,15 @@
 //              given back (0.3 for a red target, else it turns pink), z = 1 to darken toward the original brightness (0 for
 //              a yellow target: a darkened yellow reads olive)
 // The math runs in sRGB (as the preview), on top of the sprite's vertex color; whites and greys (highlights) never move.
+// Outline (2026-12-02, Liquid only: CharacterRecolor.OutlineFor; the Fire and Electric images carry their own contour):
+//   _Outline      x = 1 to draw it, y = opacity of the dark rim, z = strength of the light edge
+//   _OutlineSize  xy = rim width, zw = light edge width (texture uv)
+//   _OutlineColor the dark rim (a deep shade of the player's color, set with SetColor so it is linear in a linear project)
+// A dark tinted rim is drawn OUTSIDE the silhouette (the sprite alpha dilated by up to the rim width, three rings of taps,
+// solid near the body and fading outward) under the sprite, and a thin light edge lifts the body's own color just inside
+// the silhouette. Alpha below 0.1 counts as outside: the glassy translucent band along the liquid body's top edge (alpha
+// 0.18) is part of the body, keeps showing the background through it and gets no rim under it. Every tap uses
+// SAMPLE_TEXTURE2D_LOD (no gradient inside the branches; the body texture has no mipmaps anyway).
 Shader "PainterIO/CharacterRecolor"
 {
     Properties
@@ -17,6 +26,9 @@ Shader "PainterIO/CharacterRecolor"
         _Recolor ("Recolor", Float) = 0
         _Hues ("Source, target, window, direction", Vector) = (0.083, 0.5, 0.17, 1)
         _Shade ("Spread, lift, darken", Vector) = (1, 1, 1, 0)
+        _Outline ("Outline on, rim opacity, edge light", Vector) = (0, 0, 0, 0)
+        _OutlineSize ("Rim width uv, edge width uv", Vector) = (0, 0, 0, 0)
+        _OutlineColor ("Rim color", Color) = (0, 0, 0, 1)
         [HideInInspector] _PIO_ShaderId ("id", Float) = 1
     }
     SubShader
@@ -39,6 +51,9 @@ Shader "PainterIO/CharacterRecolor"
             float _Recolor;
             float4 _Hues;
             float4 _Shade;
+            float4 _Outline;
+            float4 _OutlineSize;
+            float4 _OutlineColor;
             float _PIO_ShaderId;
             CBUFFER_END
 
@@ -94,6 +109,58 @@ Shader "PainterIO/CharacterRecolor"
                 return lerp(rgb, saturate(shifted), wSat * wHue);
             }
 
+            static const float OutlineTwoPi = 6.28318530718;
+
+            // 1 where the sprite is part of the body (alpha 0.1 and more, the translucent glassy band included).
+            float Covered(float2 uv)
+            {
+                return saturate(SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 0).a * 10.0);
+            }
+
+            // Coverage of the dark rim at a pixel outside the body: 1 within a third of the rim width of the silhouette,
+            // 0.85 within two thirds, 0.45 within the full width, 0 beyond (bilinear taps soften each step).
+            float RimCoverage(float2 uv)
+            {
+                float nearHit = 0.0;
+                float midHit = 0.0;
+                float farHit = 0.0;
+                [unroll]
+                for (int i = 0; i < 8; i++)
+                {
+                    float s, c;
+                    sincos((i + 0.5) * (OutlineTwoPi / 8.0), s, c);
+                    float2 d = float2(c, s) * _OutlineSize.xy;
+                    nearHit = max(nearHit, Covered(uv + d * 0.34));
+                    midHit = max(midHit, Covered(uv + d * 0.67));
+                }
+                [unroll]
+                for (int j = 0; j < 12; j++)
+                {
+                    float s, c;
+                    sincos(j * (OutlineTwoPi / 12.0), s, c);
+                    farHit = max(farHit, Covered(uv + float2(c, s) * _OutlineSize.xy));
+                }
+                return max(nearHit, max(midHit * 0.85, farHit * 0.45));
+            }
+
+            // Strength of the light edge at a pixel of the body: 1 within half the edge width of the silhouette, 0.5 within
+            // the full width, 0 deeper inside.
+            float EdgeAmount(float2 uv)
+            {
+                float nearInside = 1.0;
+                float farInside = 1.0;
+                [unroll]
+                for (int i = 0; i < 8; i++)
+                {
+                    float s, c;
+                    sincos(i * (OutlineTwoPi / 8.0), s, c);
+                    float2 d = float2(c, s) * _OutlineSize.zw;
+                    nearInside = min(nearInside, Covered(uv + d * 0.5));
+                    farInside = min(farInside, Covered(uv + d));
+                }
+                return max(1.0 - nearInside, (1.0 - farInside) * 0.5);
+            }
+
             Varyings Vert(Attributes input)
             {
                 Varyings output;
@@ -116,7 +183,26 @@ Shader "PainterIO/CharacterRecolor"
                     rgb = SRGBToLinear(Recolor(LinearToSRGB(rgb)));
                 #endif
                 }
-                return half4(rgb, texel.a) * input.color;
+                float alpha = texel.a;
+                UNITY_BRANCH
+                if (_Outline.x > 0.5)
+                {
+                    float body = saturate(alpha * 10.0);
+                    if (body < 1.0)
+                    {
+                        // Outside the body: the sprite (nearly transparent here) over the dark rim.
+                        float rim = RimCoverage(input.uv) * saturate(_Outline.y) * (1.0 - body);
+                        float outA = alpha + rim * (1.0 - alpha);
+                        rgb = (rgb * alpha + _OutlineColor.rgb * rim * (1.0 - alpha)) / max(outA, 1.0e-4);
+                        alpha = outA;
+                    }
+                    else
+                    {
+                        // Inside the body: a thin light edge along the silhouette.
+                        rgb = lerp(rgb, float3(1.0, 1.0, 1.0), EdgeAmount(input.uv) * saturate(_Outline.z));
+                    }
+                }
+                return half4(rgb, alpha) * input.color;
             }
             ENDHLSL
         }

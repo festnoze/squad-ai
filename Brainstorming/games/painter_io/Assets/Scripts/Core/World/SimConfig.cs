@@ -3,10 +3,10 @@ using System;
 namespace PainterIO.Core
 {
     /// <summary>
-    /// Rule v1.5 (contract 29): what becomes of the pieces of a living player's territory that a transfer cut off from the
-    /// piece it keeps (SimConfig.SeveredTerritory).
+    /// Rule v1.5 (contract 29): what becomes of the pieces of a living player's domain that a transfer cut off from the
+    /// piece it keeps (SimConfig.SeveredDomain).
     /// </summary>
-    public enum SeveredTerritoryRule
+    public enum SeveredDomainRule
     {
         /// <summary>The pre-v1.5 behaviour: the victim keeps every piece (bit-identical to the simulation before v1.5).</summary>
         Off = 0,
@@ -18,21 +18,21 @@ namespace PainterIO.Core
 
     /// <summary>
     /// Rule v1.6 (contract 30, designer request "your domain must be one single domain"): what KillInheritance does when the
-    /// inherited land does not touch the killer's domain (SimConfig.InheritanceBridge). Only read when KillInheritance is
+    /// inherited domain does not touch the killer's domain (SimConfig.InheritanceBridge). Only read when KillInheritance is
     /// enabled with Share &gt; 0: classic rounds and the other trait sets never look at it.
     /// </summary>
     public enum InheritanceBridgeRule
     {
-        /// <summary>The pre-v1.6 behaviour: the inherited land stays an island (bit-identical to the simulation before v1.6).</summary>
+        /// <summary>The pre-v1.6 behaviour: the inherited domain stays an island (bit-identical to the simulation before v1.6).</summary>
         Off = 0,
         /// <summary>
         /// Single domain with a bridge (the default): the line of the kill (the killer's trail from its exit to the cut point
-        /// and the victim's trail from the cut point back to its land) becomes a band of territory that joins the inherited
-        /// land; whatever still stays apart is severed (neutral). Closures that would leave a detached part also take their
+        /// and the victim's trail from the cut point back to its domain) becomes a band of domain that joins the inherited
+        /// domain; whatever still stays apart is severed (neutral). Closures that would leave a detached part also take their
         /// trail footprint.
         /// </summary>
         Bridge = 1,
-        /// <summary>Single domain without the band: the killer keeps its anchor piece, inherited land apart from it is neutral.</summary>
+        /// <summary>Single domain without the band: the killer keeps its anchor piece, inherited domain apart from it is neutral.</summary>
         AnchorOnly = 2,
     }
 
@@ -48,7 +48,7 @@ namespace PainterIO.Core
         /// </summary>
         Off = 0,
         /// <summary>
-        /// The default: in every round type every living player's territory stays one 8-connected domain. A return whose
+        /// The default: in every round type every living player's domain stays one 8-connected domain. A return whose
         /// capture would leave the domain in pieces (a detached lasso pocket or region, a trail that joins two separate
         /// pieces) takes the band of its trail; whatever an own or simultaneous action still leaves apart is severed.
         /// </summary>
@@ -97,6 +97,7 @@ namespace PainterIO.Core
         public double HeadRadius = Tuning.HeadRadius;
         public double TrailHalfWidth = Tuning.TrailHalfWidth;
         public double HeadGrace = Tuning.HeadGrace;
+        /// <summary>R12: spark speed factor of the round. Rule v2.8: not read by the engine in a round with per-player skills (each player's PlayerSkills.SparkSpeedFactor, 0 = no spark).</summary>
         public double SparkSpeedFactor = Tuning.SparkSpeedFactor;
 
         // Round (R19).
@@ -145,22 +146,23 @@ namespace PainterIO.Core
         /// docs/BIOME_TRAITS.md 7.1 (kill-core, api addition): true (the default) = a spark runs at SparkSpeedFactor x
         /// PawnSpeed x the victim's SpeedMultiplier at the cut, so the brief's "1.8 fois la vitesse du pion" stays true with
         /// speed bonuses; false = always SparkSpeedFactor x PawnSpeed (a boosted player escapes more easily). Irrelevant
-        /// while every SpeedMultiplier is 1 (classic rounds, rounds without KillSpeedBoost).
+        /// while every SpeedMultiplier is 1 (classic rounds, rounds without KillSpeedBoost). Rule v2.8: read only in rounds
+        /// without per-player skills; with them the spark always follows the victim's speed (PlayerSparkSpeedOf).
         /// </summary>
         public bool SparkFollowsVictimSpeed = true;
 
         /// <summary>
         /// Rule v1.5 (contract 29, designer request "la partie dans laquelle l'ennemi n'est pas ne lui appartient plus"): when
-        /// a capture cuts a living rival's territory into separate pieces, the rival keeps only the piece where it is (its
+        /// a capture cuts a living rival's domain into separate pieces, the rival keeps only the piece where it is (its
         /// pawn's cell, or the cell it left home from while trailing; the largest piece when that cell is not in one) and
         /// the other pieces of that split become neutral (Neutral, the default) or the cutter's (Capturer). Off restores
         /// the pre-v1.5 behaviour exactly. A core rule, not a biome trait: "Regles classiques" keep it.
         /// </summary>
-        public SeveredTerritoryRule SeveredTerritory = SeveredTerritoryRule.Neutral;
+        public SeveredDomainRule SeveredDomain = SeveredDomainRule.Neutral;
 
         /// <summary>
-        /// Rule v1.6 (contract 30, KillInheritance path only): Bridge (default) keeps every living player's territory one
-        /// 8-connected domain in rounds with KillInheritance (Share &gt; 0) and joins the inherited land with the band of
+        /// Rule v1.6 (contract 30, KillInheritance path only): Bridge (default) keeps every living player's domain one
+        /// 8-connected domain in rounds with KillInheritance (Share &gt; 0) and joins the inherited domain with the band of
         /// the kill line; AnchorOnly keeps one domain without the band; Off restores the pre-v1.6 behaviour exactly.
         /// Ignored (and never read) without KillInheritance, so classic rounds and the other trait sets are unchanged.
         /// </summary>
@@ -175,11 +177,11 @@ namespace PainterIO.Core
         public double InheritanceBandHalfWidth = TraitDefaults.KillInheritanceBandHalfWidth;
 
         /// <summary>
-        /// Rule v1.8 (contract 32): On (default) keeps every living player's territory one 8-connected domain in every
+        /// Rule v1.8 (contract 32): On (default) keeps every living player's domain one 8-connected domain in every
         /// round type (classic and every trait set): a return whose capture would leave the domain in pieces takes the band
         /// of its trail (half width InheritanceBandHalfWidth plus the supercover raster of the trail), so the pieces become
         /// one domain; an own or simultaneous action that still leaves a part apart keeps the piece of the return cell and
-        /// severs the rest (neutral). Enemy-caused splits keep rule v1.5 (SeveredTerritory). With KillInheritance the v1.6
+        /// severs the rest (neutral). Enemy-caused splits keep rule v1.5 (SeveredDomain). With KillInheritance the v1.6
         /// bridge applies (InheritanceBridge Off then behaves as AnchorOnly). Off restores the pre-v1.8 behaviour exactly
         /// (the guarantee only on the KillInheritance path). Not hashed.
         /// </summary>
@@ -201,7 +203,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v2.0: how the lasso charge is earned while LassoEnabled. Rings (the default) is the pre-v2.0 ring on the field;
-        /// PerExit gives every player one charge at each exit from its territory and never spawns a ring.
+        /// PerExit gives every player one charge at each exit from its domain and never spawns a ring.
         /// </summary>
         public LassoMode LassoMode = LassoMode.Rings;
 
@@ -210,6 +212,15 @@ namespace PainterIO.Core
 
         /// <summary>Rule v2.0: the Shield field bonus (Enabled false by default).</summary>
         public BonusSpec ShieldBonus = new BonusSpec(false, TraitDefaults.BonusSpawnInterval, TraitDefaults.ShieldBonusDuration);
+
+        /// <summary>
+        /// Rule v2.5: the Bomb field bonus (Enabled false by default: bit-identical to the simulation before v2.5). Its
+        /// Duration is not used (a bomb has no lasting effect); the radius of its explosion is BombRadius.
+        /// </summary>
+        public BonusSpec BombBonus = new BonusSpec(false, TraitDefaults.BonusSpawnInterval, 0.0);
+
+        /// <summary>Rule v2.5: radius (u) of the explosion of a Bomb with global rules (per-player skills: the picker's PlayerSkills.BombRadius).</summary>
+        public double BombRadius = TraitDefaults.BombRadius;
 
         /// <summary>Rule v2.0: speed factor of a boosted player (a factor of the tick speed product, like Conduction). A constant, not a setting.</summary>
         public double BoostSpeedFactor = TraitDefaults.BoostSpeedFactor;
@@ -225,6 +236,12 @@ namespace PainterIO.Core
 
         /// <summary>Rule v2.0: every arena cell within this radius of a bonus spawn point must be neutral (u).</summary>
         public double BonusClearance = Tuning.RingClearance;
+
+        /// <summary>
+        /// Rule v2.6 (bonus level): pickup disc radius of a collectible item (a head picks it up within HeadRadius +
+        /// CollectibleRadius, the reach of a field bonus). Read only in rounds with SimSetup.Collectibles.
+        /// </summary>
+        public double CollectibleRadius = Tuning.RingRadius;
 
         /// <summary>
         /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): the skills of each participant, by player index. Null (the default)
@@ -273,21 +290,79 @@ namespace PainterIO.Core
             return (HeadRadius + TrailHalfWidth) * (s != null ? s.ContactScale : ContactScale);
         }
 
-        /// <summary>Rule v2.1: the speed factor of that player on its own land (its Conduction; the global trait when Skills is null).</summary>
+        /// <summary>Rule v2.1: the speed factor of that player on its own domain (its Conduction; the global trait when Skills is null).</summary>
         public double HomeSpeedFactorOf(int playerIndex)
         {
             PlayerSkills s = SkillsOf(playerIndex);
             return s != null ? s.HomeSpeedFactor : ConductionTrait.HomeSpeedFactorOf(Traits);
         }
 
+        /// <summary>
+        /// Rule v2.4: true when the pieces that player's capture cuts off a rival's domain become its own: the round's rule
+        /// is Capturer, or the rule is on (not Off) and that player has the severed capture skill.
+        /// </summary>
+        public bool SeveredToCutter(int cutterIndex)
+        {
+            if (SeveredDomain == SeveredDomainRule.Capturer) return true;
+            if (SeveredDomain == SeveredDomainRule.Off) return false;
+            PlayerSkills s = SkillsOf(cutterIndex);
+            return s != null && s.SeveredCapture;
+        }
+
+        /// <summary>Rule v2.4: the half width of the bands that player builds (its bridge skill, else InheritanceBandHalfWidth).</summary>
+        public double BandHalfWidthOf(int playerIndex)
+        {
+            PlayerSkills s = SkillsOf(playerIndex);
+            return s != null && s.BridgeHalfWidth > 0.0 ? s.BridgeHalfWidth : InheritanceBandHalfWidth;
+        }
+
+        /// <summary>
+        /// Rule v2.8 (contract 37): the spark factor of that player in this round, for readers (bots, HUD, tests): 0 = no
+        /// spark, a cut of its exposed trail eliminates it at once (EliminationCause.TrailCut); above 0 = the spark that
+        /// runs up its cut trail goes that many times its current speed. Skills null (a caller's config without per-player
+        /// skills): the round's SparkSpeedFactor. On a Simulation's config with global rules every entry holds the round's
+        /// factor (PlayerSkills.FromGlobal), so the answer is the same.
+        /// </summary>
+        public double SparkFactorOf(int playerIndex)
+        {
+            PlayerSkills s = SkillsOf(playerIndex);
+            return s != null ? s.SparkSpeedFactor : SparkSpeedFactor;
+        }
+
+        /// <summary>Rule v2.8: true when a cut of that player's exposed trail spawns a spark (SparkFactorOf &gt; 0), false = it dies at the cut.</summary>
+        public bool HasSparkOf(int playerIndex) => SparkFactorOf(playerIndex) > 0.0;
+
+        /// <summary>Rule v2.8: the speed factor of that player while its head is outside its own domain (1 = none; always 1 when Skills is null).</summary>
+        public double AwaySpeedFactorOf(int playerIndex)
+        {
+            PlayerSkills s = SkillsOf(playerIndex);
+            return s != null ? s.AwaySpeedFactor : 1.0;
+        }
+
+        /// <summary>
+        /// Rule v2.8: speed (u/s) of the spark spawned on that victim in a round WITH per-player skills, given the victim's
+        /// SpeedMultiplier (with its Boost) at the cut: SparkFactorOf(victim) x PawnSpeed x victimSpeedMultiplier x
+        /// AwaySpeedFactorOf(victim), i.e. the factor times the speed the victim runs at while trailing (a trailing head is
+        /// away from its domain; the bot difficulty pawn factor and the border ride never count, as for SparkSpeedOf). The
+        /// spark always follows the victim's speed here (SparkFollowsVictimSpeed is a rule of rounds without per-player
+        /// skills). 0 when the victim has no spark. Rounds without per-player skills use SparkSpeedOf.
+        /// </summary>
+        public double PlayerSparkSpeedOf(int victimIndex, double victimSpeedMultiplier)
+        {
+            return SparkFactorOf(victimIndex) * PawnSpeed * victimSpeedMultiplier * AwaySpeedFactorOf(victimIndex);
+        }
+
         /// <summary>The bonus configuration of a type.</summary>
-        public BonusSpec BonusOf(BonusType type) => type == BonusType.Boost ? BoostBonus : ShieldBonus;
+        public BonusSpec BonusOf(BonusType type) => type == BonusType.Boost ? BoostBonus : type == BonusType.Shield ? ShieldBonus : BombBonus;
 
         /// <summary>True when at least one field bonus is enabled.</summary>
-        public bool BonusesEnabled => BoostBonus.Enabled || ShieldBonus.Enabled;
+        public bool BonusesEnabled => BoostBonus.Enabled || ShieldBonus.Enabled || BombBonus.Enabled;
 
         /// <summary>Bonus pickup distance: HeadRadius + BonusRadius.</summary>
         public double BonusPickupRadius => HeadRadius + BonusRadius;
+
+        /// <summary>Rule v2.6: collectible pickup distance: HeadRadius + CollectibleRadius.</summary>
+        public double CollectiblePickupRadius => HeadRadius + CollectibleRadius;
 
         /// <summary>Tick duration in seconds.</summary>
         public double Dt => 1.0 / TickRate;

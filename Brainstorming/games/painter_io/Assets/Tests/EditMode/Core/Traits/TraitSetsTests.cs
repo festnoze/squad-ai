@@ -48,9 +48,9 @@ namespace PainterIO.Tests
             Assert.AreEqual(0, a.EventCapHits, "EventCapHits");
             counts.TryGetValue(SimEventType.Return, out int returns);
             Assert.That(returns, Is.GreaterThan(0), name + ": the round was played (returns happened)");
-            counts.TryGetValue(SimEventType.TerritoryGrew, out int grew);
-            if (traits.Has(TraitId.Propagation)) Assert.That(grew, Is.GreaterThan(0), name + ": Propagation grows territories");
-            else Assert.AreEqual(0, grew, name + ": TerritoryGrew only with Propagation");
+            counts.TryGetValue(SimEventType.DomainGrew, out int grew);
+            if (traits.Has(TraitId.Propagation)) Assert.That(grew, Is.GreaterThan(0), name + ": Propagation grows domains");
+            else Assert.AreEqual(0, grew, name + ": DomainGrew only with Propagation");
             TestContext.WriteLine(name + " [" + traits + "]: " + ticks + " ticks, end " + a.Result.Reason + " at "
                                   + TraitTestKit.F(a.Result.EndTime) + " s, returns " + returns + ", grew " + grew);
         }

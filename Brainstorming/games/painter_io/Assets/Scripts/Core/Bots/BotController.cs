@@ -7,12 +7,12 @@ namespace PainterIO.Core
     /// <summary>What a bot is currently doing (section 9). Exposed for tests, the probe and debug views (api addition).</summary>
     public enum BotMode
     {
-        Home,     // inside its land, following (or about to plan) an excursion plan
+        Home,     // inside its domain, following (or about to plan) an excursion plan
         Out,      // trailing, following the excursion plan [E + theta depth, side leg, R]
         Return,   // trailing, heading straight for NearestOwned (a return trigger fired)
         Attack,   // committed to an intercept point on an enemy trail (up to 1.5 s)
         Ring,     // going to take the ring
-        Idle,     // home and not planning (no valid plan, or not enough round time left): orbits inside its land
+        Idle,     // home and not planning (no valid plan, or not enough round time left): orbits inside its domain
     }
 
     /// <summary>
@@ -68,7 +68,7 @@ namespace PainterIO.Core
         private const double RestMax = 0.6;
         private const double AvoidRecentArc = 1.0;    // the last 1 u of trail never counts as a crossing to avoid
         private const double AvoidMaxDetour = 1.6;    // a detour may be at most this many times the direct distance (+2 u)
-        private const double AvoidDepth = 0.5;        // detour targets lie this far inside the own land
+        private const double AvoidDepth = 0.5;        // detour targets lie this far inside the own domain
         private const double EndOfRoundSlack = 2.0;    // section 9 round-time trigger constant
 
         /// <summary>
@@ -121,10 +121,10 @@ namespace PainterIO.Core
         private double jitter;
         private Vec2d idleCenter;
         private double restUntil;
-        private bool detourActive;          // steering to 'detour' instead of the own-land goal (no own-trail crossing)
+        private bool detourActive;          // steering to 'detour' instead of the own-domain goal (no own-trail crossing)
         private Vec2d detour;
 
-        // Excursion plan: plan[0 .. returnIndex - 1] are excursion points, plan[returnIndex] is R (inside own land).
+        // Excursion plan: plan[0 .. returnIndex - 1] are excursion points, plan[returnIndex] is R (inside own domain).
         private readonly Vec2d[] plan = new Vec2d[8];
         private int planCount, planIndex, returnIndex;
         private Vec2d planSide;
@@ -139,7 +139,7 @@ namespace PainterIO.Core
 
         // Rule v1.6 (contract 30): PlayerState.InheritanceBridges seen at the last decision; when it grows while the bot is
         // trailing, the closure target R of its plan is re-picked as the nearest own cell (the domain now includes the band
-        // and the inherited land). Never changes in rounds without the single-domain rule.
+        // and the inherited domain). Never changes in rounds without the single-domain rule.
         private int seenBridges;
         private bool retargetReturn;
 
@@ -293,7 +293,7 @@ namespace PainterIO.Core
             TrackEnemies();
             if (me.InheritanceBridges != seenBridges)
             {
-                // Rule v1.6: an inheritance bridge joined the land of a victim to this bot's domain. Every own cell is home:
+                // Rule v1.6: an inheritance bridge joined the domain of a victim to this bot's domain. Every own cell is home:
                 // the leg to R will aim at the nearest one (and Return mode already does, NearestOwned).
                 seenBridges = me.InheritanceBridges;
                 retargetReturn = trailing;
@@ -307,7 +307,7 @@ namespace PainterIO.Core
                 retargetReturn = false;
                 if (Mode == BotMode.Out || Mode == BotMode.Return)
                 {
-                    // Back home: dwell a moment, heading into the land, before the next plan.
+                    // Back home: dwell a moment, heading into the domain, before the next plan.
                     Mode = BotMode.Home;
                     ClearPlan();
                     restUntil = t + rng.Range(RestMin, RestMax);
@@ -315,7 +315,7 @@ namespace PainterIO.Core
             }
             else if (Mode == BotMode.Home || Mode == BotMode.Idle)
             {
-                // The planned exit happened, or the land under the head was taken (R9): follow the plan if any.
+                // The planned exit happened, or the domain under the head was taken (R9): follow the plan if any.
                 if (PlanRemaining) Mode = BotMode.Out;
                 else EnterReturn();
             }
@@ -487,8 +487,8 @@ namespace PainterIO.Core
         }
 
         /// <summary>
-        /// Section 9 "avoid crossing own trail when uncharged". When the straight path from the head to an own-land goal
-        /// crosses an older part of the own trail (an uncharged crossing loop-erases the capture, R8), returns an own-land
+        /// Section 9 "avoid crossing own trail when uncharged". When the straight path from the head to an own-domain goal
+        /// crosses an older part of the own trail (an uncharged crossing loop-erases the capture, R8), returns an own-domain
         /// entry point found by rays fanned around the goal direction (GridRaster.FirstEntry, smallest angular offset first)
         /// whose straight path crosses nothing, within AvoidMaxDetour times the direct distance + 2 u. False when no
         /// detour is needed or none exists (the bot then keeps the straight way).
@@ -616,7 +616,7 @@ namespace PainterIO.Core
                 double budget;
                 if (homeFactor != 1.0 && !outside)
                 {
-                    // Conduction: the transit from the head to E runs on own land at PawnSpeed x factor.
+                    // Conduction: the transit from the head to E runs on own domain at PawnSpeed x factor.
                     budget = (c.RoundDuration - EndOfRoundSlack - t - transit / (speed * homeFactor)) * speed;
                 }
                 else budget = (c.RoundDuration - EndOfRoundSlack - t) * speed - transit;
@@ -625,7 +625,7 @@ namespace PainterIO.Core
                 double wid = dep * widthFactor;
 
                 Vec2d p1 = planArena.ClampInside(e + dir * dep);
-                if (g.OwnerAt(p1) == myId) continue;   // the sector beyond E is own land after all (hole, clamp)
+                if (g.OwnerAt(p1) == myId) continue;   // the sector beyond E is own domain after all (hole, clamp)
                 Vec2d p2 = planArena.ClampInside(p1 + side * wid);
                 Vec2d r = ReturnPoint(g, e, dir, p2);
 
@@ -649,7 +649,7 @@ namespace PainterIO.Core
         private readonly double[] leftScratch = new double[8];
         private readonly double[] rightScratch = new double[8];
 
-        /// <summary>R = E - theta * 1 (1 u inside own land), or the nearest own cell pushed 1 u deeper when that is not own.</summary>
+        /// <summary>R = E - theta * 1 (1 u inside own domain), or the nearest own cell pushed 1 u deeper when that is not own.</summary>
         private Vec2d ReturnPoint(OwnerGrid g, Vec2d e, Vec2d dir, Vec2d from)
         {
             Vec2d r = planArena.ClampInside(e - dir * 1.0);
@@ -666,7 +666,7 @@ namespace PainterIO.Core
             return g.OwnerAt(deeper) == myId ? deeper : owned;
         }
 
-        /// <summary>Skips every excursion point (not R) that has become own territory (section 9).</summary>
+        /// <summary>Skips every excursion point (not R) that has become own domain (section 9).</summary>
         private void SkipOwnedExcursionPoints()
         {
             OwnerGrid g = view.Grid;
@@ -702,7 +702,7 @@ namespace PainterIO.Core
             }
             else if (retargetReturn && planIndex == returnIndex)
             {
-                // Rule v1.6: after a bridge, close into the nearest own cell (band or inherited land included).
+                // Rule v1.6: after a bridge, close into the nearest own cell (band or inherited domain included).
                 plan[returnIndex] = DeeperOwned(g, me.Pos, me.Pos, plan[returnIndex]);
                 retargetReturn = false;
             }
@@ -806,7 +806,7 @@ namespace PainterIO.Core
                 double value = 1.0;
                 if (inheritShare > 0.0 && foundLethal >= 0.0 && !memory[i].LethalDrawn)
                 {
-                    // KillInheritance (7.2): the lethal cut also brings the victim's land; prefer the most valuable victim,
+                    // KillInheritance (7.2): the lethal cut also brings the victim's domain; prefer the most valuable victim,
                     // then the largest s_k.
                     value = 1.0 + inheritShare * view.Grid.CountOf(pv.Id) / Math.Max(1.0, myCells);
                     takeLethal = lethalVictim < 0 || value > lethalValue || (value == lethalValue && foundLethal > lethalS);
@@ -846,7 +846,7 @@ namespace PainterIO.Core
         /// <summary>
         /// Travel time to an intercept point under the round's traits (classic rounds never call it). ArcReach: the cut
         /// happens reachBonus earlier along the approach. Conduction: while the bot is home, the part of the straight way
-        /// that stays on its own land (up to the first non-own cell, GridRaster.FirstEntry) is covered at PawnSpeed x
+        /// that stays on its own domain (up to the first non-own cell, GridRaster.FirstEntry) is covered at PawnSpeed x
         /// factor, the rest at PawnSpeed (docs/BIOME_TRAITS.md section 4).
         /// </summary>
         private double InterceptTime(PlayerState me, Vec2d point, double dist, double v)
@@ -858,7 +858,7 @@ namespace PainterIO.Core
         /// Seconds the player's head needs to bring point within cut contact along a straight line, turning ignored, under
         /// the round's traits (api addition, docs/BIOME_TRAITS.md section 4): distance / PawnSpeed in classic rounds;
         /// ArcReach shortens the approach by ContactRadius - (HeadRadius + TrailHalfWidth); with Conduction a home player
-        /// covers the part of the way that stays on its own land at SimView.HomeSpeed; every speed is multiplied by the
+        /// covers the part of the way that stays on its own domain at SimView.HomeSpeed; every speed is multiplied by the
         /// player's SpeedMultiplier (KillSpeedBoost, docs/BIOME_TRAITS.md 7.1).
         /// </summary>
         public static double InterceptTravelTime(SimView view, int playerIndex, Vec2d point)

@@ -46,7 +46,7 @@ namespace PainterIO.Tests
         // Player 0 owns [-12, 0] x [-4, 4], [0.125, 4] x [-4, 4] and the bridge [-12, 4] x [4, 6]: a one-cell neutral
         // column x in [0, 0.125] open only at the bottom. The head goes East on y = H from x = -0.83: it exits at x = 0
         // and returns at x = 0.125, both inside tick 4 at 30 Hz. The trail cell closes the upper column (31 cells
-        // enclosed by own territory + trail, plus the trail cell as rim): exactly 32 cells, the lower column stays neutral.
+        // enclosed by own domain + trail, plus the trail cell as rim): exactly 32 cells, the lower column stays neutral.
         private static Simulation BuildGapColumn(int rate)
         {
             var b = new SimBuilder(rate);
@@ -232,7 +232,7 @@ namespace PainterIO.Tests
                 Assert.AreEqual(0, log.Count(SimEventType.SparkCaught), at + "the return wins the tie");
                 Assert.IsTrue(sim.Players[0].Alive, at + "saved");
                 Assert.AreEqual(RoundEndReason.TimeUp, sim.Result.Reason, at + "time up");
-                Assert.AreEqual(6144, sim.Result.FinalCells[0], at + "saved and ranked on its unchanged territory");
+                Assert.AreEqual(6144, sim.Result.FinalCells[0], at + "saved and ranked on its unchanged domain");
                 Assert.AreEqual(new[] { 1, 2 }, sim.Result.Ranks, at + "ranks: alive, so ranked by cells (not as eliminated)");
             });
         }
@@ -270,7 +270,7 @@ namespace PainterIO.Tests
             RunUntilTime(sim, 3.0);
 
             SimEvent elim = log.Single(SimEventType.Eliminated, pb);
-            Assert.AreEqual(EliminationCause.TerritoryLost, elim.Cause, "R9: zero cells eliminates even while trailing");
+            Assert.AreEqual(EliminationCause.DomainLost, elim.Cause, "R9: zero cells eliminates even while trailing");
             Assert.AreEqual(0, elim.Other, "Other = the returning player that took the last cells");
             Assert.That(elim.Time, Is.EqualTo(ReturnA).Within(1e-9));
             Assert.AreEqual(0, log.Count(SimEventType.SparkCaught), "the spark died with its victim\n" + log.Dump());
@@ -279,7 +279,7 @@ namespace PainterIO.Tests
             Assert.IsNull(vb.Spark);
             Assert.IsTrue(vb.Trail.IsEmpty);
             Assert.AreEqual(bStart, vb.FinalCells, "FinalCells = cells held just before the capture");
-            Assert.AreEqual(0, sim.Players[pc].Kills, "a TerritoryLost elimination credits no spark kill");
+            Assert.AreEqual(0, sim.Players[pc].Kills, "a DomainLost elimination credits no spark kill");
             Assert.AreEqual(3, sim.RankOf(pb), "1 + two players alive after its group");
             Assert.IsFalse(sim.Ended);
         }
@@ -287,7 +287,7 @@ namespace PainterIO.Tests
         [Test]
         public void R19_SimultaneousEliminationsOfDifferentCausesShareARankAndTheLastOneStandingWins()
         {
-            // A's return takes all of B's cells (B is home: TerritoryStolen, Exit, then TerritoryLost) at the very
+            // A's return takes all of B's cells (B is home: DomainStolen, Exit, then DomainLost) at the very
             // instant C's spark catches C (root eps before the return, so its candidate falls on the return).
             var b = new SimBuilder(60);
             AddReturningA(b);
@@ -305,10 +305,10 @@ namespace PainterIO.Tests
             Assert.AreEqual(RoundEndReason.LastSurvivor, sim.Result.Reason);
             SimEvent eb = log.Single(SimEventType.Eliminated, pb);
             SimEvent ec = log.Single(SimEventType.Eliminated, pc);
-            Assert.AreEqual(EliminationCause.TerritoryLost, eb.Cause);
+            Assert.AreEqual(EliminationCause.DomainLost, eb.Cause);
             Assert.AreEqual(EliminationCause.Spark, ec.Cause);
             Assert.AreEqual(sim.Players[pb].EliminatedAt, sim.Players[pc].EliminatedAt, "same group, same instant");
-            Assert.AreEqual(1, log.Count(SimEventType.TerritoryStolen, pb), "B was home on a stolen cell");
+            Assert.AreEqual(1, log.Count(SimEventType.DomainStolen, pb), "B was home on a stolen cell");
             Assert.AreEqual(new[] { 1, 2, 2 }, sim.Result.Ranks, "eliminated at the same instant share a rank");
             Assert.AreEqual(new List<int> { 0 }, sim.Result.Winners);
             Assert.AreEqual(bStart, sim.Result.FinalCells[pb]);
@@ -451,10 +451,10 @@ namespace PainterIO.Tests
         }
 
         // R4 / R1 / R8: an excursion that slides along the East wall while trailing, then returns. The trail stays in the
-        // inset shape, the capture is only the region between trail and territory (C3 at the Simulation level), and the
+        // inset shape, the capture is only the region between trail and domain (C3 at the Simulation level), and the
         // outer rim band stays neutral (R1).
         [Test]
-        public void R4_SlideAlongTheWallWhileTrailingCapturesOnlyTheRegionBetweenTrailAndTerritory()
+        public void R4_SlideAlongTheWallWhileTrailingCapturesOnlyTheRegionBetweenTrailAndDomain()
         {
             var b = new SimBuilder(60);
             b.AddRect(20, -4, 26, 10, V(24 + H, H), East,
@@ -480,7 +480,7 @@ namespace PainterIO.Tests
             Assert.That(yTop, Is.EqualTo(H + 6.0 * (2.5 - 1.5)).Within(0.11), "slid about 6 u");
             double area = (wallX - 26.0) * (yTop - H);
             double cells = area / (0.125 * 0.125);
-            Assert.That(ret.Cells.Length, Is.GreaterThanOrEqualTo((int)(cells * 0.97)), "region between trail and territory");
+            Assert.That(ret.Cells.Length, Is.GreaterThanOrEqualTo((int)(cells * 0.97)), "region between trail and domain");
             Assert.That(ret.Cells.Length, Is.LessThanOrEqualTo((int)(cells * 1.10)), "nothing else (no map painting)");
             Assert.AreEqual(OwnerGrid.Neutral, OwnerAt(sim, 31.9, 3.0), "R1: the rim band stays neutral");
             Assert.AreEqual(OwnerGrid.Neutral, OwnerAt(sim, 29.0, -2.0), "below the excursion: untouched");
@@ -520,7 +520,7 @@ namespace PainterIO.Tests
                 double s = 7 + H + SparkSpeed * (tRet - tCut);
                 Assert.That(ret.Margin, Is.EqualTo((l - s) / SparkSpeed).Within(1e-9), at + "margin");
                 Assert.AreEqual(0, ret.Cells.Length, at + "contract 24: saved but captures nothing");
-                Assert.AreEqual(12 * 8 * 64, sim.Grid.CountOf(1), at + "territory unchanged");
+                Assert.AreEqual(12 * 8 * 64, sim.Grid.CountOf(1), at + "domain unchanged");
             });
         }
 
@@ -576,7 +576,7 @@ namespace PainterIO.Tests
             });
         }
 
-        // R10: an attacker cuts whether it is home or trailing. The victim's trail crosses the attacker's territory; the
+        // R10: an attacker cuts whether it is home or trailing. The victim's trail crosses the attacker's domain; the
         // attacker, moving inside its own color, touches it there.
         [Test]
         public void R10_AnAttackerStandingOnItsOwnColorCutsATrailCrossingIt()
@@ -675,7 +675,7 @@ namespace PainterIO.Tests
         public void R18_PocketCellsClaimedByASimultaneousReturnKeepTheirPreviousOwner()
         {
             var b = new SimBuilder(60);
-            // Rule v1.8 (contract 32): the synthetic pocket lies far from A's land and trail (a real pocket always lies on
+            // Rule v1.8 (contract 32): the synthetic pocket lies far from A's domain and trail (a real pocket always lies on
             // the trail), so the single-domain rule would sever it as an island; this test is about R18, so it runs with
             // the pre-v1.8 rules.
             b.Config.SingleDomain = SingleDomainRule.Off;
@@ -708,7 +708,7 @@ namespace PainterIO.Tests
 
         // ------------------------------------------------------------------------------------------------------------
         // R18b both ways: two simultaneous returns where each capture contains the other's return cell. Both get their
-        // capture, both lose the cell they stand on to the other, both restart an exit at their head (TerritoryStolen,
+        // capture, both lose the cell they stand on to the other, both restart an exit at their head (DomainStolen,
         // Other = the taker) and must reach their CURRENT color; the doubly claimed gap stays neutral.
 
         [Test]
@@ -729,19 +729,19 @@ namespace PainterIO.Tests
             Assert.That(ra.Time, Is.EqualTo(tr).Within(1e-9));
             Assert.AreEqual(ra.Time, rb.Time, "simultaneous");
             Assert.AreEqual(0, log.Count(SimEventType.Cut), "no head came near an exposed trail");
-            SimEvent sa = log.Single(SimEventType.TerritoryStolen, 0), sb = log.Single(SimEventType.TerritoryStolen, 1);
+            SimEvent sa = log.Single(SimEventType.DomainStolen, 0), sb = log.Single(SimEventType.DomainStolen, 1);
             Assert.AreEqual(1, sa.Other, "B took A's return cell");
             Assert.AreEqual(0, sb.Other, "A took B's return cell");
             Assert.AreEqual(2, OwnerAt(sim, -1 - H, -1 + H), "A's return cell now B's");
             Assert.AreEqual(1, OwnerAt(sim, 1 + H, 1 + H), "B's return cell now A's");
             Assert.AreEqual(OwnerGrid.Neutral, OwnerAt(sim, 0.0, 0.5), "gap claimed by both stays neutral");
-            Assert.AreEqual(1, OwnerAt(sim, 2.0, 2.0), "B's land taken by A only");
-            Assert.AreEqual(2, OwnerAt(sim, -2.0, -2.0), "A's land taken by B only");
+            Assert.AreEqual(1, OwnerAt(sim, 2.0, 2.0), "B's domain taken by A only");
+            Assert.AreEqual(2, OwnerAt(sim, -2.0, -2.0), "A's domain taken by B only");
             Assert.That(ra.Cells.Length, Is.GreaterThan(200), "A got the rest of its capture");
             Assert.That(rb.Cells.Length, Is.GreaterThan(200), "B got the rest of its capture");
             Assert.IsFalse(sim.Players[0].Home || sim.Players[1].Home, "both trailing again");
             Assert.AreEqual(2, log.Count(SimEventType.Exit), "one new exit each, at the head");
-            // A crosses B's new land (x down to -3.0625, B's rim column) and finds its own color at x = -3.125; B mirrors
+            // A crosses B's new domain (x down to -3.0625, B's rim column) and finds its own color at x = -3.125; B mirrors
             // it at x = 3.125: second returns at tr + 2.125 / 6, not on the stolen cells.
             RunUntilTime(sim, 0.6);
             Assert.AreEqual(2, log.Count(SimEventType.Return, 0), "A reached its current color again\n" + log.Dump());
@@ -752,7 +752,7 @@ namespace PainterIO.Tests
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // R5 / GR-Edge at the Simulation level (A2 emulated it): ticks that end exactly on the territory edge give
+        // R5 / GR-Edge at the Simulation level (A2 emulated it): ticks that end exactly on the domain edge give
         // exactly one Exit at the edge time and, coming back, exactly one Return; the back-and-forth line captures 0.
 
         [Test]
@@ -880,7 +880,7 @@ namespace PainterIO.Tests
         // every notch, about 34 Hz (the old version of this test, on a hand-painted notched edge, counted 67 pairs in 2 s,
         // each one a Captures++ and a CaptureSolver call). With the 8-adjacency Rim the capture contains the whole
         // staircase, so gliding along a diagonal edge the player really captured stays on own cells: no Exit, no Return.
-        // Non-vacuity: the same glide over the same territory with the D1 cells set back to neutral (exactly what the
+        // Non-vacuity: the same glide over the same domain with the D1 cells set back to neutral (exactly what the
         // 4-adjacency Rim produced) still flickers, and with D2 those empty Returns leave Captures unchanged.
 
         /// <summary>
@@ -923,7 +923,7 @@ namespace PainterIO.Tests
             AssertNear(V(0, H), exit.Point, 1e-9, "trip 1 exits at the junction");
             Assert.That(ret.Cells.Length, Is.GreaterThan(1500), "trip 1 captures the region between trail and rectangle");
             Assert.IsTrue(sim.Players[0].Home);
-            int territory = sim.Grid.CountOf(1);
+            int domain = sim.Grid.CountOf(1);
 
             // The D1 cells of that capture: trail cells captured as Rim with no 4-neighbour in the Interior.
             var outline = new List<Vec2d>(lastTrail);
@@ -944,16 +944,16 @@ namespace PainterIO.Tests
             Assert.That(d1Cells.Count, Is.GreaterThan(30), "the outer staircase diagonal of the 45-degree leg");
             foreach (int idx in d1Cells) Assert.AreEqual(1, sim.Grid.Cells[idx], "D1: the stair cell " + idx + " is captured");
 
-            // The glide along the captured diagonal edge: no Exit, no Return, territory unchanged.
+            // The glide along the captured diagonal edge: no Exit, no Return, domain unchanged.
             int eventsBefore = log.All.Count;
-            RunUntilTime(sim, GlideEnd, true, s => Assert.AreEqual(territory, s.Grid.CountOf(1), "territory unchanged during the glide"));
+            RunUntilTime(sim, GlideEnd, true, s => Assert.AreEqual(domain, s.Grid.CountOf(1), "domain unchanged during the glide"));
             Assert.That(sim.Players[0].Pos.X, Is.InRange(4.8, 4.9), "glided 6.4 u along the edge, short of the tip");
             Assert.That(sim.Players[0].Pos.Y - sim.Players[0].Pos.X, Is.EqualTo(H).Within(1e-9), "on the line of the captured leg");
             Assert.AreEqual(eventsBefore, log.All.Count, "no event during the glide:\n" + log.Dump());
             Assert.IsTrue(sim.Players[0].Home);
             Assert.AreEqual(1, sim.Players[0].Captures);
 
-            // Legacy replay: the same run with the D1 cells set back to neutral just before the glide (the territory of
+            // Legacy replay: the same run with the D1 cells set back to neutral just before the glide (the domain of
             // the former 4-adjacency Rim). The glide crosses those notches: empty Exit / Return pairs, harmless.
             Simulation legacy = BuildDiagonalGlide(s =>
             {
@@ -962,8 +962,8 @@ namespace PainterIO.Tests
             });
             var legacyLog = new EventLog(legacy);
             RunUntilTime(legacy, GlideStart + 1e-3);
-            int legacyTerritory = legacy.Grid.CountOf(1);
-            Assert.AreEqual(territory - d1Cells.Count, legacyTerritory, "the notched territory of the 4-adjacency Rim");
+            int legacyDomain = legacy.Grid.CountOf(1);
+            Assert.AreEqual(domain - d1Cells.Count, legacyDomain, "the notched domain of the 4-adjacency Rim");
             int legacyEventsBefore = legacyLog.All.Count;
             RunUntilTime(legacy, GlideEnd);
             int flickers = 0;
@@ -978,14 +978,14 @@ namespace PainterIO.Tests
                                   + flickers + " pairs in " + (GlideEnd - GlideStart) + " s over the same edge notched as the "
                                   + "4-adjacency Rim left it (" + d1Cells.Count + " notch cells)");
             Assert.That(flickers, Is.GreaterThan(20), "the glide does cross the legacy notches (one pair per cell column)");
-            Assert.AreEqual(legacyTerritory, legacy.Grid.CountOf(1), "flickers change no owner");
+            Assert.AreEqual(legacyDomain, legacy.Grid.CountOf(1), "flickers change no owner");
             Assert.AreEqual(1, legacy.Players[0].Captures, "D2: empty Returns do not count as captures");
             Assert.AreEqual(0, legacyLog.Count(SimEventType.Cut), "never exposed");
         }
 
         // ------------------------------------------------------------------------------------------------------------
         // Property fuzz (determinism, invariants, counters, ranking): random roaming players with real turn rates, rings
-        // and lassos, many cuts, chases, captures of rival land and eliminations. 60 Hz only (scripted with SimView).
+        // and lassos, many cuts, chases, captures of rival domain and eliminations. 60 Hz only (scripted with SimView).
 
         /// <summary>Deterministic roaming controller: wanders out, curls when charged, heads home, reacts to its spark.</summary>
         private sealed class RoamController : IController

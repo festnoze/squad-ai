@@ -215,7 +215,7 @@ namespace PainterIO.Runtime
             return t;
         }
 
-        /// <summary>A navy outline (four offset copies), for texts drawn over a puddle of their own color.</summary>
+        /// <summary>A navy outline (four offset copies), for texts drawn over a domain of their own color.</summary>
         public static Outline AddOutline(GameObject go, float distance, float alpha)
         {
             var o = go.AddComponent<Outline>();
@@ -226,7 +226,7 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// A primary pill button that stays readable over a puddle of its own color: navy drop shadow, light rim, the
+        /// A primary pill button that stays readable over a domain of its own color: navy drop shadow, light rim, the
         /// colored face, a soft gloss band on its upper part and the label. Returns the container (scale it to pulse).
         /// </summary>
         public static RectTransform PrimaryButton(Transform parent, string name, Vector2 size, Color fill, int fontSize,

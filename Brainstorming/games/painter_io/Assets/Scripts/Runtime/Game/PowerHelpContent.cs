@@ -44,6 +44,9 @@ namespace PainterIO.Runtime
                 case PowerIds.ShieldBonus:
                     return fr ? "Un bonus apparaît sur le terrain, pour tout le monde : le premier qui le touche, toi ou un adversaire, protège temporairement son fil des coupures. Il éteint une étincelle en cours, mais la boucle déjà coupée reste perdue."
                               : "A pickup appears on the field, for everyone: the first to touch it, you or an opponent, temporarily protects their trail from cuts. It extinguishes an active spark, but an already cut loop remains lost.";
+                case PowerIds.BombBonus:
+                    return fr ? "Une bombe apparaît sur le terrain, pour tout le monde : la première tête qui l'atteint, la tienne ou celle d'un adversaire, la déclenche. Un cercle grandit autour d'elle : chaque rival dont la tête est dans le cercle est éliminé et le disque devient le terrain de celui qui l'a déclenchée. Un bouclier actif protège de l'explosion. Son délai d'apparition et son rayon, la puissance de la bombe, sont réglables."
+                              : "A bomb appears on the field, for everyone: the first head to reach it, yours or an opponent's, sets it off. A circle grows around it: every rival whose head is inside is eliminated and the disc becomes the land of whoever set it off. An active shield protects from the blast. Its spawn interval and its radius, the power of the bomb, are adjustable.";
                 case PowerIds.SelfCross:
                     return fr ? "Activé, tu peux recroiser ton propre fil sans mourir. Désactivé, ce croisement t'élimine immédiatement et le lasso devient indisponible."
                               : "When on, you can cross your own trail safely. When off, crossing it eliminates you immediately and the lasso is unavailable.";
@@ -56,7 +59,7 @@ namespace PainterIO.Runtime
                 case PowerIds.BorderRide:
                     return fr ? "Longe la frontière de l'arène : après le délai réglé, tu accélères et suis le bord. L'accélération cesse si une étincelle te poursuit."
                               : "Follow the arena boundary: after the configured delay you accelerate and follow the edge. The acceleration stops while a spark is chasing you.";
-                case PowerIds.SeveredTerritory:
+                case PowerIds.SeveredDomain:
                     return fr ? "Quand une capture coupe un territoire adverse en morceaux, choisis le devenir des morceaux séparés : neutres, attribués au preneur ou conservés par leur propriétaire."
                               : "When a capture splits an opponent's territory, choose what happens to the separated pieces: neutral, given to the capturer, or kept by their owner.";
                 case PowerIds.BridgeBand:

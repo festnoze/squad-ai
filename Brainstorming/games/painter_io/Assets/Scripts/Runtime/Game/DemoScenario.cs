@@ -11,15 +11,15 @@
 //
 // The story under rule v1.4 (contract 24: a chased return survives but captures nothing). Player 0 is the human (coral),
 // 1 the rival (teal), 2 and 3 the cutters (saffron and lilac):
-// 1. Clean capture: the human leaves its puddle to the south, draws a loop to the south-west and comes home unchased: the
+// 1. Clean capture: the human leaves its domain to the south, draws a loop to the south-west and comes home unchased: the
 //    loop is captured and fills in (ThreadOut, MidFill).
-// 2. Saved chase: the human crosses its puddle, leaves it to the north and draws a big loop to the west. The first cutter
-//    leaves its puddle, touches the loop near its origin and turns back home. The spark starts far behind the head: the
+// 2. Saved chase: the human crosses its domain, leaves it to the north and draws a big loop to the west. The first cutter
+//    leaves its domain, touches the loop near its origin and turns back home. The spark starts far behind the head: the
 //    human gets home in time, survives and captures nothing; the thread and the droplets evaporate (CutDroplets,
 //    SavedReturn).
-// 3. Pocket: the human crosses its puddle and leaves it to the east, over the rival's puddle that lies next to it. A
+// 3. Pocket: the human crosses its domain and leaves it to the east, over the rival's domain that lies next to it. A
 //    BeforeTick hook gives it a lasso charge; it curls a loop that crosses its own trail: a pending pocket next to its own
-//    puddle and over the rival's (PocketPending).
+//    domain and over the rival's (PocketPending).
 // 4. Fatal cut: the human heads east, away from home; the second cutter touches the trail right behind the head and the
 //    spark catches it (Caught).
 using System;
@@ -50,7 +50,7 @@ namespace PainterIO.Runtime
         public const long CutDroplets = 421;
         /// <summary>Phase 2: just after the saved chased return (no capture): the thread and the droplets evaporate.</summary>
         public const long SavedReturn = 504;
-        /// <summary>Phase 3: the pending lasso pocket is drawn next to the human's puddle and over the rival's.</summary>
+        /// <summary>Phase 3: the pending lasso pocket is drawn next to the human's domain and over the rival's.</summary>
         public const long PocketPending = 732;
         /// <summary>Phase 4: the spark has caught the human (splash in flight).</summary>
         public const long Caught = 836;
@@ -92,7 +92,7 @@ namespace PainterIO.Runtime
             new Vec2d(-3.0, -1.0), new Vec2d(-2.6, 2.5), new Vec2d(-3.2, 5.8),
             new Vec2d(-5.5, 8.2), new Vec2d(-8.6, 7.8), new Vec2d(-10.2, 4.5), new Vec2d(-9.0, 0.8),
             new Vec2d(-6.6, -1.6), new Vec2d(-4.5, -3.4), new Vec2d(-2.8, -4.4),
-            // Phase 3: east over the rival's puddle, lasso pocket.
+            // Phase 3: east over the rival's domain, lasso pocket.
             new Vec2d(0.0, -4.3), new Vec2d(3.0, -4.2), new Vec2d(5.3, -4.4), new Vec2d(5.8, -6.0), new Vec2d(4.5, -7.2),
             new Vec2d(2.2, -7.2), new Vec2d(1.4, -5.8), new Vec2d(1.4, -3.0), new Vec2d(1.8, -1.0),
             // Phase 4: away from home, fatal cut.
@@ -123,7 +123,7 @@ namespace PainterIO.Runtime
             return config;
         }
 
-        /// <summary>Start positions, headings and territories (the human is player 0). names may be null.</summary>
+        /// <summary>Start positions, headings and domains (the human is player 0). names may be null.</summary>
         public static SimSetup CreateSetup(string[] names = null)
         {
             return new SimSetup
@@ -131,7 +131,7 @@ namespace PainterIO.Runtime
                 PlayerCount = PlayerCount,
                 StartPositions = new[] { HumanHome, RivalOrbit + new Vec2d(1.5, 0.0), FirstCutterHome, SecondCutterHome },
                 StartHeadings = new[] { -Math.PI * 0.5, Math.PI * 0.5, Math.PI, Math.PI },
-                Territory = PaintTerritories,
+                Domain = PaintDomains,
                 Names = names,
                 HumanIndex = Human,
             };
@@ -217,7 +217,7 @@ namespace PainterIO.Runtime
             if (sim.Tick == ChargeTick && sim.Players[Human].Alive) sim.DebugSetCharged(Human, true);
         }
 
-        private static void PaintTerritories(OwnerGrid g)
+        private static void PaintDomains(OwnerGrid g)
         {
             g.FillDisc(HumanHome, DiscRadius, (byte)(Human + 1));
             g.FillDisc(RivalHome, DiscRadius, (byte)(Rival + 1));
@@ -268,7 +268,7 @@ namespace PainterIO.Runtime
             }
         }
 
-        /// <summary>Follows waypoints, then orbits a home center forever (a cutter going back to its puddle).</summary>
+        /// <summary>Follows waypoints, then orbits a home center forever (a cutter going back to its domain).</summary>
         public sealed class PathThenCircleController : IController
         {
             private readonly WaypointController path;
@@ -464,7 +464,7 @@ namespace PainterIO.Runtime
                 {
                     if (g.Cells[c] == rival) PocketCellsOverRival++;
                 }
-                // Distance from the pocket to the human's puddle: nearest human cell around the pocket cells (2 u window).
+                // Distance from the pocket to the human's domain: nearest human cell around the pocket cells (2 u window).
                 double best = double.PositiveInfinity;
                 foreach (int c in cells)
                 {
@@ -511,14 +511,14 @@ namespace PainterIO.Runtime
                     if (FirstCutTick >= 0 && SavedReturnTick < FirstCutTick) failures.Add("the saved return came before the cut");
                     if (FirstReturnTick >= 0 && SavedReturnTick < FirstReturnTick) failures.Add("the saved return came before the clean capture");
                     if (CellsAfterSavedReturn >= 0 && CellsAfterSavedReturn != CellsBeforeSavedReturn)
-                        failures.Add("the human's territory changed at the saved return (" + CellsBeforeSavedReturn + " -> " + CellsAfterSavedReturn + ")");
+                        failures.Add("the human's domain changed at the saved return (" + CellsBeforeSavedReturn + " -> " + CellsAfterSavedReturn + ")");
                 }
                 // Phase 3.
                 if (PocketTick < 0) failures.Add("no LassoPocket after the saved return");
                 else
                 {
-                    if (PocketCellsOverRival <= 0) failures.Add("the pocket does not lie over the rival's puddle");
-                    if (PocketDistanceToHome > 1.5) failures.Add("the pocket is not next to the human's puddle (" + F(PocketDistanceToHome) + " u)");
+                    if (PocketCellsOverRival <= 0) failures.Add("the pocket does not lie over the rival's domain");
+                    if (PocketDistanceToHome > 1.5) failures.Add("the pocket is not next to the human's domain (" + F(PocketDistanceToHome) + " u)");
                 }
                 // Phase 4.
                 if (CaughtTick < 0) failures.Add("the human was not eliminated");
@@ -592,7 +592,7 @@ namespace PainterIO.Runtime
                   .Append(" chased=").Append(FirstReturnChased);
                 sb.Append(" | firstCut tick=").Append(FirstCutTick).Append(" s=").Append(F(FirstCutS)).Append(" L=").Append(F(FirstCutTrailLength));
                 sb.Append(" | savedReturn tick=").Append(SavedReturnTick).Append(" cells=").Append(SavedReturnCells)
-                  .Append(" margin=").Append(F(SavedReturnMargin)).Append(" territory=").Append(CellsBeforeSavedReturn)
+                  .Append(" margin=").Append(F(SavedReturnMargin)).Append(" domain=").Append(CellsBeforeSavedReturn)
                   .Append("->").Append(CellsAfterSavedReturn);
                 sb.Append(" | pocket tick=").Append(PocketTick).Append(" cells=").Append(PocketCells).Append(" overRival=")
                   .Append(PocketCellsOverRival).Append(" toHome=").Append(F(PocketDistanceToHome));
@@ -622,8 +622,8 @@ namespace PainterIO.Runtime
         /// Wave D-2 (BIOME_TRAITS 6, player screenshots): the extra screenshots of a traited demo round, planned from the
         /// sim only (events and BeforeTick reads; it never steers the sim). A shot is due at a tick; the caller captures
         /// it in the first rendered frame with Sim.Tick &gt;= that tick, like the checkpoints. Each kind is planned once:
-        ///   grow    first TerritoryGrew of the human + GrowDelay ticks (Propagation front over its own puddle);
-        ///   reward  first kill reward (TerritoryInherited, SpeedBoosted, ShieldStarted) + RewardDelay ticks (about the
+        ///   grow    first DomainGrew of the human + GrowDelay ticks (Propagation front over its own domain);
+        ///   reward  first kill reward (DomainInherited, SpeedBoosted, ShieldStarted) + RewardDelay ticks (about the
         ///           middle of a fill wave, before the death beat of a dead human ends);
         ///   scorch  first elimination whose freed cells are scorched (ScorchedEarth without a surviving inheritor)
         ///           + ScorchDelay ticks;
@@ -708,10 +708,10 @@ namespace PainterIO.Runtime
                 long tick = sim.Tick + 1;
                 switch (e.Type)
                 {
-                    case SimEventType.TerritoryGrew:
+                    case SimEventType.DomainGrew:
                         if (e.Player == Human && e.Cells != null && e.Cells.Length > 0) Plan("grow", tick + GrowDelay);
                         break;
-                    case SimEventType.TerritoryInherited:
+                    case SimEventType.DomainInherited:
                     case SimEventType.SpeedBoosted:
                     case SimEventType.ShieldStarted:
                         Plan("reward", tick + RewardDelay);

@@ -17,11 +17,11 @@ The designer asked for a new enemy AI, rebuilt from scratch, with these properti
 2. **Always alive.** From the first tick of a level, every bot perceives and decides continuously, whether it is on
    screen or not. No level of detail, no sleeping bots.
 3. **Predefined strategies.** Each bot has conquest strategies (how it grows) and security strategies (how it stays
-   safe and protects its land while staying inside it).
+   safe and protects its domain while staying inside it).
 4. **A personality of its own.** Some bots are conquerors, some are guardians of their domain. The same situation gives
    different decisions depending on the personality.
 5. **Adapted reactions to other players.** When a bot sees a competitor it reacts: it falls back when it is outside its
-   land and in danger, or it turns aggressive and tries to cut the competitor's line. It is more aggressive against the
+   domain and in danger, or it turns aggressive and tries to cut the competitor's line. It is more aggressive against the
    human player.
 6. **Simple and fast.** Simple to implement, cheap to run on a phone, and deliverable in iterations: a first AI that
    works and is good enough quickly, then improvements milestone by milestone.
@@ -44,13 +44,13 @@ Non-goals: learning, path search on the grid, team play between bots, any change
 | Head grace | the last 1.0 u of a trail is not exposed | `Tuning.HeadGrace` |
 | Spark | starts at the cut point, runs at 1.8 x the victim's speed along the trail | R11 to R13 |
 | Rule v1.4 | an exit that was cut captures nothing, even if its owner gets home | contract 24 |
-| Rule v1.5 | territory severed from its owner becomes neutral | contract 29 |
+| Rule v1.5 | domain severed from its owner becomes neutral | contract 29 |
 | Rule v1.6 | Fire biome: one single domain, kill inheritance bridge | contract 30 |
 | Camera | portrait view 18 u wide, so 32 u high at 9:16 | `CameraRig.PortraitWidth` |
 
 Consequences that drive the design:
 
-- A bot standing on its own land has no trail and cannot be hurt. Cutting an intruder from home is free.
+- A bot standing on its own domain has no trail and cannot be hurt. Cutting an intruder from home is free.
 - Any cut costs the victim its whole loop (v1.4). So a bot must come home before anyone can touch its trail, not only
   before the spark would kill it.
 - A cut close to the victim's head is the dangerous one: the spark has little distance to cover.
@@ -121,7 +121,7 @@ SimView --> [ Sense ] --> AiPercept --> [ Arbiter ] --> intent + target --> [ St
                      [ Safety ]       [ Attack ]       [ Expand ]        [ Home ]
                      must I go        whom can I       where and how     patrol and
                      home now?        cut, is it       do I grow?        guard inside
-                                      worth it?                          my land
+                                      worth it?                          my domain
 ```
 
 Every box is a small static class with pure functions. All personality differences come from one data object,
@@ -132,8 +132,8 @@ This split is what allows the modules to be written in parallel.
 
 | Intent | Where | Meaning |
 |---|---|---|
-| `Roam` | home | walking inside its land toward the exit point of the next loop |
-| `Patrol` | home | staying inside its land, walking along its border (resting, or no safe loop available) |
+| `Roam` | home | walking inside its domain toward the exit point of the next loop |
+| `Patrol` | home | staying inside its domain, walking along its border (resting, or no safe loop available) |
 | `Expand` | trailing | drawing the planned loop |
 | `Return` | trailing | going home by the fastest way; locked until home |
 | `Attack` | home or trailing | going to cut a visible enemy trail |
@@ -156,7 +156,7 @@ At each decision, in this order. The first rule that applies wins.
 Two more transitions follow the simulation's `Home` flag, which is the only truth about safety:
 
 - Trailing bot becomes home: intent `Patrol`, plan cleared, dwell timer started.
-- Home bot becomes trailing without a plan (the land under it was taken): `Return`.
+- Home bot becomes trailing without a plan (the domain under it was taken): `Return`.
 
 ### 4.3 Decision clock
 
@@ -183,8 +183,8 @@ namespace PainterIO.Core
     {
         public AiArchetype Archetype;
         public double Ambition;        // size and length of excursions
-        public double Caution;         // safety margins, how early it falls back, how compact it keeps its land
-        public double Aggression;      // willingness to cut trails and to steal land
+        public double Caution;         // safety margins, how early it falls back, how compact it keeps its domain
+        public double Aggression;      // willingness to cut trails and to steal rival domain
         public double Skill;           // reaction time and aim precision
         public double HumanFocus = 1;  // multiplies the attack desire when the victim is the human
         public double HumanAttackScale = 1;  // tutorial gentleness, set by the runtime (0.3 on the first round)
@@ -221,14 +221,14 @@ namespace PainterIO.Core
         public double TimeLeft;                          // RoundDuration - Time
     }
 
-    /// The current loop: outbound waypoints. The loop is closed by Return (nearest own land), not by a waypoint.
+    /// The current loop: outbound waypoints. The loop is closed by Return (nearest own domain), not by a waypoint.
     public sealed class AiPlan
     {
         public const int MaxPoints = 8;
         public readonly Vec2d[] Points; public int Count; public int Index;
-        public Vec2d Exit;          // edge point where the bot leaves its land
+        public Vec2d Exit;          // edge point where the bot leaves its domain
         public Vec2d Normal;        // outward direction at Exit
-        public double OutLength;    // trail length of the loop, from Exit back to own land (estimate)
+        public double OutLength;    // trail length of the loop, from Exit back to own domain (estimate)
         public double Gain;         // estimated captured value
         public void Clear();
     }
@@ -266,7 +266,7 @@ namespace PainterIO.Core
 
     public static class AiHome
     {
-        /// Target of the Patrol intent: a point inside own land, near the border. patrolSign is +1 or -1.
+        /// Target of the Patrol intent: a point inside own domain, near the border. patrolSign is +1 or -1.
         public static Vec2d PatrolTarget(SimView view, AiPercept p, AiTraits traits, ref int patrolSign, Rng rng);
     }
 
@@ -313,7 +313,7 @@ New constant: `Tuning.BotSenseRadius = 16.0` (section 7.1).
 | Archetype | Ambition | Caution | Aggression | Skill | HumanFocus | In one sentence |
 |---|---|---|---|---|---|---|
 | Conqueror | 0.85 | 0.30 | 0.35 | 0.60 | 1.2 | Big loops, grows fast, accepts risk, attacks only sure kills |
-| Guardian | 0.30 | 0.85 | 0.45 | 0.60 | 1.2 | Small safe loops, compact land, long patrols, punishes intruders from home |
+| Guardian | 0.30 | 0.85 | 0.45 | 0.60 | 1.2 | Small safe loops, compact domain, long patrols, punishes intruders from home |
 | Hunter | 0.45 | 0.35 | 0.90 | 0.70 | 1.6 | Medium loops, goes after exposed trails, the human first |
 | Opportunist | 0.60 | 0.55 | 0.55 | 0.60 | 1.3 | Balanced, takes what is cheap |
 
@@ -333,7 +333,7 @@ These are starting values. The tuning task of each milestone may move them and m
 | `RiskWeight` | L(0.5, 2.5, Caution) | 1.1 | 2.2 | 1.2 |
 | `CompactWeight` | 0.5 * Caution | 0.15 | 0.43 | 0.18 |
 | `DwellExtra` (s) | 2.0 * Caution * (1 - Ambition) | 0.09 | 1.19 | 0.39 |
-| `RivalLandValue` | L(0.2, 1.5, Aggression) | 0.66 | 0.79 | 1.37 |
+| `RivalDomainValue` | L(0.2, 1.5, Aggression) | 0.66 | 0.79 | 1.37 |
 | `AttackRange` (u) | L(5, 14, Aggression) | 8.2 | 9.1 | 13.1 |
 | `AttackDrive` | 0.4 + 1.2 * Aggression | 0.82 | 0.94 | 1.48 |
 | `ReactionDelay` (s) | L(0.45, 0.15, Skill) | 0.27 | 0.27 | 0.24 |
@@ -363,7 +363,7 @@ The field of view is the full disc: no blind spot behind the bot.
 
 **Own state.** Position, heading, speed, trailing or home, trail length, own spark and its ETA, shield time left.
 `HomePoint` and `DistHome` come from `GridQueries.NearestOwned(grid, myId, pos, 100)`. A bot always knows where its own
-land is. `TimeHome = DistHome / Speed + TurnTime(heading, pos, HomePoint)`.
+domain is. `TimeHome = DistHome / Speed + TurnTime(heading, pos, HomePoint)`.
 
 **Per visible enemy.** The `AiEnemy` fields. When the bot is trailing:
 
@@ -375,7 +375,7 @@ TimeToMyTrail = max(0, DistToMyTrail - ContactRadius) / enemy.Speed + TurnTime(e
 `TimeToMyTrail` is +inf when the bot is home or when `ShieldLeft > TimeHome + 0.5`.
 `ThreatTime` is the minimum over the visible enemies (+inf when none).
 
-**Territory.** No global scan of the grid. The modules probe the grid locally with rays and samples, inside the radius.
+**Domain.** No global scan of the grid. The modules probe the grid locally with rays and samples, inside the radius.
 
 Cost target: one pass over each visible trail (a few hundred point-segment distances) and one `NearestOwned` per alive
 player.
@@ -405,20 +405,20 @@ A guardian starts a loop only if it can nearly finish it before the nearest enem
 ### 7.3 Conquest: `AiExpand.Plan`
 
 Called when the bot is home and ready. M1 has one loop shape, the **Bite**: go out by `depth`, go sideways by `width`,
-then close on the nearest own land.
+then close on the nearest own domain.
 
 1. Cast 16 rays from the head (every 22.5 degrees, plus one random phase). For each ray, `EdgePoint` gives the first
-   point that is not own land, within `SenseRadius`. Skip rays with no edge, and edges closer than 1.5 u to the rim.
+   point that is not own domain, within `SenseRadius`. Skip rays with no edge, and edges closer than 1.5 u to the rim.
 2. Draw `depth = rng.Range(DepthMin, DepthMax)` and `width = depth * rng.Range(0.7, 1.3)` once for the whole plan.
    Shrink both so that the loop ends `EndOfRoundSlack` seconds before the round does; give up under `MinDepth`.
 3. For each candidate edge `E` with outward direction `n`, and for both sides `s` (left and right):
    - Sample the footprint on a 1 u lattice: points `E + n * a + s * b`, `a` in (0.5 .. depth), `b` in (0.5 .. width).
-   - Value of a sample: neutral 1, enemy land `RivalLandValue`, own land 0, outside the arena -0.5.
+   - Value of a sample: neutral 1, enemy domain `RivalDomainValue`, own domain 0, outside the arena -0.5.
    - `gain` = sum of the values. `outLength = 2 * depth + width`. `efficiency = gain / outLength`.
    - `risk` = sum over visible enemies of `max(0, 1 - distance(enemy head, footprint centre) / SenseRadius)`.
    - `score = efficiency * rng.Range(0.85, 1.15) - RiskWeight * risk - CompactWeight * distance(footprint centre, anchor) / 10 - 0.02 * distance(head, E)`
 4. Keep the best candidate with `gain > 0`. Waypoints: `P1 = E + n * depth`, `P2 = P1 + s * width`, both passed through
-   `Arena.ClampInside` with 1 u of extra margin. If `P1` is own land after clamping, try the next candidate.
+   `Arena.ClampInside` with 1 u of extra margin. If `P1` is own domain after clamping, try the next candidate.
 5. Fill `AiPlan` (`Exit`, `Normal`, `Points`, `OutLength`, `Gain`). Return false when no candidate is left.
 
 `anchor` is the bot's home anchor: its spawn point, moved by the controller to the head position each time the bot is
@@ -428,7 +428,7 @@ compact, defensible domain while a conqueror spreads.
 If `SafeToStart` rejects the plan, the controller retries once with `depth` and `width` multiplied by 0.6, then falls
 back to `Patrol`.
 
-Fallback when no ray finds an edge (the bot is deep inside a large land): walk toward the last exit point until an
+Fallback when no ray finds an edge (the bot is deep inside a large domain): walk toward the last exit point until an
 edge is visible.
 
 ### 7.4 Encounters: `AiAttack.Pick`
@@ -449,9 +449,9 @@ lethal   = feasible and gap / (SparkSpeedOf(v) - v.Speed) < tHomeV - tMe
 
 3. Keep one sample per enemy: the lethal one with the smallest `tMe`, else the feasible one with the smallest `tMe`.
 4. Exposure of the bot:
-   - `ZeroExposure` when the bot is home and `P` plus three points of the segment head-to-`P` are own land.
+   - `ZeroExposure` when the bot is home and `P` plus three points of the segment head-to-`P` are own domain.
    - Otherwise `exposure = tMe + distance(P, my nearest own cell) / mySpeed`. Reject the strike when
-     `TrailLength + |P - head| + distance(P, my land) > MaxTrailLength`, or when another visible enemy has
+     `TrailLength + |P - head| + distance(P, my domain) > MaxTrailLength`, or when another visible enemy has
      `TimeToMyTrail < exposure + SafetyMargin`.
 5. Desire:
 
@@ -473,7 +473,7 @@ What this gives, with the starting values:
 | Situation | Conqueror | Guardian | Hunter |
 |---|---|---|---|
 | Sure kill, 2 s of exposure | attacks | holds back | attacks |
-| Sure kill, intruder on its own land | attacks | attacks | attacks |
+| Sure kill, intruder on its own domain | attacks | attacks | attacks |
 | Denial cut on a long trail, 2 s of exposure | no | no | attacks |
 | Denial cut on the human, from home | no | attacks | attacks |
 
@@ -482,7 +482,7 @@ line belongs to the human. Target selection reads `IsHuman` for nothing else.
 
 ### 7.5 Security at home: `AiHome.PatrolTarget`
 
-The bot walks along its border from the inside, never leaving its land:
+The bot walks along its border from the inside, never leaving its domain:
 
 ```
 dir    = heading rotated by patrolSign * 35 degrees
@@ -490,12 +490,12 @@ edge   = EdgePoint(grid, me, head, dir, SenseRadius)
 target = edge pulled back PatrolInset (1.5 u) toward the head
 ```
 
-If no edge is found within 2 u in that direction (the land is tiny or the bot is in a corner), flip `patrolSign` and use
+If no edge is found within 2 u in that direction (the domain is tiny or the bot is in a corner), flip `patrolSign` and use
 `target = head + direction(heading + patrolSign * 60 degrees) * 1.0` (a small orbit).
 
 A bot patrols during its dwell time after each return (`rng.Range(0.2, 0.6) + DwellExtra` seconds) and whenever no
 loop is safe to start. While it patrols, `AiAttack.Pick` still runs at every decision, so a patrolling guardian cuts
-any line that comes through or close to its land.
+any line that comes through or close to its domain.
 
 ### 7.6 Steering: `AiSteering.Heading`
 
@@ -514,7 +514,7 @@ Owns the `Rng`, the `AiPercept`, the `AiPlan`, the anchor, the timers (dwell, re
 arbiter of section 4.2. It also:
 
 - advances the plan index when the head is within 0.5 u of the current waypoint, and skips waypoints that became own
-  land;
+  domain;
 - applies `ReactionDelay`: a threat or an own spark first seen at time t is acted on from `t + ReactionDelay`;
 - re-aims an attack at every decision by calling `AiAttack.Pick` with `onlyVictim`;
 - resets everything when the round changes.
@@ -533,7 +533,7 @@ player at every tick, and nothing in the Core knows about the camera. The new AI
 The ready gate at the start of a level (`GameSession.AwaitingStart`) pauses the whole simulation, bots included. This
 is intended: the level has not started yet.
 
-Test `Ai_AllBotsActFromTheFirstSeconds` (M1): in a headless round with no runtime at all, every bot has left its land
+Test `Ai_AllBotsActFromTheFirstSeconds` (M1): in a headless round with no runtime at all, every bot has left its domain
 at least once before t = 4 s, and no bot stays in `Patrol` for more than 6 s in a row while no enemy is visible.
 
 ---
@@ -609,7 +609,7 @@ Each milestone ends with a playable build and can be the last one.
 |---|---|---|
 | **M0 Foundations** | nothing visible | frozen API as stubs, factory and launch flag, bench harness |
 | **M1 First playable AI** | bots with four personalities that grow, fall back, patrol and cut lines, the human first | sections 7 and 8, gate 9.2, v2 becomes the default |
-| **M2 Smarter encounters** | bots that read the situation, defend their land, use the biome | section 12.1 |
+| **M2 Smarter encounters** | bots that read the situation, defend their domain, use the biome | section 12.1 |
 | **M3 Life** | bots that feel alive and differ from round to round, difficulty that follows the progression | section 12.2 |
 | **M4 Cleanup** | nothing visible | legacy removal, contract rewrite, device performance |
 
@@ -677,9 +677,9 @@ When agent budget is short, the same work fits in three sequential agents with n
 | M0-1 | presets match table 6.1; derived values match 6.2; `Preset` returns a new instance each time |
 | M1-A | enemy head at 15.9 u is visible, at 16.1 u it is not; enemy whose head is out of range but whose trail is in range is visible; `DistToMyTrail` ignores the last `HeadGrace` of the trail; `TimeToMyTrail` is +inf when home; `Cuttable` is false for a shielded enemy and for an already cut exit; `Sense` does not allocate; `Sense` does not change `StateHash` |
 | M1-B | each trigger of 7.2 alone makes `MustReturn` true; none of them gives false; higher `Caution` returns earlier in the same situation; a shield longer than the way home disables the race trigger; `SafeToStart` rejects a loop next to an enemy and accepts the same loop when the enemy is far |
-| M1-C | on a start disc in empty space a plan is found and its waypoints are outside own land and inside the arena; a loop toward an enemy head scores lower than the same loop away from it; no plan is returned when less than the minimum loop time is left; the guardian's mean distance from its anchor is smaller than the conqueror's over 200 draws; no allocation; on a country polygon no waypoint is outside the arena |
-| M1-D | a sample that is lethal by hand computation is reported lethal, a non lethal one is not; no strike on an enemy that is home, shielded, or already cut; the same strike has a higher desire against the human; `ZeroExposure` is true only when the path stays on own land; a strike beyond `MaxTrailLength` is rejected; table of 7.4 holds with `exitBias = 1` |
-| M1-E | the patrol target is always own land; `patrolSign` flips in a dead end; the steering heading equals the direct angle in open space; the probe point is never outside the arena near a rim, square and polygon |
+| M1-C | on a start disc in empty space a plan is found and its waypoints are outside own domain and inside the arena; a loop toward an enemy head scores lower than the same loop away from it; no plan is returned when less than the minimum loop time is left; the guardian's mean distance from its anchor is smaller than the conqueror's over 200 draws; no allocation; on a country polygon no waypoint is outside the arena |
+| M1-D | a sample that is lethal by hand computation is reported lethal, a non lethal one is not; no strike on an enemy that is home, shielded, or already cut; the same strike has a higher desire against the human; `ZeroExposure` is true only when the path stays on own domain; a strike beyond `MaxTrailLength` is rejected; table of 7.4 holds with `exitBias = 1` |
+| M1-E | the patrol target is always own domain; `patrolSign` flips in a dead end; the steering heading equals the direct angle in open space; the probe point is never outside the arena near a rim, square and polygon |
 | M1-G | intent sequence on an empty arena is `Roam`, `Expand`, `Return`, `Patrol`, and the bot captures; a threat inside the margin switches to `Return` after `ReactionDelay` and not before; an own spark switches to `Return`; an attack is dropped when the victim gets home; decisions happen 10 times per second at 30, 60 and 144 Hz; same seed twice gives the same headings; a new round resets the controller; test of section 8 |
 
 ---
@@ -695,19 +695,19 @@ M1 gate plus the acceptance line of each item.
 |---|---|---|---|
 | M2-1 | **Loop shapes.** Add the Strip (shallow and long, hugging the border: the guardian's loop), the Lobe (deep and narrow: the conqueror's loop) and an arc variant with 4 to 6 waypoints. Shape weights come from the traits. | `AiExpand` | each archetype uses at least 2 shapes; the guardian's mean depth drops, its captures do not |
 | M2-2 | **Threat direction.** `TimeToMyTrail` ignores enemies moving away (closing speed <= 0), and counts an enemy's turn time. Fewer useless retreats. | `AiSenses`, `AiSafety` | share of returns followed by no enemy approach within 2 s drops by half; deaths do not rise |
-| M2-3 | **Guard behaviour.** At home, a guardian moves toward the border side where an enemy is visible, and intercepts intruders whose trail crosses its land with priority. | `AiHome`, `AiAttack` | intruder trails crossing a guardian's land are cut in more than 60 % of cases |
+| M2-3 | **Guard behaviour.** At home, a guardian moves toward the border side where an enemy is visible, and intercepts intruders whose trail crosses its domain with priority. | `AiHome`, `AiAttack` | intruder trails crossing a guardian's domain are cut in more than 60 % of cases |
 | M2-4 | **Counter attack and blocking.** When threatened by an enemy that is itself exposed, compare "run home" with "cut it first" and pick by `Aggression`. Add the blocking strike: aim between the victim and its home point. | `AiAttack`, arbiter | hunters win more races than they lose; no rise in hunter deaths above 20 % |
 | M2-5 | **Short memory.** An enemy seen in the last 1.5 s is remembered at its last position and counted as a threat with growing uncertainty. | `AiSenses`, `AiPercept` (new fields) | bots are cut less often by an enemy that just left their disc |
 | M2-6 | **Round phases.** Opening (first 15 s): no attacks below the lethal value, larger loops. End (last 20 s): the leader stops taking risks, the others raise `Ambition` and `Aggression`. | arbiter, `AiTraits` (phase modifiers) | the leader at t = 70 s wins more often than in M1; trailing bots capture more in the last 20 s |
-| M2-7 | **Biome play.** Fire: a kill is worth more with a big victim, and a big bot keeps a wider margin. Electric: after a speed boost, chain a deeper loop or a second strike. Liquid: while shielded, go deep into enemy land. | `AiAttack`, `AiExpand`, `AiSafety` | per biome bench: the bots' kill reward usage is above the M1 figure |
+| M2-7 | **Biome play.** Fire: a kill is worth more with a big victim, and a big bot keeps a wider margin. Electric: after a speed boost, chain a deeper loop or a second strike. Liquid: while shielded, go deep into enemy domain. | `AiAttack`, `AiExpand`, `AiSafety` | per biome bench: the bots' kill reward usage is above the M1 figure |
 | M2-8 | **Ring and lasso.** Take the ring when it is safe and close, curl a pocket when charged. Only matters when the lasso option is on. | new `AiLasso` | with lasso on, pockets are made in more than 30 % of rounds |
 
 ### 12.2 M3 Life
 
 | Id | Item | Acceptance |
 |---|---|---|
-| M3-1 | **Mood.** Two running values, confidence and fear, moved by events (near miss, kill, loop lost, land stolen), which shift `Ambition`, `Caution` and `Aggression` for a few seconds. | the same bot behaves measurably differently in the 5 s after a near miss |
-| M3-2 | **Grudge.** A bot remembers who cut it or stole its land and multiplies its attack desire against that player for 20 s. | revenge strikes exist in the bench and are visible in the debug overlay |
+| M3-1 | **Mood.** Two running values, confidence and fear, moved by events (near miss, kill, loop lost, domain stolen), which shift `Ambition`, `Caution` and `Aggression` for a few seconds. | the same bot behaves measurably differently in the 5 s after a near miss |
+| M3-2 | **Grudge.** A bot remembers who cut it or stole its domain and multiplies its attack desire against that player for 20 s. | revenge strikes exist in the bench and are visible in the debug overlay |
 | M3-3 | **Human-like steering.** Replace the per decision aim noise by gestures: hold a heading, correct in steps, overshoot a little. | trajectories pass a designer review on screenshots; gate metrics unchanged |
 | M3-4 | **Mistakes.** Rare errors scaled by `1 - Skill`: staying out one beat too long, misjudging a race. | lower `Skill` gives measurably more deaths and fewer kills |
 | M3-5 | **Generated personalities.** Each bot draws its five knobs around its archetype, with a matching name. | two bots of the same archetype differ in the bench statistics |
@@ -757,7 +757,7 @@ These have a default in this document. The work can start without an answer.
 | Question | Default taken |
 |---|---|
 | Perception radius: half the screen height (16 u), half its width (9 u) or half its diagonal (18.4 u)? | 16 u |
-| Should a bot also know its own land outside its perception disc (where home is)? | yes, a player always knows where its colour is |
+| Should a bot also know its own domain outside its perception disc (where home is)? | yes, a player always knows where its colour is |
 | Line-up of a real round: always Conqueror, Guardian, Hunter, or drawn per level? | fixed in M1, per level in M3-6 |
 | How much harder against the human? | `HumanFocus` 1.2 to 1.6, tuned at the M1 gate with the human proxy |
 | Delete the legacy bot at the end? | kept until M4, deleted only with agreement |
@@ -799,16 +799,16 @@ every test still build `BotController` directly. The legacy folder and the rules
 
 | Item | As built |
 |---|---|
-| M2-1 shapes | Bite (2 waypoints), Strip (3, shallow 0.4 x depth, 1.9 x depth long, border hugging by the compact weight), Lobe (2, 1.25 x depth deep, 0.35 x depth wide), Arc (5 points on a half disc of radius 0.75 x depth). Weights from the knobs (`AiTraits.ShapeWeight`). The plan holds up to 7 waypoints plus the closing point R (the last element, always). Plans are rejected when the first point is own land, two points are under 0.6 u apart, less than a third of the sampled area is gain, or the start is unsafe. |
+| M2-1 shapes | Bite (2 waypoints), Strip (3, shallow 0.4 x depth, 1.9 x depth long, border hugging by the compact weight), Lobe (2, 1.25 x depth deep, 0.35 x depth wide), Arc (5 points on a half disc of radius 0.75 x depth). Weights from the knobs (`AiTraits.ShapeWeight`). The plan holds up to 7 waypoints plus the closing point R (the last element, always). Plans are rejected when the first point is own domain, two points are under 0.6 u apart, less than a third of the sampled area is gain, or the start is unsafe. |
 | M2-2 threat direction | A visible enemy more than 3 u from the trail whose closing speed is 0 or less is ignored; an approaching one adds its turn time. `timeHome` also counts the bot's own turn toward home. |
-| M2-3 guard | Guardian (`Caution * (1 - Ambition) >= 0.3`) at home drifts to the border point toward the nearest visible enemy; a hunter (Aggression >= 0.7) stalks the nearest visible enemy that is out on a loop. A strike point on the bot's own land (or an enemy head on it) is an intruder strike: desire x (1.25 + 0.8 x guard weight, at most 0.6) and a threshold x 0.75. |
+| M2-3 guard | Guardian (`Caution * (1 - Ambition) >= 0.3`) at home drifts to the border point toward the nearest visible enemy; a hunter (Aggression >= 0.7) stalks the nearest visible enemy that is out on a loop. A strike point on the bot's own domain (or an enemy head on it) is an intruder strike: desire x (1.25 + 0.8 x guard weight, at most 0.6) and a threshold x 0.75. |
 | M2-4 counter and block | `TryCounter`: on a threat return from a visible, exposed, cuttable enemy that the bot reaches before it reaches the bot's trail, the strike desire + 0.7 x Aggression - 0.2 is compared to the threshold. Block: a point 3 to 7.5 u ahead of the victim's head, on the straight line home when it heads home (cos >= 0.6), else on its heading; the bot must reach it before it is exposed (+0.3 s) and the cut must be lethal. A chase of a victim 5 u or more from home aims ahead of its head (lead at most 1.5 s) and upgrades itself to a cut or a block as soon as one is feasible. |
 | M2-5 memory | An enemy seen in the last 1.5 s but not now is a threat source at its last position, its uncertainty (0.5 x speed x age) taken off the distance; also used by `SafeToStart` and the risk of the plan. |
 | M2-6 phases | Opening: `t < max(10 s, 4 % of the round)`: depth x 1.25, Ambition +0.1, no attack below a lethal one (a counter is allowed). End: the last `max(20 s, 10 %)` or the leader owns 75 % of the conquest goal (cells / (0.97 x arena cells x (share - 0.005))): the leader gets Caution +0.25, Ambition -0.2, Aggression -0.15; the others Ambition +0.2, Aggression +0.2 (+0.1 in the race). |
-| M2-7 biomes | Fire (KillInheritance): lethal value 1 + Share x victim cells / own cells (cap 1.5); a bot owning more than 12 % of the arena adds up to 0.7 s to its safety margin. Electric (KillSpeedBoost): while `SpeedMultiplier > 1` or for 10 s after a kill, loops x 1.25 deeper and the attack threshold x 0.85. Liquid (KillShield): while shielded for more than 1 s, loops x 1.4 deeper and rival land worth x 1.6 (the trail budget and the threat time already follow the shield). |
+| M2-7 biomes | Fire (KillInheritance): lethal value 1 + Share x victim cells / own cells (cap 1.5); a bot owning more than 12 % of the arena adds up to 0.7 s to its safety margin. Electric (KillSpeedBoost): while `SpeedMultiplier > 1` or for 10 s after a kill, loops x 1.25 deeper and the attack threshold x 0.85. Liquid (KillShield): while shielded for more than 1 s, loops x 1.4 deeper and rival domain worth x 1.6 (the trail budget and the threat time already follow the shield). |
 | M2-8 ring and lasso | Only with `LassoEnabled`. New intent `Ring`: taken when the ring is within 8 u, the trail budget allows it, the way does not cross the own trail and no visible enemy head is within 6 u of the bot or the ring. When charged and past the first waypoint, a 75 % draw per exit curls a b x w pocket (legacy geometry, plan replaced by 3 points + R). |
-| M3-1 mood | Confidence and fear, decay time 4 s, moved by events seen between decisions: kill (+0.5 / -0.3), cut made (+0.25), exit cut (fear +0.5, confidence -0.3), land lost (at least 60 cells and 4 %: fear +0.25), capture of 100 cells or more (+0.1), near miss (an enemy head within 1.5 u of the exposed trail, 3 s cooldown: fear +0.35). Effect: Ambition +0.25 (confidence - fear), Caution +0.35 fear - 0.15 confidence, Aggression +0.25 confidence - 0.1 fear (`AiController.Effective`). |
-| M3-2 grudge | The attacker of a cut exit (`Spark.Attacker`) or the player whose land grew when land was lost gets x 1.6 attack desire for 20 s. |
+| M3-1 mood | Confidence and fear, decay time 4 s, moved by events seen between decisions: kill (+0.5 / -0.3), cut made (+0.25), exit cut (fear +0.5, confidence -0.3), domain lost (at least 60 cells and 4 %: fear +0.25), capture of 100 cells or more (+0.1), near miss (an enemy head within 1.5 u of the exposed trail, 3 s cooldown: fear +0.35). Effect: Ambition +0.25 (confidence - fear), Caution +0.35 fear - 0.15 confidence, Aggression +0.25 confidence - 0.1 fear (`AiController.Effective`). |
+| M3-2 grudge | The attacker of a cut exit (`Spark.Attacker`) or the player whose domain grew when domain was lost gets x 1.6 attack desire for 20 s. |
 | M3-3 steering | Roam, Expand and Patrol hold a heading and correct only past a dead band of `AimNoise` (2 to 8 degrees), with an overshoot (up to 0.8 x band) that fades in 0.3 s; the random part is drawn once per decision. Return, Attack and Ring steer exactly. Rim avoidance is unchanged. |
 | M3-4 mistakes | At each new threat, with `slip = 1 - Skill`: probability 0.25 x slip of reacting 0.4 to 0.9 s late, 0.2 x slip of thinking the enemy is 0.4 to 0.8 s slower for that threat. |
 | M3-5 personalities | `AiTraits.Generate(archetype, seed)`: Ambition, Caution, Aggression within +-0.10, Skill within +-0.08, HumanFocus x 0.9 to 1.1, a name from the archetype's pool. `BotFactory` uses it; `Preset` is still the exact table, and every test of the table uses `Preset`. |
@@ -835,7 +835,7 @@ Opportunist 6.9, Hunter 6.1, Guardian 4.4; every archetype uses all four shapes.
 attacks started on the proxy 32, on the conqueror 51, the hunter 28, the guardian 13 (more than any single bot: NO; extra
 HumanFocus up to 5 only raised it from 32 to 36, so the limit is the number of feasible cuts on its trail, not the desire);
 proxy alive 4 of 6, first 1 of 6. Lasso on: 33 rings taken, 39 curls planned, 30 pockets, a pocket in 6 of 6 rounds. Intruders
-(a trailing head on another living player's land): 409 episodes, 15 cut (3.7 %), far from the 60 % of M2-3: most are shallow
+(a trailing head on another living player's domain): 409 episodes, 15 cut (3.7 %), far from the 60 % of M2-3: most are shallow
 incursions of a neighbour that are over before anyone can reach them. Biomes (3 seeds x 120 s): no exception in classic, Liquid,
 Fire and Electric; the trait invariants hold every tick for 45 s in each (lasso on). Same seed, same `StateHash`, in every set.
 Decision cost: 0.023 to 0.025 ms mean per decision (Debug, 9603 decisions), 0 bytes allocated per decision after warm-up.
@@ -860,10 +860,10 @@ No public signature changed; new read-only counters: `Stalks`, `Intercepts`, `He
 
 | Item | Finding addressed | As built |
 |---|---|---|
-| I3-1 Stalking | bots are rarely in position when the human is out | At home, a bot with effective Aggression >= 0.5 (hunter, opportunist) outside the opening picks a focused, visible enemy out on a loop (trail >= 4 u, head >= 3 u from its land, no spark, not shielded) and walks to the point of its own land nearest to the midpoint between the victim's head (or 3 u ahead of it when it is outbound) and the victim's nearest land, 1.5 u inside. It holds its next loop meanwhile, for 1.5 + 2.5 x Aggression s per excursion (x (1 + 0.6 humanStalk) against the human), then gives up until the victim's next exit. Replaces the old hunter border drift of M2-3 (the guardian drift is unchanged). TryAttack still runs every decision. Not against the human in the gentle first round. |
+| I3-1 Stalking | bots are rarely in position when the human is out | At home, a bot with effective Aggression >= 0.5 (hunter, opportunist) outside the opening picks a focused, visible enemy out on a loop (trail >= 4 u, head >= 3 u from its domain, no spark, not shielded) and walks to the point of its own domain nearest to the midpoint between the victim's head (or 3 u ahead of it when it is outbound) and the victim's nearest domain, 1.5 u inside. It holds its next loop meanwhile, for 1.5 + 2.5 x Aggression s per excursion (x (1 + 0.6 humanStalk) against the human), then gives up until the victim's next exit. Replaces the old hunter border drift of M2-3 (the guardian drift is unchanged). TryAttack still runs every decision. Not against the human in the gentle first round. |
 | I3-2 Self-preservation | hunters lose 11 loops against 1 | A non-lethal strike may cost at most `MaxTrailLength x (1.1 - 0.3 Caution - 0.2 fear)` of trail (was x 1.3; lethal stays 1.3), and no strike (counter attacks excepted) may cost more exposure than `(5 - 2.5 Caution) x (1 - 0.3 fear)` s (x 1.4 when lethal). While attacking (not a counter), the safety margin grows by `0.4 x (0.5 + Caution + fear)` s. A trailing chase ends when own trail + distance home exceeds `MaxTrailLength x (0.85 - 0.2 fear)`. |
-| I3-3 Intruder interception | intruders are cut 3.7 % of the time | At home, when no cut of the existing trail is feasible and the enemy head is on the bot's land, the bot aims at the earliest point ahead of the head (1 u steps up to 8 u, stopping where the head would leave the land) that it reaches at most 0.6 s after the trail is drawn there. Kind `Block`, not lethal, valued as a denial cut, zero exposure when the way is own land. Re-aimed every decision while the head stays on the land, else it becomes a chase. |
-| I3-4 Model of the human | raising HumanFocus barely helps; adaptability | Each bot keeps running stats of the human: mean loop length (EMA 0.3 of the longest trail of each exit), cuts per minute, its land against the mean land of the living bots. `humanStalk = clamp((meanLoop - 10) / 14)` lengthens stalks and raises the human's attention score; `humanAggro = clamp(cuts per minute / 2)` adds up to 0.5 s of safety margin when the human is the threat; a soft rubber band multiplies HumanFocus by `clamp(1 + 0.35 (ratio - 1), 0.75, 1.35)`. The stats use the whole view (like a scoreboard), not only the disc. |
+| I3-3 Intruder interception | intruders are cut 3.7 % of the time | At home, when no cut of the existing trail is feasible and the enemy head is on the bot's domain, the bot aims at the earliest point ahead of the head (1 u steps up to 8 u, stopping where the head would leave the domain) that it reaches at most 0.6 s after the trail is drawn there. Kind `Block`, not lethal, valued as a denial cut, zero exposure when the way is own domain. Re-aimed every decision while the head stays on the domain, else it becomes a chase. |
+| I3-4 Model of the human | raising HumanFocus barely helps; adaptability | Each bot keeps running stats of the human: mean loop length (EMA 0.3 of the longest trail of each exit), cuts per minute, its domain against the mean domain of the living bots. `humanStalk = clamp((meanLoop - 10) / 14)` lengthens stalks and raises the human's attention score; `humanAggro = clamp(cuts per minute / 2)` adds up to 0.5 s of safety margin when the human is the threat; a soft rubber band multiplies HumanFocus by `clamp(1 + 0.35 (ratio - 1), 0.75, 1.35)`. The stats use the whole view (like a scoreboard), not only the disc. |
 | I3-5 Attention | naturalness | Every 4 to 7 decisions (at once when the focus leaves the disc or there is none), the bot focuses on the two visible enemies with the best score: danger (closeness, x 2 when the bot is out, x 0.5 at home) + temptation (trail length / 12 up to 1.5, x grudge and leader bias, x HumanFocus for the human, + 0.8 for an intruder) x (0.5 + Aggression); the current focus gets x 1.2. Strikes on an unfocused enemy have x 0.8 desire (not a counter attack); a threat from an unfocused enemy is seen 0.12 s later. |
 | I3-6 Reaction time | naturalness | The reaction delay to a threat is x 0.7 when the threat is within 6 u and in front (cos > 0.5), x 1.3 from behind (cos < -0.5), + 0.05 s per extra visible enemy, + 0.12 s outside the focus. |
 | I3-7 Hesitation and patrol variety | robotic patterns | Once per stay at home, when ready to leave with an enemy head within 0.6 x SenseRadius, a draw below `0.3 + 0.5 Caution` delays the plan by 0.25 to 0.8 s (the bot keeps walking its border). Each stay at home draws a patrol angle in 25 to 50 degrees (was 35) and a 30 % side flip; every 2 to 5 s while patrolling the side flips with 35 %. |
@@ -897,7 +897,7 @@ Changes in `Assets/Scripts/Core/Ai/`:
   bonus (the old `RingSafe` rules). A bot with more than 1 s of the same effect left ignores that bonus. The intent ends when the
   bonus is gone, wanted no more or unsafe. The lasso ring path is unchanged (in PerExit mode there is no ring).
 - Boosted and shielded bots play bolder: a boost counts as the kill chain (`boostChain`: depth x 1.25, attack threshold x 0.85), a
-  shield of more than 1 s already did (depth x 1.4, rival land x 1.6, longer trail budget, no retreat while it covers the way home).
+  shield of more than 1 s already did (depth x 1.4, rival domain x 1.6, longer trail budget, no retreat while it covers the way home).
 - Speed reads: the planner and the strike evaluation use `SimView.TotalSpeedMultiplier` (the Boost bonus included) instead of
   `PlayerState.SpeedMultiplier`; `SimView.EffectiveSpeed` already included the boost.
 - Per-exit lasso: the existing curl logic (`TryCurl`, once per exit while charged, `LassoChance` draw, reset when home) is exactly the
@@ -909,6 +909,20 @@ Changes in `Assets/Scripts/Core/Ai/`:
 
 Not verified: the bonus intent frequency and its effect on the 15.4 figures, the legacy brain (it ignores the bonuses, so
 it only meets them by chance).
+
+Bomb (rule v2.5, SKILLS_CONTRACT section 9.3): `TryRing` loops over `BonusTypes.Count`; the Bomb is a candidate only when the
+round has bombs on (`bombOn`: `UseBonuses && BombBonus.Enabled && CanPickBonus(self, Bomb)`), so a round without bombs is
+bit-identical. A bomb is always wanted. Its range (`BombRange`) starts like a Boost (6 to 12 u by `0.5 Ambition + 0.5
+Aggression`) and is multiplied by `1 + 0.6 (0.5 + Aggression) heads + 0.8 (0.5 + Ambition) domain`, capped at 24 u: heads =
+unshielded visible rival heads within the bot's own `BombRadiusOf` of the bomb (at most 3), domain = share of rival domain among
+13 cells sampled in that disc. In `RingSafe` a bomb weighs `1.5 d` on the trail budget (it closes the excursion) and a rival
+head inside the blast is a victim, not a threat; `BombRaceWon` drops the bomb when a visible rival that can pick it up reaches
+it no more than 0.3 s after the bot. Self-preservation (`TryLeaveBomb`, step 5b of the arbiter, only at home in Patrol or
+Roam): when the head is within `BombRadiusOf(rival) + 0.25` of a bomb and that visible rival (one that can pick it up) reaches
+it within the bot's way out + 2 s, the bot walks to an own-domain point 1.5 u outside the disc (a 7 ray fan away from the bomb,
+1.2 u inside its border), drops a walk to a loop start, starts no loop, and holds outside (gate widened to radius + 3 u) while
+the danger lasts; cornered, it does nothing. A bot out on a trail (Expand, Return, Attack, Ring) does not dodge. The weakest
+bots (`UseBonuses` false) neither take nor fear bombs. Tests: `BombBotTests` (`V25_Bot_`).
 
 ## 16. Difficulty model (2026-12-01): one input, every lever
 
@@ -960,7 +974,7 @@ the plain 60 to 100 percent skill draw): its look is unchanged. A personality th
 | Safety margin offset (`SafetyMarginOffset`, s) | -0.55 | -0.35 | +0.05 | +0.30 | +0.60 | added to the margin of the personality (0.3 to 1.5 s): how early it runs home when threatened |
 | Departure safety (`DepartureSafety`) | 0.5 | 0.7 | 1.0 | 1.1 | 1.5 | how much clearance from the enemies it wants before it starts a loop |
 | Cut reaction (`CutReactionDelay`, s) | 1.0 | 0.6 | 0.22 | 0.1 | 0 | it keeps going straight this long after its trail was cut |
-| Home leash (`HomeLeash`, u) | 60 | 40 | 19 | 16 | 11 | the farthest from its land it goes (loops, strikes and pickups are kept inside it, and it turns back 2 u past it); the weak bots wander out of sight of their way home |
+| Home leash (`HomeLeash`, u) | 60 | 40 | 19 | 16 | 11 | the farthest from its domain it goes (loops, strikes and pickups are kept inside it, and it turns back 2 u past it); the weak bots wander out of sight of their way home |
 | **Conquest** | | | | | | |
 | Loop depth and trail budget (`DepthFactor`) | 0.75 | 0.82 | 0.90 | 1.00 | 1.00 | size of the loops of the personality |
 | Rest between loops added (`DwellExtra`, s) | 2.5 | 1.5 | 0.7 | 0.2 | 0 | time spent at home doing nothing |
@@ -972,7 +986,7 @@ the plain 60 to 100 percent skill draw): its look is unchanged. A personality th
 | Human focus factor (`HumanFocusFactor`) | 0.2 | 0.6 | 1.0 | 1.3 | 1.5 | attack desire when the victim is the human (x the archetype's 1.2 to 1.6) |
 | Attack delay (`AttackDelay`, s) | 1.5 | 0.8 | 0.25 | 0.1 | 0 | an opening must stay open this long before it commits |
 | Attack range (`AttackRangeFactor`) | 0.5 | 0.7 | 0.9 | 1.0 | 1.0 | how far it goes for a trail |
-| Leader focus (`LeaderFocus`) | 0 | 0.3 | 0.7 | 1 | 1 | share of the bias against the player with the most land (usually the human at low difficulty) |
+| Leader focus (`LeaderFocus`) | 0 | 0.3 | 0.7 | 1 | 1 | share of the bias against the player with the largest domain (usually the human at low difficulty) |
 | Learning (`Learning`) | 0 | 0.25 | 0.5 | 0.8 | 1 | how much it adapts to the human it observes (longer stalks, wider margins, more focus on a leading human) |
 | **Skill tree** | | | | | | |
 | Budget share (`SkillShareMin` to `SkillShareMax`) | 25 to 45 % | 40 to 60 % | 55 to 80 % | 70 to 95 % | 80 to 100 % | share of the budget base a bot may spend; each bot keeps its own place in the band |
@@ -981,14 +995,14 @@ Why some rows look "backwards": a careless bot is easy, not a deep one. At 0 % t
 the leash is off, the margins are thin and the reactions slow, so the bot is caught far from home; at 100 % the loops have
 their full size inside a tight leash (11 u, inside the 16 u view) with wide margins. Shyness and personal space make the
 weak bots harmless at home: before them, the main killer of the reference player at 0 % was a guardian that walked over
-its trail while "patrolling" (no attack was involved). The 4 u of personal space left at the top is not timidity: land
+its trail while "patrolling" (no attack was involved). The 4 u of personal space left at the top is not timidity: domain
 taken under a bot's head leaves it outside next to the taker, and a cut 1 u behind the head is lethal.
 
 ### 16.3 Thresholds
 
 | From | What switches on | Constant |
 |---|---|---|
-| 10 % | walks to the field bonuses (Boost, Shield) | `BonusesFrom` |
+| 10 % | walks to the field bonuses (Boost, Shield, Bomb) and fears a rival's bomb | `BonusesFrom` |
 | 15 % | line-up: Conqueror, Guardian, Opportunist (below: Guardian, Conqueror, Guardian) | `OpportunistFrom` |
 | 20 % | uses the lasso (ring pickup, pocket curl) | `LassoFrom` |
 | 25 % | chases a long trail it cannot cut yet (below: only cuts that are possible now) | `ChaseFrom` |
@@ -1049,7 +1063,7 @@ difficulty). 900 s rounds, border ride on, conquest goal 100 %. "Campaign" is th
 it: the difficulty d stands for 45 d conquered countries, so the reference has 3 credits per country and spends them all
 on random purchases, and the bots draw their skills with the share of d. "Flat" is the mode without the skill tree (no
 skill, crossing the own trail is safe). Countries: France, Germany, Italy, Sweden and Luxembourg at the default size. A
-win is rank 1 at the end of the round (most land, sole survivor or conquest).
+win is rank 1 at the end of the round (largest domain, sole survivor or conquest).
 
 Campaign mode, the reference's win rate / survival rate / share of the conquerable land at the end:
 
@@ -1074,7 +1088,7 @@ Flat mode (60 rounds per point; the countries row of 50, 75 and 100 % with 150 r
 Other figures of the campaign runs on the default arena, from 0 to 100 %: cuts suffered by the reference per round 0.17,
 0.62, 2.36, 2.62, 3.59 (none of them deliberate at 0 %: no bot starts an attack on the human there); attacks started on the
 reference per round 0, 0.8, 6.1, 10.6, 15.6; bots killed by the reference per round 1.57, 1.78, 1.17, 0.72, 0.58; mean
-land of a bot at the end 5, 5, 11, 19, 27 %; bots alive at the end (of 3) 1.2, 0.8, 1.0, 1.0, 1.2.
+domain of a bot at the end 5, 5, 11, 19, 27 %; bots alive at the end (of 3) 1.2, 0.8, 1.0, 1.0, 1.2.
 
 Reading. The target shape holds in the four series: the reference wins four rounds in five or more at 0 %, about every
 other round around 50 % (48 and 62 % in campaign mode, 50 and 49 % flat), and a clear minority that is not zero at
@@ -1088,7 +1102,7 @@ with real players (a beginner is weaker than the reference, so the low end is pr
 At 0 % the reference loses mostly by its own doing (in campaign mode it has no credit yet, so crossing its own trail is
 lethal: 8 of its 17 deaths in 120 rounds). In flat mode the survival rate of the reference is not monotonic at the top
 (57 % at 75 %, 67 % at 100 % on the countries) although its win rate still falls: the sharpest bots take fewer risks, so
-they kill a little less and win on land instead. On the countries the 50 % point is easier than on the default arena.
+they kill a little less and win on domain size instead. On the countries the 50 % point is easier than on the default arena.
 Nobody played it: the feel of each step (speed handicap, shy bots) has to be judged in the game.
 
 ### 16.7 A defect found while measuring: the endless border ride
@@ -1109,7 +1123,7 @@ out. It never triggers while the way home gets shorter: the 16 reference state h
 threshold, a personality that gets harder step by step and one that never met the difficulty stays neutral, the speed
 factor (null and ones are the untouched simulation, the pawn is slowed and not its spark, bad values are rejected), the
 budget share (grows with the difficulty, a higher difficulty owns a superset, never a shared node), and a small end to
-end check (the reference owns more land against 0 % than against 100 %). Updated in `AiAdvancedTests` because they pinned
+end check (the reference owns a larger domain against 0 % than against 100 %). Updated in `AiAdvancedTests` because they pinned
 the numbers of the old mapping: `Ai_DifficultyMovesSkillHumanFocusAndTheLineup`, `Ai_CutReactionFollowsDifficulty`,
 `Ai_DifficultyControlsDangerAndExcursions`, `Ai_ThreatReturnWaitsForConfiguredReaction`. No test of the simulation and no
 pinned hash was touched. Full Core suite: 687 passed (677 before, plus the 10 new ones), 10 minutes on an idle machine.
@@ -1117,3 +1131,40 @@ pinned hash was touched. Full Core suite: 687 passed (677 before, plus the 10 ne
 Not verified: the Unity compile of `GameSession.cs` (`CreateRound`, `TreeSkills`), anything in a running game (nobody
 played a round at any difficulty), the legacy brain with the speed handicap, and the two new files have no `.meta` yet
 (Unity writes them at the next import).
+
+## 17. Spark skill and away speed (rule v2.8, docs/CONTRACT.md section 37)
+
+In a round with per-player skills (tree mode) the spark is a skill (`PlayerSkills.SparkSpeedFactor`: 0 = a cut kills at
+once, else the spark runs that many times the victim's current speed) and the away speed is a speed factor while the head
+is outside its own domain (`PlayerSkills.AwaySpeedFactor`). In a round without per-player skills (page mode) every value
+below is exactly the one of before: the brain is unchanged and deterministic there (the new terms are guarded by
+`SimView.PerPlayerSkills` / `SimView.DiesOnCut`, and `SimView.SparkSpeedFor` returns the old
+`SparkSpeedOf(TotalSpeedMultiplier)`).
+
+### 17.1 What the bot knows
+
+- Cutting a rival (`AiCombat.Closing`, used by `EvalVictim` and the block re-aim of `AttackStillValid`): the closing speed of
+  the spark is the victim's own, `SimView.SparkSpeedFor(i) - vv`. A rival WITHOUT spark (`SimView.DiesOnCut`) gives
+  +infinity: any cut made before it is home is lethal, so more samples and blocking strikes count as lethal; its lethal
+  strike is also worth `InstantKillValue` (x1.2) more, a sure kill against a spark race the bot may lose. A rival with a
+  SLOW spark (x1.5: it closes at half the pawn speed) is lethal only when the cut lands far from its home; otherwise the
+  strike is a denial cut (and in the opening phase no strike at all).
+- Its own exposure (`AiCombat.CutDanger`, read in `AiMood.UpdateEffective`): 1 without spark, 0.6 with x4, 0.3 with x3, 0
+  with x2 or x1.5 (and always 0 in page mode). The danger lowers the ambition (-0.30 x danger: shorter loops, through
+  `MaxTrailLength`), raises the caution (+0.25 x danger: exposure weighs more in every strike) and widens the safety margin
+  against an approaching head (`marginExtra` +0.5 s x danger): the bot leaves for home earlier when a rival head closes in on
+  its trail. With a fast spark (x4) a cut leaves it almost no time, so it plays almost as carefully as without one.
+- Speeds: `SimView.EffectiveSpeed` counts the away speed of a trailing player (its current cell is not its own), so the
+  bot's own speed and way-home time while trailing (`AiPerception.Sense`: `speed`, `timeHome`), the speed of every rival in
+  the threat and strike estimates, and the victim speed in the spark race all include it. The planner's trailing speed
+  (`AiPlanner`, loop timing) and the self-crossing guard's projection (`SelfCrossGuard.SafeTime` in `AiSenses.cs`) use
+  `SimView.AwaySpeedOf` (PawnSpeed x MoveSpeedMultiplier x the away factor; the old expression when the factor is 1).
+
+### 17.2 Tests
+
+`AiSparkSkillV28Tests` (Core, deterministic scenarios read through reflection): a rival without spark is a lethal strike
+where the same rival with a x1.5 spark escapes and a x4 spark is caught, and the sure kill has the higher desire; page mode
+closing equals the old expression and the danger is 0; the danger per spark level; a bot without spark has a shorter
+`MaxTrailLength`, a wider `SafetyMargin` and `marginExtra` 0.5 (x4: 0.3); a trailing bot times its way home at its away
+speed and reads a trailing rival at its own away speed. Not measured: win rates and kill rates of bots with and without the
+spark in real rounds (the bench of section 16 was not rerun).

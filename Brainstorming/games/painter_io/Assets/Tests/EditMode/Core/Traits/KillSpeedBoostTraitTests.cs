@@ -14,7 +14,7 @@ namespace PainterIO.Tests
     {
         /// <summary>
         /// Killer (player 0) owns [-20, 0] x [-3, 3] and heads East from (-19 + H, H) (home for about 3 s). Victims 1..4 own
-        /// small lands far away and are caught by its spark at t = 0.1, 0.3, 0.5 and 0.7 s. Player 5 idles.
+        /// small domains far away and are caught by its spark at t = 0.1, 0.3, 0.5 and 0.7 s. Player 5 idles.
         /// </summary>
         private static Simulation Serial(RuleTraits traits)
         {

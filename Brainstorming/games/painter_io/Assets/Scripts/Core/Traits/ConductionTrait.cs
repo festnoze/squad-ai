@@ -15,7 +15,7 @@ namespace PainterIO.Core
         public TraitId Id => TraitId.Conduction;
 
         /// <summary>
-        /// The speed factor on own territory of the round's trait entry (P1): every player's factor with global rules, the
+        /// The speed factor on own domain of the round's trait entry (P1): every player's factor with global rules, the
         /// largest factor of any player with per-player skills (TraitRegistry.ApplySkills).
         /// </summary>
         public double HomeSpeedFactor { get; private set; } = TraitDefaults.ConductionHomeSpeedFactor;
@@ -46,7 +46,7 @@ namespace PainterIO.Core
         }
 
         /// <summary>
-        /// The factor a player gets on its own territory under these traits (1.0 without Conduction). Rule v2.1: on a
+        /// The factor a player gets on its own domain under these traits (1.0 without Conduction). Rule v2.1: on a
         /// Simulation's config with per-player skills this is the LARGEST factor of any player; the factor of one player
         /// is SimConfig.HomeSpeedFactorOf(playerIndex).
         /// </summary>

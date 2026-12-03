@@ -1,7 +1,7 @@
 // Owned by inherit (rule v1.6, contract section 30, test id R22): single domain and kill inheritance bridge. In rounds with
-// KillInheritance (the Feu set) the territory of every living player stays ONE 8-connected domain: inherited land that does
+// KillInheritance (the Feu set) the domain of every living player stays ONE 8-connected domain: inherited domain that does
 // not touch the killer's domain is joined by a band made of the kill line (the killer's trail from its exit to the cut and
-// the victim's trail from the cut back to its land), or severed when no bridge can be made. Pure NUnit + PainterIO.Core
+// the victim's trail from the cut back to its domain), or severed when no bridge can be made. Pure NUnit + PainterIO.Core
 // (no UnityEngine), NUnit 3.5 features only.
 //
 // Geometry (contract 10.0 item 2, SimTestKit conventions: integer coordinates are cell edges, n + H is a cell-center line).
@@ -56,12 +56,12 @@ namespace PainterIO.Tests
         }
 
         /// <summary>
-        /// The closed-killer scenario: K (player 0, land A) runs E 3, S 6, W 4, N 20: it touches V's trail (South leg on
+        /// The closed-killer scenario: K (player 0, domain A) runs E 3, S 6, W 4, N 20: it touches V's trail (South leg on
         /// x = -1.9375, contact at t = 1.2283, Q = (-1.9375, -6.3075)) and comes home into A at t = 2.8229, its loop
-        /// enclosing the strip between its trail and A (the South leg becomes its territory). V (player 1, land B) is
+        /// enclosing the strip between its trail and A (the South leg becomes its domain). V (player 1, domain B) is
         /// teleported to a trail that leaves B at (10.0625, -4), goes South to y = -6.9375 and West to x = -11.4375, then
         /// runs W 3 and North: its spark catches it at ClosedKill = 3.7844, while K is home. breakQ: at t = 3 player 2's
-        /// land is painted over K's cells around Q (a stand-in for a capture of the killer's former trail).
+        /// domain is painted over K's cells around Q (a stand-in for a capture of the killer's former trail).
         /// </summary>
         private static Simulation Closed(int rate, InheritanceBridgeRule rule, bool breakQ)
         {
@@ -143,18 +143,18 @@ namespace PainterIO.Tests
         private static byte Owner(Simulation sim, double x, double y) => sim.Grid.Cells[CellIndex(sim.Grid, x, y)];
 
         // ------------------------------------------------------------------------------------------------------------
-        // 1. The reproduction: with the pre-v1.6 behaviour the closure into the inherited land captures nothing
+        // 1. The reproduction: with the pre-v1.6 behaviour the closure into the inherited domain captures nothing
 
         [Test]
-        public void R22_ReproductionOffKeepsTwoPiecesAndTheClosureIntoTheInheritedLandCapturesNothing()
+        public void R22_ReproductionOffKeepsTwoPiecesAndTheClosureIntoTheInheritedDomainCapturesNothing()
         {
-            // Root cause (docs/inherit_fix.json): the inherited land B is an island; driving the trail from A into B is a
+            // Root cause (docs/inherit_fix.json): the inherited domain B is an island; driving the trail from A into B is a
             // return (B's cells are own) but walls = A + B + trail enclose nothing (the gap between A and B stays open),
             // section 7 gives no Interior, hence no Rim: the trail is dropped and the domain stays in two pieces.
             Simulation sim = Repro(60, InheritanceBridgeRule.Off);
             var log = new EventLog(sim);
             RunUntilTime(sim, 5.3);
-            SimEvent inherited = log.Single(SimEventType.TerritoryInherited, 0);
+            SimEvent inherited = log.Single(SimEventType.DomainInherited, 0);
             Assert.That(inherited.Time, Is.EqualTo(ReproKill).Within(1e-6), "the kill time");
             Assert.AreEqual(0, log.Count(SimEventType.InheritanceBridged), "Off: no bridge");
             SimEvent ret = log.Single(SimEventType.Return, 0);
@@ -169,13 +169,13 @@ namespace PainterIO.Tests
         // 2. The bridge with the killer still out: band, trail cut at Q, the closure into B then captures
 
         [Test]
-        public void R22_BridgeWithTheKillerStillOutSplitsItsTrailAndTheClosureIntoTheInheritedLandCaptures()
+        public void R22_BridgeWithTheKillerStillOutSplitsItsTrailAndTheClosureIntoTheInheritedDomainCaptures()
         {
             TraitTestKit.CrossRate("bridge, killer out", rate => Repro(rate, InheritanceBridgeRule.Bridge), 5.3, run =>
             {
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 0);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 0);
                 SimEvent bridge = run.Log.Single(SimEventType.InheritanceBridged, 0);
                 Assert.That(inherited.Time, Is.EqualTo(ReproKill).Within(1e-6), at + "kill time");
                 Assert.AreEqual(inherited.Time, bridge.Time, at + "the bridge at the kill instant");
@@ -184,7 +184,7 @@ namespace PainterIO.Tests
                 AssertNear(inherited.Point, bridge.Point, 1e-12, at + "Point = the victim's head at the kill");
                 Assert.That(bridge.Cells.Length, Is.GreaterThan(500), at + "band cells");
                 for (int k = 1; k < bridge.Cells.Length; k++) Assert.That(bridge.Cells[k], Is.GreaterThan(bridge.Cells[k - 1]), at + "ascending");
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritorySevered), at + "nothing severed: the band joined everything");
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainSevered), at + "nothing severed: the band joined everything");
                 Assert.AreEqual(1, sim.Players[0].InheritanceBridges);
 
                 SimEvent ret = run.Log.Single(SimEventType.Return, 0);
@@ -225,7 +225,7 @@ namespace PainterIO.Tests
             foreach (int c in bridge.Cells) Assert.AreEqual(k, sim.Grid.Cells[c], "every band cell is the killer's");
             Assert.AreEqual(1, Pieces(sim, 0), "one domain right after the kill");
 
-            // The trail: the part from the exit to Q became territory; the rest is still the active trail, starting at Q.
+            // The trail: the part from the exit to Q became domain; the rest is still the active trail, starting at Q.
             PlayerState killer = sim.Players[0];
             Assert.IsFalse(killer.Home, "still out");
             Assert.IsFalse(killer.ExitWasCut);
@@ -279,18 +279,18 @@ namespace PainterIO.Tests
                 Assert.AreEqual(k, Owner(sim, -1.6875, -7 + H), at + "the link from Q");
                 Assert.AreEqual(k, Owner(sim, 5 + H, -7 + H), at + "the victim's West leg");
                 Assert.AreEqual(k, Owner(sim, 10 + H, -5 + H), at + "the victim's South leg up to B");
-                Assert.AreEqual(k, Owner(sim, 10 + H, H), at + "the inherited land");
+                Assert.AreEqual(k, Owner(sim, 10 + H, H), at + "the inherited domain");
                 Assert.AreEqual(OwnerGrid.Neutral, Owner(sim, -8 + H, -7 + H), at + "the burnt part beyond P");
                 Assert.AreEqual(1, Pieces(sim, 0), at + "one domain");
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritorySevered), at);
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainSevered), at);
             }, s => AssertSingleDomain(s, "every tick: "));
         }
 
         // ------------------------------------------------------------------------------------------------------------
-        // 4. A band over a third player's land is a capture for that player (rule v1.5 applies)
+        // 4. A band over a third player's domain is a capture for that player (rule v1.5 applies)
 
         [Test]
-        public void R22_TheBandOverAThirdPlayersLandIsACaptureAndSplitsItByTheV15Rule()
+        public void R22_TheBandOverAThirdPlayersDomainIsACaptureAndSplitsItByTheV15Rule()
         {
             TraitTestKit.CrossRate("band over a third player", rate => Repro(rate, InheritanceBridgeRule.Bridge, true), ReproKill + 0.05, run =>
             {
@@ -298,9 +298,9 @@ namespace PainterIO.Tests
                 string at = run.Rate + " Hz: ";
                 SimEvent bridge = run.Log.Single(SimEventType.InheritanceBridged, 0);
                 byte k = sim.Players[0].Id, c = sim.Players[2].Id;
-                Assert.AreEqual(k, Owner(sim, 3.5, -8 + H), at + "the band crosses C's land");
+                Assert.AreEqual(k, Owner(sim, 3.5, -8 + H), at + "the band crosses C's domain");
                 Assert.IsTrue(TraitTestKit.Contains(bridge.Cells, CellIndex(sim.Grid, 3.5, -8 + H)), at + "listed in the band");
-                SimEvent severed = run.Log.Single(SimEventType.TerritorySevered, 2);
+                SimEvent severed = run.Log.Single(SimEventType.DomainSevered, 2);
                 Assert.AreEqual(0, severed.Other, at + "the killer is the cutter");
                 Assert.AreEqual(-1, severed.Recipient, at + "Neutral (default)");
                 Assert.That(run.Log.IndexOf(severed), Is.GreaterThan(run.Log.IndexOf(bridge)), at + "after the bridge");
@@ -318,7 +318,7 @@ namespace PainterIO.Tests
         [Test]
         public void R22_AChasedKillerMakesNoBridgeAndKeepsItsAnchorPieceOnly()
         {
-            // The killer's trail is cut at t = 11/6 (forced, by player 2): v1.4, a cut exit never becomes territory.
+            // The killer's trail is cut at t = 11/6 (forced, by player 2): v1.4, a cut exit never becomes domain.
             TraitTestKit.CrossRate("chased killer", rate =>
             {
                 Simulation sim = Repro(rate, InheritanceBridgeRule.Bridge);
@@ -334,14 +334,14 @@ namespace PainterIO.Tests
             {
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 0);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 0);
                 Assert.AreEqual(0, run.Log.Count(SimEventType.InheritanceBridged), at + "no bridge");
-                SimEvent severed = run.Log.Single(SimEventType.TerritorySevered, 0);
+                SimEvent severed = run.Log.Single(SimEventType.DomainSevered, 0);
                 Assert.AreEqual(-1, severed.Other, at + "the single-domain rule: no cutter");
                 Assert.AreEqual(-1, severed.Recipient);
                 Assert.AreEqual(inherited.Time, severed.Time);
                 Assert.AreEqual(run.Log.IndexOf(inherited) + 1, run.Log.IndexOf(severed), at + "right after the inheritance");
-                Assert.IsTrue(SameCells(inherited.Cells, severed.Cells), at + "exactly the inherited land is severed");
+                Assert.IsTrue(SameCells(inherited.Cells, severed.Cells), at + "exactly the inherited domain is severed");
                 foreach (int cell in severed.Cells)
                 {
                     Assert.AreEqual(OwnerGrid.Neutral, sim.Grid.Cells[cell], at + "neutral");
@@ -356,18 +356,18 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void R22_ABrokenBridgeSeversTheInheritedLand()
+        public void R22_ABrokenBridgeSeversTheInheritedDomain()
         {
             // The killer closed, then its former trail cells around Q were taken (painted for player 2 at t = 3): the line
-            // it made is no longer its land, so no band can start there.
+            // it made is no longer its domain, so no band can start there.
             TraitTestKit.CrossRate("broken bridge", rate => Closed(rate, InheritanceBridgeRule.Bridge, true), 4.0, run =>
             {
                 Simulation sim = run.Sim;
                 string at = run.Rate + " Hz: ";
-                SimEvent inherited = run.Log.Single(SimEventType.TerritoryInherited, 0);
+                SimEvent inherited = run.Log.Single(SimEventType.DomainInherited, 0);
                 Assert.AreEqual(0, run.Log.Count(SimEventType.InheritanceBridged), at + "no bridge");
-                SimEvent severed = run.Log.Single(SimEventType.TerritorySevered, 0);
-                Assert.IsTrue(SameCells(inherited.Cells, severed.Cells), at + "the inherited land is severed");
+                SimEvent severed = run.Log.Single(SimEventType.DomainSevered, 0);
+                Assert.IsTrue(SameCells(inherited.Cells, severed.Cells), at + "the inherited domain is severed");
                 Assert.AreEqual(OwnerGrid.Neutral, Owner(sim, 10 + H, H), at + "B is neutral");
                 Assert.AreEqual(sim.Players[0].Id, Owner(sim, -8 + H, H), at + "the killer keeps A (home: its pawn cell)");
                 Assert.AreEqual(1, Pieces(sim, 0));
@@ -380,15 +380,15 @@ namespace PainterIO.Tests
             Simulation sim = Repro(60, InheritanceBridgeRule.AnchorOnly);
             var log = new EventLog(sim);
             RunUntilTime(sim, ReproKill + 0.05, true, s => AssertSingleDomain(s, "AnchorOnly: "));
-            SimEvent inherited = log.Single(SimEventType.TerritoryInherited, 0);
+            SimEvent inherited = log.Single(SimEventType.DomainInherited, 0);
             Assert.AreEqual(0, log.Count(SimEventType.InheritanceBridged));
-            Assert.IsTrue(SameCells(inherited.Cells, log.Single(SimEventType.TerritorySevered, 0).Cells));
+            Assert.IsTrue(SameCells(inherited.Cells, log.Single(SimEventType.DomainSevered, 0).Cells));
             AssertNear(V(-4, -2 + H), sim.Players[0].Trail.Points[0], 1e-12, "the trail is untouched");
             Assert.AreEqual(OwnerGrid.Neutral, Owner(sim, 5 + H, -8 + H), "no band");
         }
 
         [Test]
-        public void R22_AKillerDyingInTheSameGroupLeavesTheLandNeutralAndScorched()
+        public void R22_AKillerDyingInTheSameGroupLeavesTheDomainNeutralAndScorched()
         {
             // Existing rule (section 7): both players are caught in one group, nothing is inherited, the freed land stays
             // neutral and ScorchedEarth scorches it; v1.6 adds nothing (no bridge, no severance).
@@ -409,9 +409,9 @@ namespace PainterIO.Tests
                 string at = run.Rate + " Hz: ";
                 SimEvent a = run.Log.Single(SimEventType.Eliminated, 0), b = run.Log.Single(SimEventType.Eliminated, 1);
                 Assert.AreEqual(a.Time, b.Time, at + "one group");
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritoryInherited));
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainInherited));
                 Assert.AreEqual(0, run.Log.Count(SimEventType.InheritanceBridged));
-                Assert.AreEqual(0, run.Log.Count(SimEventType.TerritorySevered));
+                Assert.AreEqual(0, run.Log.Count(SimEventType.DomainSevered));
                 foreach (int c in a.Cells) Assert.IsTrue(run.Sim.View.IsScorched(c), at + "scorched");
                 foreach (int c in b.Cells) Assert.IsTrue(run.Sim.View.IsScorched(c), at + "scorched");
             });
@@ -440,11 +440,11 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void R22_ABotGoesHomeIntoTheJoinedLandAfterAnInheritance()
+        public void R22_ABotGoesHomeIntoTheJoinedDomainAfterAnInheritance()
         {
             // K is scripted until it cut V (t = 1.6), then a Balanced bot drives it: it heads for its nearest own cell (A at
             // first). The kill at ReproKill bridges B to A through the band, which is now its nearest own cell: the bot
-            // closes into the joined land instead of going back to A.
+            // closes into the joined domain instead of going back to A.
             var bot = new BotController(BotPersonality.Preset(BotStyle.Balanced), 11UL);
             Simulation sim = Repro(60, InheritanceBridgeRule.Bridge, false, new SwitchController(KillerPath(), 1.6, bot));
             var log = new EventLog(sim);
@@ -456,10 +456,10 @@ namespace PainterIO.Tests
             SimEvent ret = log.Single(SimEventType.Return, 0);
             Assert.That(ret.Time, Is.GreaterThan(ReproKill), "the bot returned after the bridge");
             SimEvent bridge = log.Single(SimEventType.InheritanceBridged, 0);
-            SimEvent inherited = log.Single(SimEventType.TerritoryInherited, 0);
+            SimEvent inherited = log.Single(SimEventType.DomainInherited, 0);
             int cell = sim.Players[0].Cell;
             Assert.IsTrue(TraitTestKit.Contains(bridge.Cells, cell) || TraitTestKit.Contains(inherited.Cells, cell),
-                          "the return cell belongs to the band or to the inherited land, not to A");
+                          "the return cell belongs to the band or to the inherited domain, not to A");
             Assert.AreEqual(1, Pieces(sim, 0));
         }
 
@@ -500,7 +500,7 @@ namespace PainterIO.Tests
                         sim.EventRaised += e =>
                         {
                             if (e.Type == SimEventType.InheritanceBridged) bridges++;
-                            if (e.Type == SimEventType.TerritorySevered && e.Other < 0) severances++;
+                            if (e.Type == SimEventType.DomainSevered && e.Other < 0) severances++;
                             if (e.Type == SimEventType.SparkCaught) kills++;
                         };
                         int version = sim.Grid.Version;

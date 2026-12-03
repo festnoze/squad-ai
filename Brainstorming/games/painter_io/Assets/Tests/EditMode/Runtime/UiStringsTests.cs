@@ -73,7 +73,7 @@ namespace PainterIO.Tests
             Assert.AreEqual("Glisse ton doigt pour diriger", Strings.Get("hint.steer", Fr));
             Assert.AreEqual("Swipe to steer", Strings.Get("hint.steer", En));
             Assert.AreEqual("JOUER", Strings.Get("menu.play", Fr));
-            Assert.AreEqual("Compétences", Strings.Get("menu.powers", Fr));   // rule v2.1: powers are called skills
+            Assert.AreEqual("Admin", Strings.Get("menu.powers", Fr));   // the menu button of the skills page reads "Admin" since 2026-12-02
             Assert.AreEqual("Quitter ?", Strings.Get("quit.title", Fr));
             Assert.AreEqual("Sauvé de justesse : boucle perdue.", Strings.Get("results.saved_close", Fr), "contract 24 (v1.4)");
             Assert.AreEqual("Saved by a hair: loop lost.", Strings.Get("results.saved_close", En));
@@ -174,7 +174,7 @@ namespace PainterIO.Tests
             StringAssert.Contains(attacker, cause);
             Assert.IsNull(why);
 
-            ResultsScreen.BuildLines(new HumanOutcome { Cause = EliminationCause.TerritoryLost, Attacker = 1, Reason = RoundEndReason.AllEliminated },
+            ResultsScreen.BuildLines(new HumanOutcome { Cause = EliminationCause.DomainLost, Attacker = 1, Reason = RoundEndReason.AllEliminated },
                                      out cause, out why);
             Assert.AreEqual(Strings.Get("results.territory_lost", lang), cause);
             Assert.AreEqual(Strings.Get("results.all_eliminated", lang), why);
@@ -207,6 +207,7 @@ namespace PainterIO.Tests
                 Assert.That(canvases.Length, Is.GreaterThanOrEqualTo(7), "one canvas per screen");
                 foreach (Canvas c in canvases)
                 {
+                    if (!c.isRootCanvas) continue;   // a nested canvas (BonusFrame's animated layers) inherits its screen's settings
                     Assert.AreEqual(RenderMode.ScreenSpaceOverlay, c.renderMode, c.name);
                     var scaler = c.GetComponent<CanvasScaler>();
                     Assert.IsNotNull(scaler, c.name + " CanvasScaler");

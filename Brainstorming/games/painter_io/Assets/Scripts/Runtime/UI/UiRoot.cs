@@ -10,6 +10,13 @@
 //   so calling it from B3 is safe. ShowQuitPanel / HideQuitPanel / IsQuitPanelOpen / IsOptionsOpen are also public.
 // - Every UI button click calls Sfx.PlayUiClick and raises UiRoot.ButtonClicked (static event).
 // - Every toast that becomes visible calls Sfx.PlayToastTick and raises UiRoot.ToastShown (static event, with its text).
+// Rule v2.6 (bonus level, docs/BONUS_LEVEL_PLAN.md 3e, 3f and 8): BonusLevelHud replaces the Hud and the tutorial while a
+// bonus level plays (it alone gets the sim events); BonusSummaryScreen (the post-level screen) replaces the results in the
+// Results state of a bonus session. Rule v2.7 (plan section 9): after the victory that earns a level
+// (GameDirector.BonusLevelDue), the results' SUIVANT and the Escape / back path start it (the skill tree that was due waits
+// for the post-level screen); the post-level screen's CONTINUER (and Escape / back) opens the skill tree when the tree mode
+// is on and (the tree was due or a credit was bought there), with the country screen as the tree's continuation, else goes
+// to the country screen. No interstitial is shown around the post-level screen.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -24,6 +31,8 @@ namespace PainterIO.Runtime
     public sealed class UiRoot : MonoBehaviour
     {
         public const int HudOrder = 10;
+        /// <summary>Rule v2.6: the bonus level HUD and intro card (BonusLevelHud).</summary>
+        public const int BonusHudOrder = 12;
         public const int TutorialOrder = 15;
         public const int MenuOrder = 20;
         public const int ResultsOrder = 30;
@@ -57,6 +66,8 @@ namespace PainterIO.Runtime
         private int backFrame = -1;
         private GameState stateLastFrame = GameState.Boot;
         private bool escapeErrorLogged;
+        // Rule v2.6: the current Results state was already left by one path (button, Escape, continuation); reset on entry.
+        private bool resultsLeft;
 
         public GameDirector Director => director;
         public Hud Hud { get; private set; }
@@ -67,6 +78,10 @@ namespace PainterIO.Runtime
         public PowersPanel Powers { get; private set; }
         public PausePanel Pause { get; private set; }
         public QuitPanel Quit { get; private set; }
+        /// <summary>Rule v2.6: the HUD and intro card of a bonus level.</summary>
+        public BonusLevelHud BonusHud { get; private set; }
+        /// <summary>Rule v2.6: the summary shown in the Results state of a bonus level.</summary>
+        public BonusSummaryScreen BonusSummary { get; private set; }
 
         /// <summary>
         /// Dev aid for screenshots: "-uidemo options,powers,quit,pause,board,hint,selfcross" forces those screens visible (visual only: the pause
@@ -107,6 +122,8 @@ namespace PainterIO.Runtime
             ui.Build("Tutorial", () => ui.Tutorial = new TutorialOverlay(ui));
             ui.Build("Menu", () => ui.Menu = new MenuScreen(ui));
             ui.Build("Results", () => ui.Results = new ResultsScreen(ui));
+            ui.Build("BonusLevelHud", () => ui.BonusHud = new BonusLevelHud(ui));
+            ui.Build("BonusSummary", () => ui.BonusSummary = new BonusSummaryScreen(ui));
             ui.Build("Settings", () => ui.Settings = new SettingsPanel(ui));
             ui.Build("Powers", () => ui.Powers = new PowersPanel(ui));
             ui.Build("Pause", () => ui.Pause = new PausePanel(ui));
@@ -168,6 +185,37 @@ namespace PainterIO.Runtime
             return true;
         }
 
+        /// <summary>
+        /// Enter / Space: the main button of the visible screen on top (highest canvas order) that takes the key
+        /// (UiScreen.PrimaryAction): JOUER on the menu, "Jouer ce pays" on the map, the main button of the results, Close,
+        /// Resume, ... Nothing while an ad is on screen or the state changed this frame. Returns true when a screen took it.
+        /// </summary>
+        public bool HandleConfirm()
+        {
+            if (director == null || director.State != stateLastFrame) return false;
+            if (AdService.Showing || AdDirector.Busy) return false;
+            int below = int.MaxValue;
+            while (true)
+            {
+                // The next visible screen under the last one asked.
+                UiScreen top = null;
+                for (int i = 0; i < screens.Count; i++)
+                {
+                    UiScreen sc = screens[i];
+                    if (sc == null || !sc.Visible || sc.Canvas == null) continue;
+                    int order = sc.Canvas.sortingOrder;
+                    if (order >= below || (top != null && order <= top.Canvas.sortingOrder)) continue;
+                    top = sc;
+                }
+                if (top == null) return false;
+                below = top.Canvas.sortingOrder;
+                bool taken = false;
+                UiScreen asked = top;
+                Safe(asked.Name + ".PrimaryAction", () => taken = asked.PrimaryAction());
+                if (taken) return true;
+            }
+        }
+
         public void OpenEurope()
         {
             if (director == null || director.State != GameState.Menu) return;
@@ -213,6 +261,67 @@ namespace PainterIO.Runtime
             skillTreeClosed = null;
             ApplyVisibility(false);
             if (closed != null) Guard("SkillTreeClosed", closed);
+        }
+
+        /// <summary>
+        /// Rule v2.7 (plan section 9): after the victory that earns a bonus level, starts it from the results (SUIVANT or
+        /// the Escape / back path). The skill tree that was due after the victory is NOT consumed here: it is handed to the
+        /// level (GameDirector.BonusTreeDue) and opens after the post-level screen. False (and nothing) when the results do
+        /// not show a victory, no bonus level is due after it (GameDirector.BonusLevelDue), the triggers are off, or the
+        /// level could not start.
+        /// </summary>
+        public bool TryStartDueBonusLevel()
+        {
+            if (director == null || director.State != GameState.Results || resultsLeft) return false;
+            GameSession s = director.Session;
+            if (s == null || s.IsAttract || s.IsBonusLevel || Results == null || !Results.ShowsVictory) return false;
+            if (!director.BonusLevelsEnabled || !director.BonusLevelDue) return false;
+            bool treeDue = Results.TreePending;
+            resultsLeft = true;
+            if (director.StartBonusLevel(false, treeDue)) return true;
+            resultsLeft = false;
+            return false;
+        }
+
+        /// <summary>
+        /// Rule v2.6: called by GameDirector.ToCountryScreen while the results are up (the Escape / Android back path of
+        /// SteeringInput and every continuation). The first call of a Results state routes it: the post-level screen goes on
+        /// as its CONTINUER does; victory results with a due bonus level start it. True when the leave was taken over (the
+        /// caller then does nothing); false lets the caller go to the country screen (always after the first leave).
+        /// </summary>
+        public bool InterceptResultsLeave()
+        {
+            if (director == null || director.State != GameState.Results || resultsLeft) return false;
+            if (director.InBonusSummary)
+            {
+                LeaveBonusSummary();
+                return true;
+            }
+            return TryStartDueBonusLevel();
+        }
+
+        /// <summary>The post-level screen's CONTINUER (ShowHaul's onNext); ignored once the screen was left.</summary>
+        private void OnBonusSummaryNext()
+        {
+            if (resultsLeft || director == null || !director.InBonusSummary) return;
+            LeaveBonusSummary();
+        }
+
+        /// <summary>
+        /// Rule v2.7 (plan section 9): the skill tree when the tree mode is on and (the tree was due after the victory or a
+        /// credit was bought on the post-level screen), the country screen following it; else the country screen. No
+        /// interstitial.
+        /// </summary>
+        private void LeaveBonusSummary()
+        {
+            resultsLeft = true;
+            GameDirector d = director;
+            BonusSummaryScreen summary = BonusSummary;
+            bool tree = false;
+            Safe("BonusSummaryTree", () => tree = SkillProgress.TreeOn
+                                                  && (d.BonusTreeDue || (summary != null && summary.BoughtCreditSinceShown)));
+            if (tree && OpenSkillTree(() => d.ToCountryScreen())) return;
+            d.ToCountryScreen();
         }
 
         /// <summary>Builds the skill tree screen on first use; false when it failed (logged once, never retried).</summary>
@@ -372,7 +481,15 @@ namespace PainterIO.Runtime
                 quitOpen = false;
                 powersOpen = false;
             }
-            if (state == GameState.Results && Results != null) Safe("Results", () => Results.ShowOutcome(director != null ? director.LastOutcome : null));
+            if (state == GameState.Results) resultsLeft = false;
+            if (state == GameState.Results && director != null && director.InBonusSummary)
+            {
+                // Rule v2.7: the results of a bonus level are its post-level screen; the results screen (and its tree flag)
+                // stay as they are.
+                GameDirector d = director;
+                if (BonusSummary != null) Safe("BonusSummary", () => BonusSummary.ShowHaul(d.LastBonusHaul, OnBonusSummaryNext));
+            }
+            else if (state == GameState.Results && Results != null) Safe("Results", () => Results.ShowOutcome(director != null ? director.LastOutcome : null));
             else if (Results != null)
             {
                 // Rule v2.1: a counted victory left without the results' main button (Escape / Android back goes straight
@@ -401,6 +518,22 @@ namespace PainterIO.Runtime
         {
             GameSession s = director != null ? director.Session : null;
             if (s == null || s != boundSession || s.IsAttract || e == null) return;
+            if (s.IsBonusLevel)
+            {
+                // Rule v2.6: the bonus level HUD alone reacts (the Hud and the tutorial are hidden during the level).
+                if (BonusHud != null)
+                {
+                    try
+                    {
+                        BonusHud.OnSimEvent(e);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogScreenOnce("BonusLevelHud.OnSimEvent", ex);
+                    }
+                }
+                return;
+            }
             bool lassoBubble = false;
             if (Tutorial != null)
             {
@@ -438,6 +571,9 @@ namespace PainterIO.Runtime
                 // Only when the state was already Menu last frame: an Escape that just took Results back to the menu
                 // (SteeringInput) must not also open the quit panel.
                 if (esc && director != null && director.State == GameState.Menu && stateLastFrame == GameState.Menu) HandleBack();
+                // PC: Enter or Space presses the main button of the screen on top.
+                if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
+                    HandleConfirm();
             }
             catch (Exception e)
             {
@@ -516,9 +652,14 @@ namespace PainterIO.Runtime
             // The country screen waits for the skill tree to close (its flag reveal plays when it shows).
             Show(europe, st == GameState.Menu && europeOpen && !skillTreeOpen, instant);
             Show(skillTree, skillTreeOpen, instant);
-            Show(Hud, st == GameState.Playing, instant);
-            Show(Tutorial, st == GameState.Playing, instant);
-            Show(Results, st == GameState.Results, instant);
+            // Rule v2.6: a bonus level swaps the Hud and the tutorial for its own HUD, and the results for its summary.
+            GameSession session = director != null ? director.Session : null;
+            bool bonus = session != null && session.IsBonusLevel;
+            Show(Hud, st == GameState.Playing && !bonus, instant);
+            Show(Tutorial, st == GameState.Playing && !bonus, instant);
+            Show(BonusHud, st == GameState.Playing && bonus, instant);
+            Show(Results, st == GameState.Results && !bonus, instant);
+            Show(BonusSummary, st == GameState.Results && bonus, instant);
             Show(Settings, st == GameState.Menu && optionsOpen, instant);
             Show(Powers, st == GameState.Menu && powersOpen, instant);
             Show(Pause, st == GameState.Playing && (paused || DemoShows("pause")), instant);
@@ -677,6 +818,22 @@ namespace PainterIO.Runtime
         protected virtual void OnShow() { }
 
         protected virtual void OnHide() { }
+
+        /// <summary>
+        /// Enter / Space (UiRoot.HandleConfirm, asked from the top screen down): does what the screen's main button does
+        /// (Play, Close, Resume, ...). True when the screen took the key, also when it chose to do nothing with it (a
+        /// confirmation of something that cannot be undone never answers the keyboard); false lets the screen under it
+        /// have the key (the HUD, the tutorial).
+        /// </summary>
+        public virtual bool PrimaryAction() => false;
+
+        /// <summary>Clicks a button as the pointer would (click sound, action), if it can be clicked now. False when it cannot.</summary>
+        protected static bool Press(UnityEngine.UI.Button button)
+        {
+            if (button == null || !button.isActiveAndEnabled || !button.IsInteractable()) return false;
+            button.onClick.Invoke();
+            return true;
+        }
 
         public virtual void Relabel() { }
 

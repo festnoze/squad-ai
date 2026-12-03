@@ -65,16 +65,18 @@ namespace PainterIO.Tests
         public void KillRules_NewEventTypesAreAppendedAtTheEnd()
         {
             Assert.AreEqual(10, (int)SimEventType.RoundEnded, "the contract 5.5 values are unchanged");
-            Assert.AreEqual(11, (int)SimEventType.TerritoryGrew);
-            Assert.AreEqual(12, (int)SimEventType.TerritoryInherited);
+            Assert.AreEqual(11, (int)SimEventType.DomainGrew);
+            Assert.AreEqual(12, (int)SimEventType.DomainInherited);
             Assert.AreEqual(13, (int)SimEventType.SpeedBoosted);
             Assert.AreEqual(14, (int)SimEventType.ShieldStarted);
             Assert.AreEqual(15, (int)SimEventType.ShieldEnded);
-            Assert.AreEqual(16, (int)SimEventType.TerritorySevered, "rule v1.5 (contract 29), appended after the kill events");
-            Assert.AreEqual(17, (int)SimEventType.InheritanceBridged, "rule v1.6 (contract 30), appended after TerritorySevered");
+            Assert.AreEqual(16, (int)SimEventType.DomainSevered, "rule v1.5 (contract 29), appended after the kill events");
+            Assert.AreEqual(17, (int)SimEventType.InheritanceBridged, "rule v1.6 (contract 30), appended after DomainSevered");
             Assert.AreEqual(18, (int)SimEventType.BonusSpawned, "rule v2.0 (contract 35), the field bonus events are appended after InheritanceBridged");
             Assert.AreEqual(22, (int)SimEventType.BoostEnded);
-            Assert.AreEqual(23, Enum.GetValues(typeof(SimEventType)).Length);
+            Assert.AreEqual(23, (int)SimEventType.BombExploded, "rule v2.5 (SKILLS_CONTRACT 9.1), appended last");
+            Assert.AreEqual(24, (int)SimEventType.CollectiblePicked, "rule v2.6 (bonus level), appended last");
+            Assert.AreEqual(25, Enum.GetValues(typeof(SimEventType)).Length);
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -94,8 +96,8 @@ namespace PainterIO.Tests
         public void KillRules_ClassicRoundsReproduceThePreTraitHashWhateverSparkFollowsVictimSpeed()
         {
             // TraitsClassicTests pins seven rows with the default config; here the 7.1 switch must not matter either.
-            // Rule v1.5 (contract 29): with the default SeveredTerritory (Neutral) the seed 1 round is C042710F17995DCB (it
-            // was the pre-trait 8CB763231AC73608, still the value with SeveredTerritory = Off, pinned in TraitsClassicTests).
+            // Rule v1.5 (contract 29): with the default SeveredDomain (Neutral) the seed 1 round is C042710F17995DCB (it
+            // was the pre-trait 8CB763231AC73608, still the value with SeveredDomain = Off, pinned in TraitsClassicTests).
             // Rule v1.8 (contract 32): C042710F17995DCB is now the value with SingleDomain = Off; the default is
             // TraitsClassicTests.ClassicSeed1V18.
             Assert.AreEqual(TraitsClassicTests.ClassicSeed1V18.ToString("X16"),
@@ -173,7 +175,7 @@ namespace PainterIO.Tests
 
         /// <summary>
         /// Player 0 owns [-6, 0] x [-3, 3] and is teleported to a trail (3 + d, H) -> (d, H) heading West, d >= 0: its head
-        /// re-enters its land at x = 0 at t = d / 6 (d = 0: at u = 0 of the first tick). Player 1 idles.
+        /// re-enters its domain at x = 0 at t = d / 6 (d = 0: at u = 0 of the first tick). Player 1 idles.
         /// </summary>
         private static Simulation Homecoming(int rate, double d)
         {
@@ -212,7 +214,7 @@ namespace PainterIO.Tests
         [TestCase(144)]
         public void KillRules_TheR14CrossTickCancellationClearsExitWasCutAndTheReturnIsUnchased(int rate)
         {
-            // The head sits on its land's edge (x = 0) moving West: the return is at u = 0 of the first tick, the same
+            // The head sits on its domain's edge (x = 0) moving West: the return is at u = 0 of the first tick, the same
             // instant as the forced cut. R14 (24.1): the spark spawned less than eps before the return is cancelled, the
             // CutsMade credit is taken back, and ExitWasCut is cleared with it: the return is unchased.
             Simulation sim = Homecoming(rate, 0.0);
@@ -242,13 +244,13 @@ namespace PainterIO.Tests
         /// <summary>
         /// Each v1.1 default set (section 3 + section 7) in full bot rounds, lasso off and on: the trait invariants and the
         /// kill invariants every tick (EventCapHits == 0 included), a twin round with the same hash, and its kill reward
-        /// actually firing over the seeds (Feu: TerritoryInherited, Electricite: SpeedBoosted, Liquide: ShieldStarted).
+        /// actually firing over the seeds (Feu: DomainInherited, Electricite: SpeedBoosted, Liquide: ShieldStarted).
         /// </summary>
         [TestCaseSource(nameof(V11Sets))]
         public void KillRules_V11BiomeSetsKeepEveryInvariantAndTheirRewardFires(string name, string key, int rewardTrait)
         {
             RuleTraits traits = RuleTraits.Parse(key);
-            SimEventType reward = rewardTrait == (int)TraitId.KillInheritance ? SimEventType.TerritoryInherited
+            SimEventType reward = rewardTrait == (int)TraitId.KillInheritance ? SimEventType.DomainInherited
                 : rewardTrait == (int)TraitId.KillSpeedBoost ? SimEventType.SpeedBoosted : SimEventType.ShieldStarted;
             int rewards = 0, kills = 0, extinguished = 0;
             for (int k = 0; k < BotSeeds; k++)

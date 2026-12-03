@@ -53,7 +53,7 @@ namespace PainterIO.Tests
                     t.Mistakes += b.Mistakes;
                     t.NearMisses += b.NearMisses;
                     t.LoopsLost += b.LoopsLost;
-                    t.Thefts += b.LandThefts;
+                    t.Thefts += b.DomainThefts;
                     t.ThreatReturns += b.ThreatReturns;
                     t.Plans += b.PlansMade;
                     t.DepthSum += b.DepthSum;
@@ -102,7 +102,7 @@ namespace PainterIO.Tests
             TestContext.WriteLine("hunter cuts highest: " + hunterCuts + " (target of 9.2, not asserted)");
             Assert.IsTrue(conquerorDeeper, "conqueror cells per excursion above guardian");
             Assert.IsTrue(guardianPatrols, "guardian spends the most time in Patrol");
-            Assert.Greater(totals[1].Exits + totals[2].Exits + totals[3].Exits, 100, "the bots leave their land");
+            Assert.Greater(totals[1].Exits + totals[2].Exits + totals[3].Exits, 100, "the bots leave their domain");
             Assert.Greater(withCut, 0, "cuts happen in long rounds");
         }
     }

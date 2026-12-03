@@ -2,7 +2,7 @@
 // of ArtHandoff/SkillTree, the large icons resized to 512 px squares) and are loaded as plain Texture2D and shown with
 // RawImage, so they need no sprite import settings. EVERY file is optional: a missing or unreadable one falls back to
 // something drawn in code (TraitIcons shapes, a letter, a ring, a padlock, a coin, a flat line), never to an exception or
-// an empty node. Also the four branch colors and the small drawn sprites of the screen (glow, padlock, coin).
+// an empty node. Also the six branch colors and the small drawn sprites of the screen (glow, padlock, coin).
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -18,7 +18,7 @@ namespace PainterIO.Runtime
         public const string IconFolder = "SkillTree/Icons/";
 
         public const string BackgroundFile = "background-portrait";
-        public const string CoreFile = "core-four-biomes";
+        public const string CoreFile = "central-medallion-conquest";
         public const string CreditFile = "credit";
         public const string FrameFile = "node-frame";
         public const string LockFile = "lock";
@@ -45,9 +45,15 @@ namespace PainterIO.Runtime
 
         private static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         private static readonly HashSet<string> missing = new HashSet<string>(StringComparer.Ordinal);
-        private static Sprite glow, padlock, coin;
+        private static Sprite glow, padlock, coin, awaySpeed;
 
-        /// <summary>The color of a branch: Mobility #42C9FF, Expansion #44E7AE, Clash #FFC64B, Protection #7F8CFF.</summary>
+        /// <summary>
+        /// The color of a branch: Mobility #42C9FF, Expansion #44E7AE, Clash #FFC64B, Protection #7F8CFF and, since
+        /// 2026-12-03, Consolidation (Coalescence alone, to the right of the core) red #FF5468 and, rule v2.8, Tactics (to the
+        /// left of the core) orchid #E879F9: hue 292, halfway between the violet of Protection (235) and the red of
+        /// Consolidation (350) in the widest free gap of the wheel, as light as the other branch colors so it reads on the
+        /// dark background, and the magenta of the liquid paint palettes.
+        /// </summary>
         public static Color BranchColor(SkillBranch branch)
         {
             switch (branch)
@@ -56,6 +62,8 @@ namespace PainterIO.Runtime
                 case SkillBranch.Expansion: return new Color32(0x44, 0xE7, 0xAE, 0xFF);
                 case SkillBranch.Clash: return new Color32(0xFF, 0xC6, 0x4B, 0xFF);
                 case SkillBranch.Protection: return new Color32(0x7F, 0x8C, 0xFF, 0xFF);
+                case SkillBranch.Consolidation: return new Color32(0xFF, 0x54, 0x68, 0xFF);
+                case SkillBranch.Tactics: return new Color32(0xE8, 0x79, 0xF9, 0xFF);
                 default: return UiKit.Light;
             }
         }
@@ -77,6 +85,14 @@ namespace PainterIO.Runtime
                 case SkillIds.KillSpeedBoost: return "killspeed";
                 case SkillIds.KillShield: return "killshield";
                 case SkillIds.BorderRide: return "border-speed-1";
+                // Art of 2026-12-03 (trimmed to its drawing and resized to 512 px like the others). A missing file still
+                // falls back to the drawn shape of the skills page (TraitIcons.ForPower).
+                case SkillIds.BombBonus: return "bomb";
+                case SkillIds.SeveredDomain: return "severed-capture";
+                case SkillIds.BridgeBand: return "bridge-band";
+                // Rule v2.8: no art yet; while the files are missing the nodes show a drawn placeholder (DrawnIcon).
+                case SkillIds.Spark: return "spark";
+                case SkillIds.AwaySpeed: return "away-speed";
                 default: return string.IsNullOrEmpty(skill) ? "unknown" : skill.ToLowerInvariant();
             }
         }
@@ -128,15 +144,54 @@ namespace PainterIO.Runtime
         public static Texture2D SkillIcon(string skill) => Load(IconFolder + IconFile(skill));
 
         /// <summary>
-        /// The icon file of a NODE when its skill has one picture per level, else null (the node then shows the icon of
-        /// its skill). The border ride has three: "border-speed-1" to "border-speed-3", stronger at each level.
+        /// The pictures of the nodes that do not simply show the icon of their skill (designer art of 2026-12-03): the
+        /// border ride has one per level ("border-speed-1" to "-3", stronger at each level); the bomb shows the bomb
+        /// alone on its unlock node, a wider and wider blast on its two radius upgrades, and the bomb again on its spawn
+        /// rate upgrade (drawn twice there, NodeIconCopies). "bomb-blast-1" is shipped but no node uses it yet.
+        /// </summary>
+        private static readonly Dictionary<string, string> nodeIcons = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "borderride-1", "border-speed-1" },
+            { "borderride-2", "border-speed-2" },
+            { "borderride-3", "border-speed-3" },
+            { "bomb-1", "bomb" },
+            { "bomb-power-2", "bomb-blast-2" },
+            { "bomb-power-3", "bomb-blast-3" },
+            { "bomb-rate-2", "bomb" },
+            // Rule v2.8: one picture per level is expected (not delivered yet: the skill's drawn placeholder shows).
+            { "spark-1", "spark-1" },
+            { "spark-2", "spark-2" },
+            { "spark-3", "spark-3" },
+            { "spark-4", "spark-4" },
+            { "awayspeed-1", "away-speed-1" },
+            { "awayspeed-2", "away-speed-2" },
+            { "awayspeed-3", "away-speed-3" },
+        };
+
+        /// <summary>
+        /// The icon file of a NODE when it has a picture of its own (see nodeIcons), else null (the node then shows the
+        /// icon of its skill). A border ride node of an unknown id still gets the picture of its level.
         /// </summary>
         public static string NodeIconFile(SkillNode node)
         {
             if (node == null) return null;
+            if (node.Id != null && nodeIcons.TryGetValue(node.Id, out string file)) return file;
             if (node.Skill == SkillIds.BorderRide) return "border-speed-" + Mathf.Clamp(node.Level, 1, 3).ToString(System.Globalization.CultureInfo.InvariantCulture);
             return null;
         }
+
+        /// <summary>
+        /// How many copies of its picture a node shows: 2 for an upgrade that makes a field bonus appear more often when
+        /// that bonus has a picture of its own per node (the bomb: "more bombs"), else 1. The Boost and Shield rate nodes
+        /// keep one copy (their nodes have no picture of their own).
+        /// </summary>
+        public static int NodeIconCopies(SkillNode node)
+        {
+            return node != null && node.Id == "bomb-rate-2" ? 2 : 1;
+        }
+
+        /// <summary>The size of each copy (share of the single picture's side) and the offset of each from the centre, when a node shows two.</summary>
+        public const float CopyScale = 0.7f, CopyOffset = 0.17f;
 
         /// <summary>The icon of a node: its own picture when it has one and the file exists, else the icon of its skill.</summary>
         public static Texture2D NodeIcon(SkillNode node)
@@ -161,6 +216,9 @@ namespace PainterIO.Runtime
         {
             try
             {
+                // Rule v2.8: the spark reuses the drawing of the page's spark speed; the away speed has its own.
+                if (skill == SkillIds.Spark) return TraitIcons.ForPower(PowerIds.SparkSpeed);
+                if (skill == SkillIds.AwaySpeed) return AwaySpeedSprite;
                 return TraitIcons.PowerHasOwnShape(skill) ? TraitIcons.ForPower(skill) : null;
             }
             catch (Exception)
@@ -185,10 +243,12 @@ namespace PainterIO.Runtime
         /// <summary>The round picture of a NODE: as the skill's, with the node's own picture when it has one (NodeIcon).</summary>
         public static Image AddSkillDisc(Transform parent, SkillNode node, float diameter, Color branchColor, out Graphic icon)
         {
-            return AddSkillDisc(parent, node.Skill, NodeIcon(node), diameter, branchColor, out icon);
+            Texture2D own = NodeIcon(node);
+            return AddSkillDisc(parent, node.Skill, own, diameter, branchColor, out icon, own != null ? NodeIconCopies(node) : 1);
         }
 
-        private static Image AddSkillDisc(Transform parent, string skill, Texture2D texture, float diameter, Color branchColor, out Graphic icon)
+        private static Image AddSkillDisc(Transform parent, string skill, Texture2D texture, float diameter, Color branchColor, out Graphic icon,
+                                          int copies = 1)
         {
             Image disc = UiKit.Img(parent, "Disc", UiKit.CircleSprite, DiscColor);
             UiKit.Place(disc.rectTransform, UiKit.Center, Vector2.zero, new Vector2(diameter, diameter));
@@ -197,11 +257,26 @@ namespace PainterIO.Runtime
                 // Only the skill icon is masked to the circle.
                 Mask mask = disc.gameObject.AddComponent<Mask>();
                 mask.showMaskGraphic = true;
-                RawImage raw = AddRaw(disc.transform, "Icon", texture, Color.white);
                 float side = diameter * 0.94f;
-                UiKit.Place(raw.rectTransform, UiKit.Center, Vector2.zero, new Vector2(side, side));
                 float zoom = Mathf.Max(1f, IconZoom(skill));
-                raw.uvRect = new Rect(0.5f - 0.5f / zoom, 0.5f - 0.5f / zoom, 1f / zoom, 1f / zoom);
+                var uv = new Rect(0.5f - 0.5f / zoom, 0.5f - 0.5f / zoom, 1f / zoom, 1f / zoom);
+                if (copies >= 2)
+                {
+                    // Two overlapping smaller copies ("more of them"): the back one up left, the front one down right.
+                    // 'icon' is the front one; the back one follows its tint (SkillTreeIconTwin).
+                    RawImage back = AddRaw(disc.transform, "Icon back", texture, Color.white);
+                    UiKit.Place(back.rectTransform, UiKit.Center, new Vector2(-side * CopyOffset, side * CopyOffset), new Vector2(side * CopyScale, side * CopyScale));
+                    back.uvRect = uv;
+                    RawImage front = AddRaw(disc.transform, "Icon", texture, Color.white);
+                    UiKit.Place(front.rectTransform, UiKit.Center, new Vector2(side * CopyOffset, -side * CopyOffset), new Vector2(side * CopyScale, side * CopyScale));
+                    front.uvRect = uv;
+                    front.gameObject.AddComponent<SkillTreeIconTwin>().Back = back;
+                    icon = front;
+                    return disc;
+                }
+                RawImage raw = AddRaw(disc.transform, "Icon", texture, Color.white);
+                UiKit.Place(raw.rectTransform, UiKit.Center, Vector2.zero, new Vector2(side, side));
+                raw.uvRect = uv;
                 icon = raw;
                 return disc;
             }
@@ -341,6 +416,46 @@ namespace PainterIO.Runtime
                 }
                 return padlock;
             }
+        }
+
+        /// <summary>
+        /// Rule v2.8, placeholder of the away speed (until away-speed.png is delivered): the outline of a domain on the
+        /// left and two chevrons leaving it to the right.
+        /// </summary>
+        public static Sprite AwaySpeedSprite
+        {
+            get
+            {
+                if (awaySpeed == null)
+                {
+                    const int size = 128;
+                    awaySpeed = UiKit.MakeSprite("PIO_SkillAwaySpeed", size, size, (x, y) =>
+                    {
+                        float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+                        float box = Mathf.Abs(Mathf.Max(Mathf.Abs(u - 0.3f), Mathf.Abs(v - 0.5f)) - 0.17f) - 0.035f;
+                        float d = Mathf.Min(box, Chevron(u, v, 0.6f), Chevron(u, v, 0.8f));
+                        return Mathf.Clamp01(0.5f - d * size);
+                    }, Vector4.zero, false);
+                }
+                return awaySpeed;
+            }
+        }
+
+        /// <summary>Distance to a chevron pointing right whose tip is at (tipX + 0.07, 0.5), stroke half width 0.035 (icon units).</summary>
+        private static float Chevron(float u, float v, float tipX)
+        {
+            var p = new Vector2(u, v);
+            var top = new Vector2(tipX - 0.07f, 0.66f);
+            var tip = new Vector2(tipX + 0.07f, 0.5f);
+            var bottom = new Vector2(tipX - 0.07f, 0.34f);
+            return Mathf.Min(Segment(p, top, tip), Segment(p, tip, bottom)) - 0.035f;
+        }
+
+        private static float Segment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+            return (p - (a + ab * t)).magnitude;
         }
 
         /// <summary>A coin: a disc with a groove near its rim (fallback of credit.png).</summary>

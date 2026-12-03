@@ -73,6 +73,12 @@ namespace PainterIO.Core
         private readonly CellMask pocketScratch;
         private readonly double[] pickupIn, pickupOut;
         private readonly List<double> pickupTimes = new List<double>();
+        private readonly List<CellEntry> closureScratch = new List<CellEntry>(4);   // rule v2.8, CutAtClosure
+        // Rule v2.8: a cut at the closure of a victim without spark is ignored; no cut of that exit (Trail.Epoch) is a
+        // candidate before this sim time (the cut instant + EventEpsilonSeconds), else the same contact would be found
+        // again at the same u. NegativeInfinity / -1 = none.
+        private readonly double[] closureSkipUntil;
+        private readonly int[] closureSkipEpoch;
 
         // Rule v1.5 (contract 29), per player index: the victims of one step a, the cells each lost to other players, the
         // anchor cell (taken on the grid before the captures), the index of its own return in the step (-1 when none),
@@ -137,8 +143,12 @@ namespace PainterIO.Core
             severLost = new List<int>[n];
             severCells = new List<int>[n];
             severCutter = new List<int>[n];
+            closureSkipUntil = new double[n];
+            closureSkipEpoch = new int[n];
             for (int i = 0; i < n; i++)
             {
+                closureSkipUntil[i] = double.NegativeInfinity;
+                closureSkipEpoch[i] = -1;
                 severLost[i] = new List<int>();
                 severCells[i] = new List<int>();
                 severCutter[i] = new List<int>();
@@ -195,6 +205,9 @@ namespace PainterIO.Core
                 double factor = p.SpeedMultiplier;
                 if (p.BoostEnd > t0) factor *= cfg.BoostSpeedFactor;   // rule v2.0: boosted at tick start (never in classic rounds)
                 if (speedTraits) factor *= sim.SpeedFactorOf(p);
+                // Rule v2.8 (contract 37): away speed, the player's own factor while its current cell at tick start is not
+                // its own (Conduction applies on an own cell, so the two never multiply). Per-player skills only.
+                if (perPlayerSkills) factor *= sim.AwayFactorOn(p, p.Cell);
                 // Bot difficulty: the per-player pawn speed factor (never read without SimConfig.PawnSpeedFactors).
                 if (cfg.PawnSpeedFactors != null) factor *= cfg.PawnSpeedFactorOf(i);
                 if (factor != 1.0) step = stepLength * factor;
@@ -305,9 +318,16 @@ namespace PainterIO.Core
                 PlayerState victim = players[v];
                 // KillShield (docs/BIOME_TRAITS.md section 7): a shielded trail cannot be cut (no Cut candidate at all).
                 if (!victim.Alive || victim.Home || victim.Spark != null || victim.Shielded) continue;
+                double uFrom = uCur;
+                if (closureSkipEpoch[v] == victim.Trail.Epoch && closureSkipUntil[v] > t0 + uCur * dt)
+                {
+                    // Rule v2.8: an ignored cut at the closure (StepCuts); cuts of this exit resume after the window.
+                    uFrom = (closureSkipUntil[v] - t0) / dt;
+                    if (uFrom > uEnd) continue;
+                }
                 for (int a = 0; a < n; a++)
                 {
-                    if (a != v && players[a].Alive) AddCut(a, v, uCur);
+                    if (a != v && players[a].Alive) AddCut(a, v, uFrom);
                 }
             }
             for (int i = 0; i < n; i++)
@@ -325,7 +345,8 @@ namespace PainterIO.Core
             if (sim.Ring != null) AddPickup(sim.Ring.Pos, cfg.PickupRadius, true, Kind.Pickup, 0, uEnd, uCur);
             if (cfg.BonusesEnabled)
             {
-                for (int k = 0; k < 2; k++)
+                // Rule v2.5: the three types (Boost, Shield, Bomb); the Bomb slot is always empty in a round without bombs.
+                for (int k = 0; k < BonusTypes.Count; k++)
                 {
                     Bonus bonus = sim.BonusOnField((BonusType)k);
                     if (bonus == null) continue;
@@ -615,10 +636,10 @@ namespace PainterIO.Core
             StepSparkCatches(t);     // b
             StepKillRewards(t, uG);  // b, end: kill traits (docs/BIOME_TRAITS.md section 7), v1.6 bridge (contract 30)
             StepShieldEnds(t);       // b, end: shield ends (7.1), after a kill of this group may have extended the shield
-            StepCuts(t);             // c
+            StepCuts(t, uG);         // c (rule v2.8: instant deaths by cut and their kill rewards at its end)
             StepLassos(t);           // d
             StepPickups(t);          // e
-            StepBonusPickups(t);     // e, end: field bonuses (rule v2.0, contract 35)
+            StepBonusPickups(t, uG); // e, end: field bonuses (rule v2.0, contract 35; the Bomb, rule v2.5)
             StepExits(t);            // f
 
             int alive = 0;
@@ -662,7 +683,7 @@ namespace PainterIO.Core
             return x.Attacker.CompareTo(y.Attacker);
         }
 
-        // a. Returns (R7, R18), then severed territory (rule v1.5, contract 29), then the single domain of the returners
+        // a. Returns (R7, R18), then severed domain (rule v1.5, contract 29), then the single domain of the returners
         // (rule v1.6, contract 30, KillInheritance rounds only), then stolen home cells (R9), then players left with no cell
         // (R9). A chased returner
         // (R13 v1.4, contract 24) is saved with an empty capture: its trail, spark and pocket are cleared, nothing is won.
@@ -708,7 +729,7 @@ namespace PainterIO.Core
                     // SingleDomain Off): the trail footprint when the capture is not attached. Before the traits, so
                     // Coalescence also fills the holes the band closes.
                     if (linkBands) cells = LinkCapture(cand.Player, cand.Point, cand.U, cells, out link);
-                    else if (singleDomain && cells.Length > 0 && !TerritorySplit.GainAttached(grid, p.Id, cells))
+                    else if (singleDomain && cells.Length > 0 && !DomainSplit.GainAttached(grid, p.Id, cells))
                         cells = WithTrailFootprint(cand.Player, cand.Point, cells);
                     // Traits (BIOME_TRAITS section 6, step a): unchased returns only, before the R18 conflict rule.
                     if (sim.Behaviours.Length > 0) cells = sim.AugmentCapture(p, cells);
@@ -740,7 +761,7 @@ namespace PainterIO.Core
                 applied[r] = keep.ToArray();
             }
             // Rule v1.5 (contract 29): the victims of these captures and their anchors, on the grid before it is written.
-            bool severing = cfg.SeveredTerritory != SeveredTerritoryRule.Off && CollectSevered(who, applied, m, uG);
+            bool severing = cfg.SeveredDomain != SeveredDomainRule.Off && CollectSevered(who, applied, m, uG);
             for (int r = 0; r < m; r++)
             {
                 byte id = players[who[r]].Id;
@@ -781,8 +802,8 @@ namespace PainterIO.Core
                 });
             }
 
-            // Rule v1.5 (contract 29): split territories keep one piece; the others are severed (TerritorySevered). The kept
-            // piece holds the victim's pawn when it stands on its land, so no home player's current cell is severed.
+            // Rule v1.5 (contract 29): split domains keep one piece; the others are severed (DomainSevered). The kept
+            // piece holds the victim's pawn when it stands on its domain, so no home player's current cell is severed.
             if (severing) ApplySevered(applied, t);
 
             // Rule v1.6 (contract 30): every returner keeps one domain (a contested cell or a simultaneous capture can
@@ -809,7 +830,7 @@ namespace PainterIO.Core
                 p.ExitWasCut = false;
                 p.Trail.Start(head);
                 uTrailEnd[i] = uG;
-                sim.Emit(new SimEvent { Type = SimEventType.TerritoryStolen, Time = t, Player = i, Other = taker, Point = head });
+                sim.Emit(new SimEvent { Type = SimEventType.DomainStolen, Time = t, Player = i, Other = taker, Point = head });
                 sim.Emit(new SimEvent { Type = SimEventType.Exit, Time = t, Player = i, Point = head });
             }
 
@@ -824,7 +845,7 @@ namespace PainterIO.Core
                     int bit = p.Id - 1;
                     if (bit < 64 && (victims[r] & (1UL << bit)) != 0 && (other < 0 || who[r] < other)) other = who[r];
                 }
-                Eliminate(i, EliminationCause.TerritoryLost, other, t, uG);
+                Eliminate(i, EliminationCause.DomainLost, other, t, uG);
             }
         }
 
@@ -872,7 +893,7 @@ namespace PainterIO.Core
         /// Rule v1.5 anchor, on the grid before the captures: the pawn's current cell at uG when the player owns it (a home
         /// player, or a returner on its return cell); a home player crossing out at this very instant: the last own cell of
         /// its visit list (the cell it is leaving); a trailing player: the cell it left home from
-        /// (TerritorySplit.ExitCell of Trail.Points[0]). -1 when there is none.
+        /// (DomainSplit.ExitCell of Trail.Points[0]). -1 when there is none.
         /// </summary>
         private int AnchorCell(int i, double uG)
         {
@@ -891,15 +912,15 @@ namespace PainterIO.Core
                 }
                 return grid.Cells[p.Cell] == p.Id ? p.Cell : -1;
             }
-            return p.Trail.Count > 0 ? TerritorySplit.ExitCell(grid, p.Id, p.Trail.Points[0]) : -1;
+            return p.Trail.Count > 0 ? DomainSplit.ExitCell(grid, p.Id, p.Trail.Points[0]) : -1;
         }
 
         /// <summary>
         /// Rule v1.5, after the captures of step a and their Return events: every victim recorded by CollectSevered keeps
-        /// one piece of each territory the captures split (TerritorySplit.Find) and loses the others, which become neutral
-        /// (SeveredTerritoryRule.Neutral, scorch forgotten) or the cutter's (Capturer). Every victim is analysed first on the
+        /// one piece of each domain the captures split (DomainSplit.Find) and loses the others, which become neutral
+        /// (SeveredDomainRule.Neutral, scorch forgotten) or the cutter's (Capturer). Every victim is analysed first on the
         /// grid left by the captures, then the changes are written, so with Capturer a cutter that is itself a victim of the
-        /// same group is judged on its own land only. One TerritorySevered event per victim and cutter (victims ascending,
+        /// same group is judged on its own domain only. One DomainSevered event per victim and cutter (victims ascending,
         /// then cutters ascending), cells ascending. A victim always keeps a piece, so nobody is eliminated here.
         /// </summary>
         private void ApplySevered(int[][] applied, double t)
@@ -912,12 +933,11 @@ namespace PainterIO.Core
                 if (!severVictim[v] || !players[v].Alive) continue;
                 int r = severOwnReturn[v];
                 int[] gained = r >= 0 ? applied[r] : null;
-                if (TerritorySplit.Find(grid, players[v].Id, severLost[v], gained, severAnchor[v], severCells[v], severCutter[v]) > 0)
+                if (DomainSplit.Find(grid, players[v].Id, severLost[v], gained, severAnchor[v], severCells[v], severCutter[v]) > 0)
                     anything = true;
             }
             if (!anything) return;
 
-            bool toCutter = cfg.SeveredTerritory == SeveredTerritoryRule.Capturer;
             for (int v = 0; v < n; v++)
             {
                 List<int> cells = severCells[v], cutters = severCutter[v];
@@ -937,7 +957,8 @@ namespace PainterIO.Core
                     }
                     done += severScratch.Count;
                     severScratch.Sort();
-                    int recipient = toCutter && cutter >= 0 && cutter < n && players[cutter].Alive ? cutter : -1;
+                    // Rule v2.4: the cutter's own skill decides as well as the round's rule (SimConfig.SeveredToCutter).
+                    int recipient = cutter >= 0 && cutter < n && players[cutter].Alive && cfg.SeveredToCutter(cutter) ? cutter : -1;
                     byte owner = recipient >= 0 ? players[recipient].Id : OwnerGrid.Neutral;
                     ScorchedEarthTrait scorch = recipient < 0 ? sim.Scorch : null;
                     for (int k = 0; k < severScratch.Count; k++)
@@ -947,7 +968,7 @@ namespace PainterIO.Core
                     }
                     sim.Emit(new SimEvent
                     {
-                        Type = SimEventType.TerritorySevered, Time = t, Player = v, Other = cutter, Recipient = recipient,
+                        Type = SimEventType.DomainSevered, Time = t, Player = v, Other = cutter, Recipient = recipient,
                         Cells = severScratch.ToArray(),
                     });
                 }
@@ -1013,7 +1034,7 @@ namespace PainterIO.Core
         /// <summary>
         /// Rule v1.6, step a: the capture plus the trail footprint (the supercover raster of the whole trail up to the
         /// crossing point, the footprint a closure gives a trail), minus own and Void cells, ascending. Used when the
-        /// capture alone would leave a part apart from the domain (TerritorySplit.GainAttached false): the trail joins the
+        /// capture alone would leave a part apart from the domain (DomainSplit.GainAttached false): the trail joins the
         /// exit, the entry and every captured part (a lasso pocket lies on the trail), as a trail that leaves one piece of the
         /// domain and enters another closes the loop.
         /// </summary>
@@ -1044,7 +1065,7 @@ namespace PainterIO.Core
         /// Rule v1.8 (contract 32), step a, every round type: the capture of an unchased return, plus the band of its trail
         /// when the capture alone would leave the returner's domain in pieces. Pieces are read with the capture counted as
         /// the returner's (the grid is not written yet) and the piece of the return cell kept. When the domain plus the
-        /// capture is one 4-connected piece nothing changes (the common case: one flood, O(territory)). Otherwise the band
+        /// capture is one 4-connected piece nothing changes (the common case: one flood, O(domain)). Otherwise the band
         /// of the whole trail up to the crossing point (cells within InheritanceBandHalfWidth of it plus its supercover
         /// raster, the v1.6 band, InheritanceBridge.BandCells) is added when it leaves fewer cells apart (8-connected
         /// pieces first, then 4-connected ones, so a part joined only at a corner is linked too): it joins a detached
@@ -1062,10 +1083,10 @@ namespace PainterIO.Core
             linkExtra.Clear();
             linkExtra.AddRange(cells);
             domainSevered.Clear();
-            if (TerritorySplit.KeepOnePiece(grid, id, linkExtra, anchor, domainSevered, 4) <= 1) return cells;
+            if (DomainSplit.KeepOnePiece(grid, id, linkExtra, anchor, domainSevered, 4) <= 1) return cells;
             int apart4 = domainSevered.Count;
             domainSevered.Clear();
-            TerritorySplit.KeepOnePiece(grid, id, linkExtra, anchor, domainSevered);
+            DomainSplit.KeepOnePiece(grid, id, linkExtra, anchor, domainSevered);
             int apart8 = domainSevered.Count;
 
             outlineInput.Clear();
@@ -1073,7 +1094,7 @@ namespace PainterIO.Core
             for (int k = 0; k < p.Trail.Count; k++) outlineInput.Add(pts[k]);
             if (outlineInput.Count == 0 || Vec2d.Distance(outlineInput[outlineInput.Count - 1], crossing) >= 1e-9) outlineInput.Add(crossing);
             CellMask mask = BandMask();
-            InheritanceBridge.BandCells(grid, outlineInput, cfg.InheritanceBandHalfWidth, mask, bandCells);   // leaves the band in mask
+            InheritanceBridge.BandCells(grid, outlineInput, cfg.BandHalfWidthOf(i), mask, bandCells);   // leaves the band in mask
             for (int k = 0; k < cells.Length; k++) mask.Set(cells[k]);
             mask.CopyIndices(footprint);
             byte[] owners = grid.Cells;
@@ -1087,13 +1108,13 @@ namespace PainterIO.Core
             footprint.RemoveRange(w, footprint.Count - w);
 
             domainSevered.Clear();
-            TerritorySplit.KeepOnePiece(grid, id, footprint, anchor, domainSevered);
+            DomainSplit.KeepOnePiece(grid, id, footprint, anchor, domainSevered);
             int band8 = domainSevered.Count;
             bool better = band8 < apart8;
             if (!better && band8 == apart8)
             {
                 domainSevered.Clear();
-                TerritorySplit.KeepOnePiece(grid, id, footprint, anchor, domainSevered, 4);
+                DomainSplit.KeepOnePiece(grid, id, footprint, anchor, domainSevered, 4);
                 better = domainSevered.Count < apart4;
             }
             if (!better) return cells;
@@ -1109,8 +1130,8 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v1.6, end of step a: every returner that gained cells keeps one 8-connected domain. The cheap check
-        /// (TerritorySplit.GainAttached: every gained cell joins the cells it had) is exact while its territory was one
-        /// domain and lost nothing; with simultaneous returns, a severance of its own land or the Capturer option the full
+        /// (DomainSplit.GainAttached: every gained cell joins the cells it had) is exact while its domain was one
+        /// domain and lost nothing; with simultaneous returns, a severance of its own domain or the Capturer option the full
         /// labelling decides. A part apart from the piece of its return cell (else the largest piece) is severed (neutral).
         /// </summary>
         private void KeepReturnersWhole(List<int> who, int[][] applied, int m, bool severing, double t, double uG)
@@ -1120,18 +1141,18 @@ namespace PainterIO.Core
                 int i = who[r];
                 PlayerState p = players[i];
                 if (!p.Alive || applied[r].Length == 0) continue;
-                bool full = m >= 2 || (severing && (severVictim[i] || cfg.SeveredTerritory == SeveredTerritoryRule.Capturer));
-                if (!full && TerritorySplit.GainAttached(grid, p.Id, applied[r])) continue;
+                bool full = m >= 2 || (severing && (severVictim[i] || cfg.SeveredToCutter(i)));
+                if (!full && DomainSplit.GainAttached(grid, p.Id, applied[r])) continue;
                 int cell = CellAt(i, uG);
                 int anchor = grid.Cells[cell] == p.Id ? cell : -1;
                 domainSevered.Clear();
-                if (TerritorySplit.KeepOnePiece(grid, p.Id, null, anchor, domainSevered) > 1) SeverPieces(i, domainSevered, t);
+                if (DomainSplit.KeepOnePiece(grid, p.Id, null, anchor, domainSevered) > 1) SeverPieces(i, domainSevered, t);
             }
         }
 
         /// <summary>
         /// Rule v1.6: the cells (ascending) become plain neutral (a running ScorchedEarth scorch is forgotten) and one
-        /// TerritorySevered event is raised (Player = the owner, Other = -1: no cutter, the single-domain rule severed them,
+        /// DomainSevered event is raised (Player = the owner, Other = -1: no cutter, the single-domain rule severed them,
         /// Recipient = -1).
         /// </summary>
         private void SeverPieces(int player, List<int> cells, double t)
@@ -1145,14 +1166,14 @@ namespace PainterIO.Core
             }
             sim.Emit(new SimEvent
             {
-                Type = SimEventType.TerritorySevered, Time = t, Player = player, Other = -1, Recipient = -1, Cells = cells.ToArray(),
+                Type = SimEventType.DomainSevered, Time = t, Player = player, Other = -1, Recipient = -1, Cells = cells.ToArray(),
             });
         }
 
         /// <summary>
-        /// Rule v1.6, right after the kill traits of one kill gave the victim's land to the killer (KillInheritanceTrait
-        /// .LastInherited not empty). If the killer's territory is now several pieces: with InheritanceBridge = Bridge, the
-        /// band of the kill line is built (BuildBand) and applied when it joins the anchor's piece to inherited land
+        /// Rule v1.6, right after the kill traits of one kill gave the victim's domain to the killer (KillInheritanceTrait
+        /// .LastInherited not empty). If the killer's domain is now several pieces: with InheritanceBridge = Bridge, the
+        /// band of the kill line is built (BuildBand) and applied when it joins the anchor's piece to inherited domain
         /// (ApplyBand: InheritanceBridged, the v1.5 split rule for third players, R9, the killer's trail cut at the cut
         /// point); then the killer keeps the piece of its anchor (read on the grid before the inheritance: the v1.5 anchor,
         /// else the largest piece) and every other piece is severed. Rule v1.8 (contract 32): with SingleDomain On this also
@@ -1163,7 +1184,7 @@ namespace PainterIO.Core
             int killer = kill.Killer;
             byte id = players[killer].Id;
             domainSevered.Clear();
-            if (TerritorySplit.KeepOnePiece(grid, id, null, anchor, domainSevered) <= 1) return;   // one domain already
+            if (DomainSplit.KeepOnePiece(grid, id, null, anchor, domainSevered) <= 1) return;   // one domain already
             if (cfg.InheritanceBridge == InheritanceBridgeRule.Bridge && BuildBand(kill, out double split))
             {
                 bandExtra.Clear();
@@ -1174,12 +1195,12 @@ namespace PainterIO.Core
                 if (bandExtra.Count > 0)
                 {
                     domainSeveredWithBand.Clear();
-                    TerritorySplit.KeepOnePiece(grid, id, bandExtra, anchor, domainSeveredWithBand);
+                    DomainSplit.KeepOnePiece(grid, id, bandExtra, anchor, domainSeveredWithBand);
                     if (BandJoins())
                     {
                         ApplyBand(kill, split, t, uG);
                         domainSevered.Clear();
-                        if (players[killer].Alive) TerritorySplit.KeepOnePiece(grid, id, null, anchor, domainSevered);
+                        if (players[killer].Alive) DomainSplit.KeepOnePiece(grid, id, null, anchor, domainSevered);
                     }
                 }
             }
@@ -1189,7 +1210,7 @@ namespace PainterIO.Core
         /// <summary>
         /// The band is applied only when it joins pieces to the kept one (the anchor's piece, else the largest): no band cell
         /// would be cut off (the band touches the kept piece) and fewer cells would be severed than without it. Before the
-        /// inheritance the killer had one domain, so the pieces it joins are inherited land.
+        /// inheritance the killer had one domain, so the pieces it joins are inherited domain.
         /// </summary>
         private bool BandJoins()
         {
@@ -1203,7 +1224,7 @@ namespace PainterIO.Core
         /// <summary>
         /// Builds the kill line and its band cells (bandCells). False when no bridge can be made: a forced cut (no contact
         /// geometry); the killer still out on the exit that made the cut but that exit was cut since (v1.4: a cut exit never
-        /// becomes territory, ExitWasCut covers a running chase too); the killer home at the cut or back home since, and its
+        /// becomes domain, ExitWasCut covers a running chase too); the killer home at the cut or back home since, and its
         /// head point at the cut (Q) is no longer its cell (the line it made was taken since). split = the arc of Q on the
         /// killer's current trail when the trail prefix [exit, Q] is part of the line (the trail is cut there), else 0.
         /// </summary>
@@ -1227,7 +1248,7 @@ namespace PainterIO.Core
                 }
                 else
                 {
-                    // The cut point lies on a part of this exit that already became territory (an earlier bridge).
+                    // The cut point lies on a part of this exit that already became domain (an earlier bridge).
                     if (!OwnsPoint(id, spark.AttackerHead)) return false;
                     bandLine.Add(spark.AttackerHead);
                 }
@@ -1239,7 +1260,7 @@ namespace PainterIO.Core
             }
             // The link Q -> P (P = the last point of the victim's prefix), then the victim's trail back to its exit.
             for (int j = victimPrefix.Count - 1; j >= 0; j--) InheritanceBridge.AddPoint(bandLine, victimPrefix[j]);
-            InheritanceBridge.BandCells(grid, bandLine, cfg.InheritanceBandHalfWidth, BandMask(), bandCells);
+            InheritanceBridge.BandCells(grid, bandLine, cfg.BandHalfWidthOf(kill.Killer), BandMask(), bandCells);
             if (linkBands)
             {
                 // Rule v1.8 (contract 32): the band never reaches the outer rim band of R1 (kept neutral forever).
@@ -1269,15 +1290,15 @@ namespace PainterIO.Core
         /// <summary>True when one of the cells whose closed square contains p is the player's.</summary>
         private bool OwnsPoint(byte id, Vec2d p)
         {
-            int c = TerritorySplit.ExitCell(grid, id, p);
+            int c = DomainSplit.ExitCell(grid, id, p);
             return c >= 0 && grid.Cells[c] == id;
         }
 
         /// <summary>
         /// Writes the band cells that were not the killer's (bandExtra) as a capture of the killer: third players that lose
         /// cells are judged by the v1.5 split rule (anchors read before the write), then a home player whose cell was taken
-        /// exits (R9, TerritoryStolen + Exit, Other = the killer) and a player left with no cell is eliminated
-        /// (TerritoryLost). The killer's trail prefix [exit, Q] is territory now: the trail is cut at split (the rest stays
+        /// exits (R9, DomainStolen + Exit, Other = the killer) and a player left with no cell is eliminated
+        /// (DomainLost). The killer's trail prefix [exit, Q] is domain now: the trail is cut at split (the rest stays
         /// its active trail, whose exit point is Q). Emits InheritanceBridged right after the write.
         /// </summary>
         private void ApplyBand(KillInfo kill, double split, double t, double uG)
@@ -1289,7 +1310,7 @@ namespace PainterIO.Core
             var applied = new[] { band };
             bandWho.Clear();
             bandWho.Add(killer);
-            bool severing = cfg.SeveredTerritory != SeveredTerritoryRule.Off && CollectSevered(bandWho, applied, 1, uG);
+            bool severing = cfg.SeveredDomain != SeveredDomainRule.Off && CollectSevered(bandWho, applied, 1, uG);
             for (int c = 0; c < band.Length; c++) grid.Set(band[c], id);
             if (split > 0.0) k.Trail.DropPrefix(split);
             k.InheritanceBridges++;
@@ -1309,14 +1330,14 @@ namespace PainterIO.Core
                 p.ExitWasCut = false;
                 p.Trail.Start(head);
                 uTrailEnd[i] = uG;
-                sim.Emit(new SimEvent { Type = SimEventType.TerritoryStolen, Time = t, Player = i, Other = killer, Point = head });
+                sim.Emit(new SimEvent { Type = SimEventType.DomainStolen, Time = t, Player = i, Other = killer, Point = head });
                 sim.Emit(new SimEvent { Type = SimEventType.Exit, Time = t, Player = i, Point = head });
             }
             for (int i = 0; i < n; i++)
             {
                 PlayerState p = players[i];
                 if (i == killer || !p.Alive || grid.CountOf(p.Id) != 0) continue;
-                Eliminate(i, EliminationCause.TerritoryLost, killer, t, uG);
+                Eliminate(i, EliminationCause.DomainLost, killer, t, uG);
             }
         }
 
@@ -1338,10 +1359,10 @@ namespace PainterIO.Core
         /// killer alive now is alive after the group): the kill traits run for every Spark elimination of this group whose
         /// killer is alive, in elimination order. A kill whose killer is dead or was eliminated in this group gets nothing
         /// (the victim's cells stay neutral, as without the traits). Nothing runs without kill traits (classic rounds).
-        /// Rule v1.6 (contract 30, single-domain rounds only): after the kill traits of each kill, the inherited land is
+        /// Rule v1.6 (contract 30, single-domain rounds only): after the kill traits of each kill, the inherited domain is
         /// joined to the killer's domain by the bridge band, or severed (JoinInheritance). The killer's anchor is read on the
         /// grid before that kill's inheritance. A killer whose last cell an earlier bridge band of this group took is
-        /// eliminated (TerritoryLost) and gets nothing more.
+        /// eliminated (DomainLost) and gets nothing more.
         /// </summary>
         private void StepKillRewards(double t, double uG)
         {
@@ -1375,7 +1396,7 @@ namespace PainterIO.Core
         /// <summary>
         /// Before a round end in a group with kill rewards: every alive trailing player whose current cell at uG is now its
         /// own (an inherited cell under its head) returns at uG, exactly as step a would apply that same-instant Return
-        /// candidate (capture, R18, R9 stolen cells and TerritoryLost eliminations, chased returns capture nothing).
+        /// candidate (capture, R18, R9 stolen cells and DomainLost eliminations, chased returns capture nothing).
         /// </summary>
         private void ReturnsBeforeRoundEnd(double t, double uG)
         {
@@ -1425,8 +1446,15 @@ namespace PainterIO.Core
         // c. Cuts (R11, R14): attacker alive at the start of this instant; victim alive, trailing, spark-less, not shielded
         // (KillShield: the shield may have started in step b of this very group) and with the trail the candidate was
         // computed on. Largest s_cut per victim wins, ties go to the lowest attacker index.
-        private void StepCuts(double t)
+        // Rule v2.8 (contract 37): a victim without the spark skill (Simulation.InstantCut, per-player skills only) gets no
+        // spark: the Cut event is raised, then the victim is eliminated at this group time (EliminationCause.TrailCut,
+        // Other = the cutter, credited even if the cutter died earlier in this group, as a spark kill). A cut at the
+        // closure (R14: the victim returns less than EventEpsilonSeconds after the cut, CutAtClosure) has no effect at all.
+        // The kill rewards of these kills run once at the end of the step, after every cut of the group (KillInfo with the
+        // cut geometry, so the inheritance bridge works as for a spark kill).
+        private void StepCuts(double t, double uG)
         {
+            bool instantKills = false;
             for (int v = 0; v < n; v++)
             {
                 int best = -1;
@@ -1441,10 +1469,38 @@ namespace PainterIO.Core
                 Candidate win = group[best];
                 PlayerState victim = players[v];
                 if (!victim.Alive || victim.Home || victim.Spark != null || victim.Shielded || victim.Trail.Version != win.TrailVersion) continue;
+                if (perPlayerSkills && sim.InstantCut(v))
+                {
+                    if (CutAtClosure(v, t, uG))
+                    {
+                        // R14: a cut at the closure has no effect (no event, no credit), nor any other cut of this exit
+                        // before t + EventEpsilonSeconds (the closure comes first).
+                        closureSkipUntil[v] = t + cfg.EventEpsilonSeconds;
+                        closureSkipEpoch[v] = victim.Trail.Epoch;
+                        continue;
+                    }
+                    Spark geometry = null;
+                    if (inheritanceJoin)
+                    {
+                        // The geometry of the cut, kept for the kill's bridge band; never attached to the victim.
+                        geometry = new Spark { SCut = win.S, TimeCut = t, Attacker = win.Attacker, S = win.S, PrevS = win.S };
+                        RecordCutGeometry(geometry, win.Attacker, win.U);
+                    }
+                    players[win.Attacker].CutsMade++;
+                    sim.Emit(new SimEvent
+                    {
+                        Type = SimEventType.Cut, Time = t, Player = v, Other = win.Attacker, Point = victim.Trail.PointAt(win.S),
+                        S = win.S,
+                    });
+                    Eliminate(v, EliminationCause.TrailCut, win.Attacker, t, win.U, geometry);
+                    instantKills = true;
+                    continue;
+                }
                 // docs/BIOME_TRAITS.md 7.1: the spark speed is fixed now from the victim's SpeedMultiplier (classic: SparkSpeed).
+                // Rule v2.8: with per-player skills, the victim's own spark factor x its trailing speed (Simulation.SparkSpeedAt).
                 victim.Spark = new Spark
                 {
-                    SCut = win.S, TimeCut = t, Attacker = win.Attacker, S = win.S, PrevS = win.S, Speed = cfg.SparkSpeedOf(sim.SpeedMultiplierAt(victim, t)),
+                    SCut = win.S, TimeCut = t, Attacker = win.Attacker, S = win.S, PrevS = win.S, Speed = sim.SparkSpeedAt(victim, t),
                     ExitWasCutBefore = victim.ExitWasCut,
                 };
                 if (inheritanceJoin) RecordCutGeometry(victim.Spark, win.Attacker, win.U);
@@ -1456,6 +1512,46 @@ namespace PainterIO.Core
                     S = win.S,
                 });
             }
+            // Rule v2.8: the kill rewards of the instant deaths of this step (a killer eliminated in this group gets nothing).
+            if (instantKills) StepKillRewards(t, uG);
+        }
+
+        /// <summary>
+        /// Rule v2.8, R14 for an instant death: true when the victim closes its trail less than EventEpsilonSeconds after
+        /// the cut's group time t (the window in which CancelCutAtClosure removes a spark): its current cell at uG is
+        /// already its own (a kill reward of this group put its head on inherited domain: the next candidate pass returns
+        /// it at this instant), or its head enters an own cell within that window, later in this tick (visit list, live
+        /// grid) or, when the window runs past the end of a tick that is not the last, in the first instants of the next
+        /// tick. The next tick's head path is not known yet: it is taken as the continuation of this tick's segment, which
+        /// differs from it by far less than a cell over 1e-7 s, so a return at the tick boundary (the rounding case of
+        /// R14 at 144 and 240 Hz) is found at every tick rate.
+        /// </summary>
+        private bool CutAtClosure(int v, double t, double uG)
+        {
+            PlayerState p = players[v];
+            double eps = cfg.EventEpsilonSeconds;
+            if (grid.Cells[CellAt(v, uG)] == p.Id) return true;
+            List<CellEntry> vis = visits[v];
+            if (vis.Count > 0)
+            {
+                for (int k = IndexAt(vis, uG) + 1; k < vis.Count; k++)
+                {
+                    if (!(t0 + vis[k].U * dt - t < eps)) return false;   // U is non-decreasing along the list
+                    if (grid.Cells[vis[k].Index] == p.Id) return true;
+                }
+            }
+            if (lastTick) return false;
+            double rest = t + eps - (t0 + uEnd * dt);
+            if (!(rest > 0.0) || !(growth[v] > 0.0)) return false;
+            Vec2d a = p1[v];
+            Vec2d b = a + (p1[v] - p0[v]) * (rest / dt);
+            closureScratch.Clear();
+            GridRaster.TraverseFrom(grid, CellAt(v, uEnd), a, b, 1.0, closureScratch);
+            for (int k = 1; k < closureScratch.Count; k++)
+            {
+                if (grid.Cells[closureScratch[k].Index] == p.Id) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -1546,13 +1642,22 @@ namespace PainterIO.Core
         // it). A pickup while already boosted or shielded restarts the duration (no stacking: the end never moves earlier).
         // The type's spawn timer restarts at the pickup. Rule v2.1: the effect lasts the PICKER's own duration
         // (Simulation.BonusDurationOf); the spawn interval stays the round's (the smallest one asked).
-        private void StepBonusPickups(double t)
+        // Rule v2.5 (docs/skills/SKILLS_CONTRACT.md 9.2): the Bomb pickups of the group are applied in a second pass, after
+        // every Boost and Shield pickup of the same instant (so a rival that picks a Shield at the very instant of the
+        // explosion is shielded and survives it). Only one bomb lies on the field at a time, so there is at most one.
+        private void StepBonusPickups(double t, double uG)
         {
+            bool bomb = false;
             for (int c = 0; c < group.Count; c++)
             {
                 Candidate cand = group[c];
                 if (cand.Kind != Kind.BonusPickup) continue;
                 var type = (BonusType)cand.Segment;
+                if (type == BonusType.Bomb)
+                {
+                    bomb = true;
+                    continue;
+                }
                 Bonus bonus = sim.BonusOnField(type);
                 PlayerState p = players[cand.Player];
                 if (bonus == null || !p.Alive) continue;
@@ -1572,6 +1677,166 @@ namespace PainterIO.Core
                     sim.Emit(new SimEvent { Type = SimEventType.ShieldStarted, Time = t, Player = cand.Player, Point = bonus.Pos, Value = p.ShieldEnd });
                 }
             }
+            if (!bomb) return;
+            for (int c = 0; c < group.Count; c++)
+            {
+                Candidate cand = group[c];
+                if (cand.Kind != Kind.BonusPickup || (BonusType)cand.Segment != BonusType.Bomb) continue;
+                Bonus bonus = sim.BonusOnField(BonusType.Bomb);
+                if (bonus == null || !players[cand.Player].Alive) continue;
+                sim.SetBonus(BonusType.Bomb, null);
+                sim.SetNextBonusTime(BonusType.Bomb, t + cfg.BonusOf(BonusType.Bomb).SpawnInterval);
+                sim.Emit(new SimEvent { Type = SimEventType.BonusPicked, Time = t, Player = cand.Player, Point = bonus.Pos, Other = cand.Segment });
+                ExplodeBomb(cand.Player, bonus.Pos, cand.U, t, uG);
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.5 (docs/skills/SKILLS_CONTRACT.md 9.2, steps 2 to 5): the bomb picked up by 'picker' at tick parameter u
+        /// (group time t) explodes at C with the picker's radius R (Simulation.BombRadiusOf). Order of operations:
+        /// (1) everything read on the state before any change: the picker's rule v1.5 anchor (single domain), whether the
+        ///     bomb closes its excursion (out on an uncut exit), and the cells that become the picker's: every cell whose
+        ///     centre is within R of C plus, when it closes the excursion, the band of its trail from the exit point to the
+        ///     head (InheritanceBridge.BandCells, SimConfig.BandHalfWidthOf), minus the picker's own, Void and not RimSafe
+        ///     cells (ascending). BombExploded carries them, right after BonusPicked.
+        /// (2) the victims (every other alive, unshielded player whose head is within R of C at u, ascending) are eliminated
+        ///     FIRST, through Eliminate (EliminationCause.Bomb, Other = the picker, the picker counts the kill). Their domain is
+        ///     freed (neutral) by the elimination, so the disc cells they owned are neutral when the capture is written and
+        ///     end as the picker's; done the other way round, a victim whose whole domain lay in the disc would be judged by
+        ///     the domain rules (DomainLost) instead of dying by the bomb.
+        /// (3) the capture is written like a band (ApplyBand): third players that lose cells are judged by the severed
+        ///     domain rule (anchors read before the write), the picker closes its excursion when it does (trail cleared,
+        ///     pocket dropped, per-exit charge discarded, home; no Return event and no Captures credit), a home player whose
+        ///     cell was taken exits (DomainStolen + Exit, Other = the picker), a player left without a cell is eliminated
+        ///     (DomainLost, Other = the picker).
+        /// (4) single domain: the picker keeps the piece of its anchor read in (1) (else the largest), the rest is severed.
+        ///     A chased picker (ExitWasCut) gets no band and keeps its trail and its spark, so a disc apart from its domain is
+        ///     severed here; a disc that touches its domain (or any disc when the single-domain rule is off) stays, and the
+        ///     next candidate pass returns the picker at this instant (its head stands on its own cell) as a chased return.
+        /// (5) the kill rewards of the bomb kills (kill traits, KillInfo without a spark, so no inheritance bridge band; a
+        ///     victim's freed cells outside the disc are inherited, then severed when they stay apart from the domain).
+        /// </summary>
+        private void ExplodeBomb(int picker, Vec2d centre, double u, double t, double uG)
+        {
+            PlayerState p = players[picker];
+            byte id = p.Id;
+            double radius = sim.BombRadiusOf(picker);
+
+            // (1) Reads before any write.
+            bool closes = !p.Home && !p.ExitWasCut && p.Trail.Count > 0;
+            int anchor = -1;
+            if (singleDomain)
+            {
+                anchor = AnchorCell(picker, uG);
+                if (anchor >= 0 && grid.Cells[anchor] != id) anchor = -1;
+            }
+            CellMask mask = BandMask();
+            if (closes)
+            {
+                bandLine.Clear();
+                IReadOnlyList<Vec2d> pts = p.Trail.Points;
+                for (int k = 0; k < p.Trail.Count; k++) bandLine.Add(pts[k]);
+                Vec2d head = PosAt(picker, u);
+                if (Vec2d.Distance(bandLine[bandLine.Count - 1], head) >= 1e-9) bandLine.Add(head);
+                InheritanceBridge.BandCells(grid, bandLine, cfg.BandHalfWidthOf(picker), mask, bandCells);   // leaves the band in mask
+            }
+            else
+            {
+                mask.Clear();
+            }
+            if (radius > 0.0)
+            {
+                grid.GetDiscCellRange(centre, radius, out int i0, out int i1, out int j0, out int j1);
+                double r2 = radius * radius, cs = grid.CellSize, o = grid.Origin;
+                int size = grid.Size;
+                for (int j = j0; j <= j1; j++)
+                {
+                    double dy = o + (j + 0.5) * cs - centre.Y;
+                    for (int i = i0; i <= i1; i++)
+                    {
+                        double dx = o + (i + 0.5) * cs - centre.X;
+                        if (dx * dx + dy * dy <= r2) mask.Set(j * size + i);
+                    }
+                }
+            }
+            mask.CopyIndices(footprint);
+            byte[] owners = grid.Cells;
+            int w = 0;
+            for (int k = 0; k < footprint.Count; k++)
+            {
+                int cell = footprint[k];
+                byte o = owners[cell];
+                if (o != id && o != OwnerGrid.Void && RimSafe(cell)) footprint[w++] = cell;
+            }
+            footprint.RemoveRange(w, footprint.Count - w);
+            int[] gained = footprint.ToArray();
+            sim.Emit(new SimEvent
+            {
+                Type = SimEventType.BombExploded, Time = t, Player = picker, Point = centre, Value = radius, Cells = gained,
+            });
+
+            // (2) Victims, eliminated before the capture is written (see the summary).
+            for (int v = 0; v < n; v++)
+            {
+                PlayerState q = players[v];
+                if (v == picker || !q.Alive || q.Shielded) continue;
+                if (Vec2d.Distance(PosAt(v, u), centre) <= radius) Eliminate(v, EliminationCause.Bomb, picker, t, u);
+            }
+
+            // (3) The capture, as ApplyBand writes a band.
+            bool severing = false;
+            int[][] applied = null;
+            if (gained.Length > 0)
+            {
+                applied = new[] { gained };
+                bandWho.Clear();
+                bandWho.Add(picker);
+                severing = cfg.SeveredDomain != SeveredDomainRule.Off && CollectSevered(bandWho, applied, 1, uG);
+                for (int k = 0; k < gained.Length; k++) grid.Set(gained[k], id);
+            }
+            if (closes)
+            {
+                p.Trail.Clear();
+                p.Spark = null;
+                p.ExitWasCut = false;
+                p.Pocket.Clear();
+                if (exitCharge[picker]) p.Charged = false;   // an unused per-exit charge is discarded, as at a return
+                p.Home = true;
+            }
+            if (gained.Length > 0)
+            {
+                if (severing) ApplySevered(applied, t);
+                for (int i = 0; i < n; i++)
+                {
+                    PlayerState q = players[i];
+                    if (i == picker || !q.Alive || !q.Home) continue;
+                    int cell = CellAt(i, uG);
+                    if (grid.Cells[cell] == q.Id || Array.BinarySearch(gained, cell) < 0) continue;
+                    Vec2d head = PosAt(i, uG);
+                    q.Home = false;
+                    q.ExitWasCut = false;
+                    q.Trail.Start(head);
+                    uTrailEnd[i] = uG;
+                    sim.Emit(new SimEvent { Type = SimEventType.DomainStolen, Time = t, Player = i, Other = picker, Point = head });
+                    sim.Emit(new SimEvent { Type = SimEventType.Exit, Time = t, Player = i, Point = head });
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    PlayerState q = players[i];
+                    if (i == picker || !q.Alive || grid.CountOf(q.Id) != 0) continue;
+                    Eliminate(i, EliminationCause.DomainLost, picker, t, uG);
+                }
+            }
+
+            // (4) The picker keeps one domain.
+            if (singleDomain && p.Alive)
+            {
+                domainSevered.Clear();
+                if (DomainSplit.KeepOnePiece(grid, id, null, anchor, domainSevered) > 1) SeverPieces(picker, domainSevered, t);
+            }
+
+            // (5) Kill rewards of the bomb kills (Eliminate queued them in killsInGroup when kill traits are attached).
+            StepKillRewards(t, uG);
         }
 
         // f. Exits (R5): a player still alive and still home (one already made to exit in step a is skipped).
@@ -1596,8 +1861,10 @@ namespace PainterIO.Core
         }
 
         // Elimination (idempotent): FinalCells from the group snapshot, DistanceHome BEFORE Neutralize, freed cells,
-        // everything of the exit cleared, Kills credited to the spark's attacker even if dead (R12).
-        private void Eliminate(int i, EliminationCause cause, int other, double t, double u)
+        // everything of the exit cleared, Kills credited to the spark's attacker even if dead (R12), or to the bomb's picker,
+        // or (rule v2.8) to the cutter of an instant death (cause TrailCut; cutGeometry = the cut's geometry for the
+        // inheritance bridge, only in KillInheritance single-domain rounds, else null).
+        private void Eliminate(int i, EliminationCause cause, int other, double t, double u, Spark cutGeometry = null)
         {
             PlayerState p = players[i];
             if (!p.Alive) return;
@@ -1624,6 +1891,14 @@ namespace PainterIO.Core
                 victimPrefix = new List<Vec2d>();
                 InheritanceBridge.AppendPrefix(p.Trail, p.Spark.SCut, victimPrefix);
             }
+            else if (inheritanceJoin && cause == EliminationCause.TrailCut && cutGeometry != null && other >= 0 && other < n)
+            {
+                // Rule v2.8: an instant death by cut makes the same kill line as a spark kill (killer's trail to Q, Q to the
+                // cut point, the victim's trail from the cut point back to its exit).
+                sparkAtKill = cutGeometry;
+                victimPrefix = new List<Vec2d>();
+                InheritanceBridge.AppendPrefix(p.Trail, cutGeometry.SCut, victimPrefix);
+            }
             freed.Clear();
             grid.Neutralize(p.Id, freed);
             freed.Sort();
@@ -1646,7 +1921,10 @@ namespace PainterIO.Core
             p.Home = true;   // a dead player has no trail; keeps "trail empty iff home" true for everyone
             p.EliminatedAt = t;
             p.Cause = cause;
-            if (cause == EliminationCause.Spark && other >= 0 && other < n)
+            // Rule v2.5: a Bomb elimination is a kill of the picker too (rewarded at the end of the explosion, KillInfo
+            // without a spark, so no inheritance bridge band).
+            // Rule v2.8: an instant death by cut (TrailCut) is a kill of the cutter, exactly as a spark catch.
+            if ((cause == EliminationCause.Spark || cause == EliminationCause.Bomb || cause == EliminationCause.TrailCut) && other >= 0 && other < n)
             {
                 players[other].Kills++;
                 // docs/BIOME_TRAITS.md section 7: a kill, rewarded at the end of step b if its killer is still alive.

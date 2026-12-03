@@ -11,7 +11,7 @@ namespace PainterIO.Tests
     {
         private static Simulation Turner(RuleTraits traits, int rate = 60)
         {
-            // One player heading East inside its land, steering North; a second idle player far away.
+            // One player heading East inside its domain, steering North; a second idle player far away.
             var sb = new SimBuilder(rate);
             sb.Config.TurnRateDeg = Tuning.TurnRateDeg;   // the real turn rate (SimTestKit defaults to instant turns)
             sb.Config.Traits = traits;

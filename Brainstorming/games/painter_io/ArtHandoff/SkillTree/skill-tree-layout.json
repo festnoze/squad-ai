@@ -1,59 +1,69 @@
 {
-  "schemaVersion": 1,
-  "coordinateSpace": "normalized portrait canvas, origin upper-left",
-  "root": { "id": "bubble-core", "asset": "Icons/core.png", "x": 0.5, "y": 0.5, "radius": 0.085 },
+  "schemaVersion": 3,
+  "status": "generated 2026-12-03 (rule v2.8) from SkillTreeLayout.Compute (Assets/Scripts/Runtime/UI/SkillTreeLayout.cs) for the reference 1080 x 1920 portrait screen at its default scale 0.93. The game never reads this file: it lays the tree out at run time from Assets/Scripts/Core/Skills/SkillTree.cs (nodes, costs, requirements), which wins over this map.",
+  "coordinateSpace": "normalized portrait canvas 1080 x 1920, origin upper-left; the tree area starts below the 240 px header and ends 16 px above the bottom",
+  "root": { "id": "core", "asset": "central-medallion-conquest-hd.png", "x": 0.6476, "y": 0.5891, "radius": 0.0542 },
   "branches": [
-    {
-      "id": "mobilite", "color": "#42C9FF", "nodes": [
-        { "id": "conduction-1", "icon": "conduction", "x": 0.35, "y": 0.43 },
-        { "id": "conduction-2", "x": 0.25, "y": 0.34 },
-        { "id": "conduction-3", "x": 0.17, "y": 0.25 },
-        { "id": "conduction-4", "x": 0.11, "y": 0.16 },
-        { "id": "boost-1", "icon": "boost", "x": 0.42, "y": 0.36 },
-        { "id": "boost-duree-2", "x": 0.34, "y": 0.26 },
-        { "id": "boost-frequence-2", "x": 0.43, "y": 0.21 },
-        { "id": "boost-duree-3", "x": 0.34, "y": 0.13 }
-      ]
-    },
-    {
-      "id": "expansion", "color": "#44E7AE", "nodes": [
-        { "id": "coalescence-1", "icon": "coalescence", "x": 0.57, "y": 0.42 },
-        { "id": "coalescence-2", "x": 0.66, "y": 0.33 },
-        { "id": "coalescence-3", "x": 0.74, "y": 0.24 },
-        { "id": "coalescence-4", "x": 0.82, "y": 0.16 },
-        { "id": "propagation-1", "icon": "propagation", "x": 0.60, "y": 0.35 },
-        { "id": "propagation-cadence-2", "x": 0.69, "y": 0.28 },
-        { "id": "propagation-anneaux-2", "x": 0.77, "y": 0.33 },
-        { "id": "propagation-cadence-3", "x": 0.85, "y": 0.24 },
-        { "id": "lasso-1", "icon": "lasso", "x": 0.88, "y": 0.42 }
-      ]
-    },
-    {
-      "id": "affrontement", "color": "#FFC64B", "nodes": [
-        { "id": "arc-1", "icon": "arc-reach", "x": 0.59, "y": 0.57 },
-        { "id": "arc-2", "x": 0.68, "y": 0.64 },
-        { "id": "arc-3", "x": 0.76, "y": 0.72 },
-        { "id": "arc-4", "x": 0.85, "y": 0.80 },
-        { "id": "heritage-1", "icon": "inheritance", "x": 0.66, "y": 0.58 },
-        { "id": "heritage-2", "x": 0.76, "y": 0.61 },
-        { "id": "heritage-3", "x": 0.84, "y": 0.69 },
-        { "id": "heritage-4", "x": 0.89, "y": 0.78 }
-      ]
-    },
-    {
-      "id": "protection", "color": "#7F8CFF", "nodes": [
-        { "id": "bouclier-1", "icon": "shield", "x": 0.41, "y": 0.58 },
-        { "id": "bouclier-duree-2", "x": 0.32, "y": 0.66 },
-        { "id": "bouclier-frequence-2", "x": 0.24, "y": 0.74 },
-        { "id": "bouclier-frequence-3", "x": 0.16, "y": 0.82 }
-      ]
-    }
+    { "id": "mobility", "enum": "Mobility", "label": { "fr": "Mobilité", "en": "Mobility" }, "color": "#42C9FF", "grows": "up-left", "nodes": [
+      { "id": "conduction-1", "skill": "Conduction", "level": 1, "cost": 3, "requires": [], "icon": "conduction", "x": 0.583, "y": 0.3848 },
+      { "id": "conduction-2", "skill": "Conduction", "level": 2, "cost": 4, "requires": ["conduction-1"], "icon": "conduction", "x": 0.3992, "y": 0.3929 },
+      { "id": "conduction-3", "skill": "Conduction", "level": 3, "cost": 6, "requires": ["conduction-2"], "icon": "conduction", "x": 0.2985, "y": 0.3454 },
+      { "id": "boost-1", "skill": "BoostBonus", "level": 1, "cost": 3, "requires": ["conduction-1"], "icon": "boost", "x": 0.5653, "y": 0.2816 },
+      { "id": "boost-duration-2", "skill": "BoostBonus", "level": 2, "cost": 3, "requires": ["boost-1"], "icon": "boost", "x": 0.3816, "y": 0.2897 },
+      { "id": "boost-duration-3", "skill": "BoostBonus", "level": 3, "cost": 5, "requires": ["boost-duration-2"], "icon": "boost", "x": 0.4646, "y": 0.2341 },
+      { "id": "boost-rate-2", "skill": "BoostBonus", "level": 2, "cost": 3, "requires": ["boost-1"], "icon": "boost", "x": 0.5476, "y": 0.1784 },
+      { "id": "bomb-1", "skill": "BombBonus", "level": 1, "cost": 4, "requires": [], "icon": "bomb", "x": 0.2357, "y": 0.5528 },
+      { "id": "bomb-power-2", "skill": "BombBonus", "level": 2, "cost": 4, "requires": ["bomb-1"], "icon": "bomb-blast-2", "x": 0.1765, "y": 0.4775 },
+      { "id": "bomb-power-3", "skill": "BombBonus", "level": 3, "cost": 6, "requires": ["bomb-power-2"], "icon": "bomb-blast-3", "x": 0.0758, "y": 0.4299 },
+      { "id": "bomb-rate-2", "skill": "BombBonus", "level": 2, "cost": 3, "requires": ["bomb-1"], "icon": "bomb", "iconCopies": 2, "x": 0.0935, "y": 0.5331 },
+      { "id": "awayspeed-1", "skill": "AwaySpeed", "level": 1, "cost": 3, "requires": [], "icon": "away-speed-1", "iconPending": true, "x": 0.4919, "y": 0.5315 },
+      { "id": "awayspeed-2", "skill": "AwaySpeed", "level": 2, "cost": 5, "requires": ["awayspeed-1"], "icon": "away-speed-2", "iconPending": true, "x": 0.3912, "y": 0.484 },
+      { "id": "awayspeed-3", "skill": "AwaySpeed", "level": 3, "cost": 8, "requires": ["awayspeed-2"], "icon": "away-speed-3", "iconPending": true, "x": 0.2905, "y": 0.4364 }
+    ]},
+    { "id": "expansion", "enum": "Expansion", "label": { "fr": "Expansion", "en": "Expansion" }, "color": "#44E7AE", "grows": "up-right", "nodes": [
+      { "id": "propagation-1", "skill": "Propagation", "level": 1, "cost": 5, "requires": [], "icon": "propagation", "x": 0.8202, "y": 0.5074 },
+      { "id": "propagation-2", "skill": "Propagation", "level": 2, "cost": 5, "requires": ["propagation-1"], "icon": "propagation", "x": 0.8549, "y": 0.4346 },
+      { "id": "propagation-3", "skill": "Propagation", "level": 3, "cost": 6, "requires": ["propagation-2"], "icon": "propagation", "x": 0.8896, "y": 0.3618 },
+      { "id": "propagation-rings-2", "skill": "Propagation", "level": 4, "cost": 9, "requires": ["propagation-3"], "icon": "propagation", "x": 0.9242, "y": 0.2891 },
+      { "id": "spark-1", "skill": "Spark", "level": 1, "cost": 2, "requires": [], "icon": "spark-1", "iconPending": true, "x": 0.7121, "y": 0.4536 },
+      { "id": "spark-2", "skill": "Spark", "level": 2, "cost": 4, "requires": ["spark-1"], "icon": "spark-2", "iconPending": true, "x": 0.7468, "y": 0.3808 },
+      { "id": "spark-3", "skill": "Spark", "level": 3, "cost": 6, "requires": ["spark-2"], "icon": "spark-3", "iconPending": true, "x": 0.7815, "y": 0.3081 },
+      { "id": "spark-4", "skill": "Spark", "level": 4, "cost": 9, "requires": ["spark-3"], "icon": "spark-4", "iconPending": true, "x": 0.8161, "y": 0.2353 }
+    ]},
+    { "id": "clash", "enum": "Clash", "label": { "fr": "Affrontement", "en": "Clash" }, "color": "#FFC64B", "grows": "down-left", "nodes": [
+      { "id": "arc-1", "skill": "ArcReach", "level": 1, "cost": 3, "requires": [], "icon": "arc-reach", "x": 0.583, "y": 0.8065 },
+      { "id": "arc-2", "skill": "ArcReach", "level": 2, "cost": 4, "requires": ["arc-1"], "icon": "arc-reach", "x": 0.4368, "y": 0.8448 },
+      { "id": "arc-3", "skill": "ArcReach", "level": 3, "cost": 6, "requires": ["arc-2"], "icon": "arc-reach", "x": 0.2906, "y": 0.8832 },
+      { "id": "inheritance-1", "skill": "KillInheritance", "level": 1, "cost": 7, "requires": ["arc-1"], "icon": "inheritance", "x": 0.4914, "y": 0.9107 },
+      { "id": "killspeed-1", "skill": "KillSpeedBoost", "level": 1, "cost": 4, "requires": ["inheritance-1"], "icon": "killspeed", "x": 0.3452, "y": 0.949 },
+      { "id": "borderride-1", "skill": "BorderRide", "level": 1, "cost": 3, "requires": [], "icon": "border-speed-1", "x": 0.5617, "y": 0.7319 },
+      { "id": "borderride-2", "skill": "BorderRide", "level": 2, "cost": 5, "requires": ["borderride-1"], "icon": "border-speed-2", "x": 0.4155, "y": 0.7703 },
+      { "id": "borderride-3", "skill": "BorderRide", "level": 3, "cost": 8, "requires": ["borderride-2"], "icon": "border-speed-3", "x": 0.2693, "y": 0.8086 }
+    ]},
+    { "id": "protection", "enum": "Protection", "label": { "fr": "Protection", "en": "Protection" }, "color": "#7F8CFF", "grows": "down-right", "nodes": [
+      { "id": "shield-1", "skill": "ShieldBonus", "level": 1, "cost": 3, "requires": [], "icon": "shield", "x": 0.7171, "y": 0.6923 },
+      { "id": "shield-duration-2", "skill": "ShieldBonus", "level": 2, "cost": 4, "requires": ["shield-1"], "icon": "shield", "x": 0.8207, "y": 0.7617 },
+      { "id": "shield-duration-3", "skill": "ShieldBonus", "level": 3, "cost": 5, "requires": ["shield-duration-2"], "icon": "shield", "x": 0.9242, "y": 0.8311 },
+      { "id": "shield-rate-2", "skill": "ShieldBonus", "level": 2, "cost": 3, "requires": ["shield-1"], "icon": "shield", "x": 0.9196, "y": 0.715 },
+      { "id": "killshield-1", "skill": "KillShield", "level": 1, "cost": 4, "requires": ["shield-1", "inheritance-1"], "icon": "killshield", "x": 0.7217, "y": 0.8084 },
+      { "id": "killshield-2", "skill": "KillShield", "level": 2, "cost": 5, "requires": ["killshield-1"], "icon": "killshield", "x": 0.8253, "y": 0.8778 }
+    ]},
+    { "id": "consolidation", "enum": "Consolidation", "label": { "fr": "Consolidation", "en": "Consolidation" }, "color": "#FF5468", "grows": "right", "nodes": [
+      { "id": "coalescence-1", "skill": "Coalescence", "level": 1, "cost": 3, "requires": [], "icon": "coalescence", "x": 0.8327, "y": 0.5891 }
+    ]},
+    { "id": "tactics", "enum": "Tactics", "label": { "fr": "Tactique", "en": "Tactics" }, "color": "#E879F9", "grows": "left", "nodes": [
+      { "id": "selfcross-1", "skill": "SelfCross", "level": 1, "cost": 3, "requires": [], "icon": "selfcross", "x": 0.4624, "y": 0.6073 },
+      { "id": "lasso-1", "skill": "Lasso", "level": 1, "cost": 7, "requires": ["selfcross-1"], "icon": "lasso", "x": 0.3333, "y": 0.6073 },
+      { "id": "bridge-1", "skill": "BridgeBand", "level": 1, "cost": 4, "requires": [], "icon": "bridge-band", "x": 0.4624, "y": 0.68 },
+      { "id": "severed-1", "skill": "SeveredTerritory", "level": 1, "cost": 7, "requires": ["bridge-1"], "icon": "severed-capture", "x": 0.3333, "y": 0.68 }
+    ]}
   ],
+  "totals": { "nodes": 41, "credits": 194 },
   "nodeStyle": {
-    "diameter": 0.066,
-    "locked": { "fill": "#142033", "ring": "#536275", "iconOpacity": 0.38 },
-    "available": { "fill": "#22364C", "ring": "#FFFFFF", "iconOpacity": 1.0, "pulse": true },
-    "owned": { "fill": "#49340F", "ring": "#FFD45C", "iconOpacity": 1.0 },
-    "connector": { "lockedAlpha": 0.24, "availableAlpha": 0.75, "ownedAlpha": 1.0 }
+    "diameter": { "unlock": 0.1137, "upgrade": 0.0964 },
+    "minSpacing": 0.1292,
+    "locked": { "ring": "#6B768E", "iconDim": 0.66, "padlock": true },
+    "available": { "ring": "branch color", "pulseWhenAffordable": true },
+    "owned": { "ring": "branch color, lightened", "glow": true, "check": true }
   }
 }

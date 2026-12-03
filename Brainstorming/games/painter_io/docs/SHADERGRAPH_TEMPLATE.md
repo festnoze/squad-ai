@@ -254,7 +254,7 @@ during either render check fails it.
   depth-stencil format draws NOTHING and only logs "In the render graph API, the output Render Texture must have a depth
   buffer" and "Fake or uninitialized surface is not supported for attachment 0". This applies to ActorFieldCamera's
   `_PIO_ActorField` (contract 19 says "no depth" for RTs: for that camera target use at least a 16 bit depth buffer, for
-  example `new RenderTextureDescriptor(w, h, GraphicsFormat.R16G16B16A16_SFloat, 16)`). The territory blur passes drawn with
+  example `new RenderTextureDescriptor(w, h, GraphicsFormat.R16G16B16A16_SFloat, 16)`). The domain blur passes drawn with
   a CommandBuffer and `Graphics.ExecuteCommandBuffer` are not concerned. The field render check hit exactly this (all zeros)
   before its RT got a depth buffer.
 - **A regenerated .meta breaks the graph silently.** A Custom Function in File mode stores only the `.hlsl` GUID. If Unity

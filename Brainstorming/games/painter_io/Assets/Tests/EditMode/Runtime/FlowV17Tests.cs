@@ -114,14 +114,14 @@ namespace PainterIO.Tests
 
             ResultsScreen.BuildLines(new HumanOutcome { Rank = 1, Reason = RoundEndReason.TimeUp, Winner = 0 }, out cause, out why);
             Assert.AreEqual(Strings.Get("results.time_up", lang), cause);
-            Assert.AreEqual(Strings.Get("results.time_up_winner", lang), why, "after the cap the largest land wins");
+            Assert.AreEqual(Strings.Get("results.time_up_winner", lang), why, "after the cap the largest domain wins");
 
             foreach (string key in new[] { "results.conquest", "results.conquest_rival", "results.time_up_winner", "results.next_country", "hud.goal", "options.minutes_value" })
             {
                 Assert.AreNotEqual(key, Strings.Get(key, Fr), key + " (FR)");
                 Assert.AreNotEqual(key, Strings.Get(key, En), key + " (EN)");
             }
-            Assert.AreEqual("PAYS SUIVANT", Strings.Get("results.next_country", Fr));
+            Assert.AreEqual("SUIVANT", Strings.Get("results.next_country", Fr));
             Assert.AreEqual("REJOUER", Strings.Get("results.replay", Fr));
         }
 

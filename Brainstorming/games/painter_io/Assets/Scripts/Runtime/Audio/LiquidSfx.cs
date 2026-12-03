@@ -2,13 +2,15 @@
 // The synthesis itself stays in SfxSynth (deterministic, pure C#); this set only builds and holds the AudioClips of the
 // biome slots. Wave C: ISplitSfxClipSet, so Sfx can synthesize the set on a worker thread and make the clips later.
 // Wave D-2 (traits-infra): the optional Grow slot (SfxSynth GrowCreep), built after the eight base slots.
+// Audio rework (phase 2): IVariantSfxClipSet, the extra versions of the liquid one-shots (SfxSynth.Generate(id, version));
+// the liquid set has no ambience, hence no accent.
 using System;
 using System.Diagnostics;
 using UnityEngine;
 
 namespace PainterIO.Runtime
 {
-    public class LiquidSfx : ISplitSfxClipSet
+    public class LiquidSfx : IVariantSfxClipSet
     {
         public virtual BiomeId Biome => BiomeId.Liquid;
 
@@ -21,6 +23,11 @@ namespace PainterIO.Runtime
         public AudioClip LoopLost { get; protected set; }
         public AudioClip Ambient { get; protected set; }
         public AudioClip Grow { get; protected set; }
+
+        /// <summary>The liquid set has no ambience accents.</summary>
+        public virtual float AccentMinSeconds => 0f;
+
+        public virtual float AccentMaxSeconds => 0f;
 
         /// <summary>
         /// Builds every slot now: BuildSlot of each slot of Synthesize(sampleRate). A clip that fails stays null and is
@@ -64,6 +71,24 @@ namespace PainterIO.Runtime
             if (samples == null) return;
             SfxId? id = LiquidId(slot);
             Assign(slot, id.HasValue ? samples.MakeClip(slot, "pio_" + id.Value) : null);
+        }
+
+        /// <summary>Versions of a liquid slot (SfxSynth.VariantCount of its clip; 1 for the ambience it does not have).</summary>
+        public virtual int VersionCount(SfxSlot slot)
+        {
+            SfxId? id = LiquidId(slot);
+            return id.HasValue ? SfxSynth.VariantCount(id.Value) : 1;
+        }
+
+        /// <summary>The extra versions of the liquid slots (keyed by SfxSlot; pure C#, thread-safe).</summary>
+        public virtual SfxVariantSamples SynthesizeVariants(int sampleRate)
+        {
+            var s = new SfxVariantSamples(SfxSynth.SampleRate);
+            Stopwatch watch = Stopwatch.StartNew();
+            s.Fill(SfxClipSamples.AllSlotCount, k => VersionCount((SfxSlot)k),
+                   (k, v) => SfxSynth.Generate(LiquidId((SfxSlot)k).Value, v), k => "liquid " + (SfxSlot)k);
+            s.SynthMilliseconds = watch.ElapsedMilliseconds;
+            return s;
         }
 
         /// <summary>The SfxSynth clip of a liquid slot (null for the ambience: the liquid set has none).</summary>

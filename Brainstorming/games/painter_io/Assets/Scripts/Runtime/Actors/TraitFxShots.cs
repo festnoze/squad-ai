@@ -66,12 +66,12 @@ namespace PainterIO.Runtime
             if (!Enabled || e == null) return;
             switch (e.Type)
             {
-                case SimEventType.TerritoryGrew:
+                case SimEventType.DomainGrew:
                     if (e.Player != human) break;
                     Plan("grow_a", now + 0.25f);
                     Plan("grow_b", now + 0.7f);
                     break;
-                case SimEventType.TerritoryInherited:
+                case SimEventType.DomainInherited:
                     Plan("inherit_a", now + 0.4f, Centroid(e.Cells, sim));
                     Plan("inherit_b", now + 0.62f, Centroid(e.Cells, sim));
                     Plan("inherit_c", now + 0.85f, Centroid(e.Cells, sim));
@@ -109,7 +109,7 @@ namespace PainterIO.Runtime
                 due.RemoveAt(k);
                 try
                 {
-                    // Looks at the land of the event (this frame only: CameraRig places the camera again next frame).
+                    // Looks at the domain of the event (this frame only: CameraRig places the camera again next frame).
                     Camera cam = Camera.main;
                     if (d.Focus && cam != null)
                     {

@@ -82,7 +82,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void R23_AJoinBetweenTwoPiecesBecomesABandOfTerritory()
+        public void R23_AJoinBetweenTwoPiecesBecomesABandOfDomain()
         {
             TraitTestKit.CrossRate("link", rate => Link(rate, SingleDomainRule.On), LinkTime + 0.05, run =>
             {
@@ -115,7 +115,7 @@ namespace PainterIO.Tests
         }
 
         [Test]
-        public void R23_ABandOverARivalsLandIsACaptureAndTheRivalKeepsThePieceOfItsPawn()
+        public void R23_ABandOverARivalsDomainIsACaptureAndTheRivalKeepsThePieceOfItsPawn()
         {
             TraitTestKit.CrossRate("link over a rival", rate => Link(rate, SingleDomainRule.On, true), LinkTime + 0.05, run =>
             {
@@ -123,9 +123,9 @@ namespace PainterIO.Tests
                 string at = run.Rate + " Hz: ";
                 byte id = sim.Players[0].Id, c = sim.Players[2].Id;
                 SimEvent ret = run.Log.Single(SimEventType.Return, 0);
-                Assert.IsTrue(TraitTestKit.Contains(ret.Cells, CellIndex(sim.Grid, H, H)), at + "the band crosses C's land");
+                Assert.IsTrue(TraitTestKit.Contains(ret.Cells, CellIndex(sim.Grid, H, H)), at + "the band crosses C's domain");
                 Assert.AreEqual(id, Owner(sim, H, H));
-                SimEvent severed = run.Log.Single(SimEventType.TerritorySevered, 2);
+                SimEvent severed = run.Log.Single(SimEventType.DomainSevered, 2);
                 Assert.AreEqual(0, severed.Other, at + "rule v1.5: the linker is the cutter");
                 Assert.AreEqual(-1, severed.Recipient, at + "Neutral (default)");
                 Assert.AreEqual(OwnerGrid.Neutral, Owner(sim, H, -5 + H), at + "C's south part (without its pawn) is severed");
@@ -163,8 +163,8 @@ namespace PainterIO.Tests
                 Assert.AreEqual(1, run.Log.Count(SimEventType.Return, 0), at + "one return");
                 Assert.IsTrue(sim.Players[0].Home);
                 Assert.AreEqual(id, Owner(sim, 7 + H, 8 + H), at + "the pocket is captured");
-                Assert.AreEqual(id, Owner(sim, 4 + H, 4.5 + H), at + "the North leg became land");
-                Assert.AreEqual(id, Owner(sim, 5 + H, 6.5 + H), at + "the East leg up to the pocket became land");
+                Assert.AreEqual(id, Owner(sim, 4 + H, 4.5 + H), at + "the North leg became domain");
+                Assert.AreEqual(id, Owner(sim, 5 + H, 6.5 + H), at + "the East leg up to the pocket became domain");
                 Assert.AreEqual(1, Pieces(sim, 0), at + "one domain");
                 Assert.AreEqual(1, sim.Players[0].DomainLinks);
             });

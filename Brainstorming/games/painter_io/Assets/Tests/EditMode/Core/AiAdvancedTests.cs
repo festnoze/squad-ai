@@ -45,7 +45,7 @@ namespace PainterIO.Tests
                     for (int i = 0; i < 4; i++) captures += run.Sim.Players[i].Captures;
                 }
                 report.AppendLine(set.Key + ": cuts " + cuts + " kills " + kills + " captures " + captures + " (3 seeds x 120 s)");
-                Assert.Greater(captures, 20, set.Key + ": the bots capture land");
+                Assert.Greater(captures, 20, set.Key + ": the bots grow their domains");
             }
             TestContext.WriteLine(report.ToString());
         }
@@ -195,7 +195,7 @@ namespace PainterIO.Tests
                 }
             }
             TestContext.WriteLine("difficulty " + difficulty + ": " + deaths + " self-cross deaths in " + exits + " exits");
-            Assert.Greater(exits, 10, "bots continue to leave their territory");
+            Assert.Greater(exits, 10, "bots continue to leave their domain");
             if (difficulty >= 0.5) Assert.AreEqual(0, deaths);
             else Assert.LessOrEqual(deaths, 2, "mistakes remain rare");
         }
@@ -366,14 +366,14 @@ namespace PainterIO.Tests
                 {
                     nearMisses += run.Bots[i].NearMisses;
                     lost += run.Bots[i].LoopsLost;
-                    thefts += run.Bots[i].LandThefts;
+                    thefts += run.Bots[i].DomainThefts;
                     revenge += run.Bots[i].RevengeStrikes;
                     leader += run.Bots[i].LeaderStrikes;
                     mistakes += run.Bots[i].Mistakes;
                     counters += run.Bots[i].CounterAttacks;
                 }
             }
-            TestContext.WriteLine("near misses " + nearMisses + ", loops lost " + lost + ", land thefts " + thefts + ", revenge strikes " + revenge
+            TestContext.WriteLine("near misses " + nearMisses + ", loops lost " + lost + ", domain thefts " + thefts + ", revenge strikes " + revenge
                                   + ", leader strikes " + leader + ", mistakes " + mistakes + ", counter attacks " + counters
                                   + ", max fear " + maxFear.ToString("0.00") + ", max confidence " + maxConfidence.ToString("0.00"));
             Assert.Greater(maxFear, 0.2, "an event raised the fear");

@@ -83,8 +83,8 @@ namespace PainterIO.Tests
                                 s.CapturedCells += e.Cells.Length;
                             }
                             break;
-                        case SimEventType.TerritoryGrew: s.GrownCells += e.Cells.Length; break;
-                        case SimEventType.TerritoryInherited:
+                        case SimEventType.DomainGrew: s.GrownCells += e.Cells.Length; break;
+                        case SimEventType.DomainInherited:
                         {
                             s.Inheritances++;
                             s.InheritedCells += e.Cells.Length;

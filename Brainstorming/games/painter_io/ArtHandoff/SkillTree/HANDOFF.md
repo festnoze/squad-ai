@@ -22,7 +22,8 @@ Terre brûlée n’existe plus dans le JSON ni dans les assets de l’arbre.
 | `background-portrait.png` | Fond plein écran sombre bleu nuit retenu pour l'implémentation. Recouvrir la zone utile, avec assombrissement UI optionnel. |
 | `skill-tree-reference-v2.png` | Maquette de direction artistique antérieure, utile pour la construction des branches et la lisibilité ; ne pas en reprendre le fond clair. Ne pas y lire de texte ni de positions exactes. |
 | `skill-tree-reference.png` | Première maquette, conservée seulement comme historique. |
-| `Icons/core-four-biomes.png` | Emblème désormais retenu au nœud racine `bubble-core` : eau haut-gauche, feu haut-droite, électricité bas-gauche, air/bulle de savon bas-droite. Le sprite inclut les yeux et la bouche. |
+| `central-medallion-conquest-hd.png` | Médaillon central retenu depuis le 2026-12-03 au nœud racine : le personnage rouge devant une île aux quatre terrains, entouré d'un tourbillon de feu. Dans le jeu : `Assets/Resources/SkillTree/Icons/central-medallion-conquest.png` (recadré, mis au carré, 1024 x 1024). |
+| `Icons/core-four-biomes.png` | Ancien emblème central (les quatre biomes), remplacé le 2026-12-03, conservé comme historique. |
 | `Icons/core.png` | Ancien emblème central, conservé comme historique. |
 | `Icons/conduction.png` | Icône de la piste Conduction. |
 | `Icons/boost.png` | Icône de la piste Boost. |

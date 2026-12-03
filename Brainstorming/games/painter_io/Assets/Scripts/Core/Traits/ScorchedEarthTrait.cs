@@ -66,7 +66,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v1.5 (contract 29, api addition): forgets the cell's scorch, so a cell that changed owner after its scorch
-        /// started and is made neutral again by a split (TerritorySevered) is plain neutral, not scorched again. The state
+        /// started and is made neutral again by a split (DomainSevered) is plain neutral, not scorched again. The state
         /// hash (batches) is unchanged.
         /// </summary>
         internal void Forget(int cell)

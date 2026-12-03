@@ -27,8 +27,8 @@ namespace PainterIO.Core
 
         // Rule v2.0 (contract 35): the field bonuses, one slot per BonusType (null = none on the field) and the time each
         // type may spawn next. Never touched while SimConfig.BonusesEnabled is false.
-        private readonly Bonus[] bonuses = new Bonus[2];
-        private readonly double[] nextBonusTime = new double[2];
+        private readonly Bonus[] bonuses = new Bonus[BonusTypes.Count];
+        private readonly double[] nextBonusTime = new double[BonusTypes.Count];
 
         // Biome traits (docs/BIOME_TRAITS.md section 4). Empty / false / "" in classic rounds, where none of the trait
         // code paths runs, so the classic simulation and its StateHash are bit-identical to the ones without traits.
@@ -41,6 +41,16 @@ namespace PainterIO.Core
 
         // R19: rank of an eliminated player, fixed when the Step that eliminated it returns (0 while alive).
         internal readonly int[] EliminatedRank;
+
+        // Rule v2.6 (bonus level, docs/BONUS_LEVEL_PLAN.md 3b and 3c). Null / false when the setup gives no collectible and
+        // no start effect: none of these code paths runs, so such a round is bit-identical to one before v2.6.
+        private static readonly IReadOnlyList<Collectible> NoCollectibles = Array.AsReadOnly(new Collectible[0]);
+        private readonly CollectibleField collectibleField;
+        private readonly double[] startBoost;       // per player, seconds (0 = none); null without any start effect
+        private readonly double[] startShield;
+        private readonly bool hasStartEffects;
+        private readonly bool hasStartBoost;
+        private bool startEffectsPending;
 
         /// <summary>
         /// Builds the round. The config is cloned (later changes to the caller's object do not leak into the round) and
@@ -57,6 +67,10 @@ namespace PainterIO.Core
         /// are rewritten as their summary (TraitRegistry.ApplySkills): the behaviour traits attached are those at least one
         /// player needs, a bonus type exists when one player has it, the HeadGrace check uses the largest speed factor
         /// any player can reach.
+        /// Rule v2.6 (bonus level): SimSetup.Collectibles become Collectibles (picked up by the end of tick sweep,
+        /// CollectiblePicked); SimSetup.StartBoostSeconds / StartShieldSeconds set PlayerState.BoostEnd / ShieldEnd at t = 0
+        /// (the first Step raises BoostStarted / ShieldStarted at time 0 before the motion) and a start boost counts in the
+        /// HeadGrace check. ArgumentException on a negative or non-finite start effect or a bad collectible.
         /// </summary>
         public Simulation(SimConfig config, IController[] controllers, SimSetup setup = null)
         {
@@ -88,6 +102,10 @@ namespace PainterIO.Core
                     if (error != null) throw new ArgumentException("SimConfig.Skills[" + i + "]: " + error, nameof(config));
                 }
             }
+
+            // Rule v2.6: start effects (validated here, applied once the players exist).
+            double[] boostSeconds = ReadStartSeconds(setup?.StartBoostSeconds, n, nameof(SimSetup.StartBoostSeconds), out bool anyBoost);
+            double[] shieldSeconds = ReadStartSeconds(setup?.StartShieldSeconds, n, nameof(SimSetup.StartShieldSeconds), out bool anyShield);
 
             if (config.PawnSpeedFactors != null)
             {
@@ -126,6 +144,7 @@ namespace PainterIO.Core
             ForcedBonusPos = setup != null ? setup.ForcedBonusPos : null;
             nextBonusTime[(int)BonusType.Boost] = Config.BoostBonus.SpawnInterval;
             nextBonusTime[(int)BonusType.Shield] = Config.ShieldBonus.SpawnInterval;
+            nextBonusTime[(int)BonusType.Bomb] = Config.BombBonus.SpawnInterval;
 
             players = new PlayerState[n];
             EliminatedRank = new int[n];
@@ -158,8 +177,26 @@ namespace PainterIO.Core
             }
             Players = Array.AsReadOnly(players);
 
-            // R2 territory: discs at the start positions unless the setup fills the grid itself.
-            if (setup != null && setup.Territory != null) setup.Territory(Grid);
+            // Rule v2.6 (3c): the start effects are active from t = 0 (the first Step raises their started events).
+            hasStartBoost = anyBoost;
+            hasStartEffects = anyBoost || anyShield;
+            if (hasStartEffects)
+            {
+                startBoost = boostSeconds;
+                startShield = shieldSeconds;
+                for (int i = 0; i < n; i++)
+                {
+                    if (startBoost[i] > 0.0) players[i].BoostEnd = startBoost[i];
+                    if (startShield[i] > 0.0) players[i].ShieldEnd = startShield[i];
+                }
+                startEffectsPending = true;
+            }
+            // Rule v2.6 (3b): the collectible items.
+            if (setup != null && setup.Collectibles != null && setup.Collectibles.Length > 0)
+                collectibleField = new CollectibleField(setup.Collectibles);
+
+            // R2 domain: discs at the start positions unless the setup fills the grid itself.
+            if (setup != null && setup.Domain != null) setup.Domain(Grid);
             else for (int i = 0; i < n; i++) Grid.FillDisc(players[i].Pos, Config.StartDiscRadius, players[i].Id);
 
             // R5: the current cell comes from the start position once; afterwards only section 6 changes it. A player
@@ -191,8 +228,9 @@ namespace PainterIO.Core
             KillTraits = kills.ToArray();
             // HeadGrace check (docs/BIOME_TRAITS.md 7.1): the maximum REACHABLE speed factor. Factors multiply (PawnSpeed x
             // SpeedMultiplier x Conduction), so the largest reachable one is the product of every speed skill's maximum
-            // (each >= 1). Rule v2.1: per player, from its own skills (PlayerSkills.MaxOwnSpeedFactor: Conduction, then
-            // KillSpeedBoost, the TraitId order of the speed traits), then the border ride and the Boost bonus when that
+            // (each >= 1). Rule v2.1: per player, from its own skills (PlayerSkills.MaxOwnSpeedFactor: the larger of
+            // Conduction and the away speed of rule v2.8, which never apply in the same tick, then KillSpeedBoost), then the
+            // border ride and the Boost bonus when that
             // player can be boosted; the check uses the largest product of any player. With global rules every player has
             // the same product, the one the speed traits gave before v2.1.
             double maxOwn = 1.0, maxFactor = 1.0;
@@ -205,6 +243,8 @@ namespace PainterIO.Core
                 if (Config.BorderRide == BorderRideRule.On && s.BorderRideFactor > 1.0) f *= s.BorderRideFactor;   // the player's own (v2.3)
                 // Rule v2.0 (contract 35): a boosted head moves BoostSpeedFactor times faster.
                 bool boostable = PerPlayerSkills ? s.HasBoost : Config.BoostBonus.Enabled;
+                // Rule v2.6 (3c): a start boost makes the player boosted whatever its skills and the round's bonuses.
+                if (hasStartBoost && startBoost[i] > 0.0) boostable = true;
                 if (boostable && Config.BoostSpeedFactor > 1.0) f *= Config.BoostSpeedFactor;
                 // Bot difficulty: a pawn speed factor above 1 (the game never gives one) makes the tick step longer too.
                 double pawn = Config.PawnSpeedFactorOf(i);
@@ -250,6 +290,18 @@ namespace PainterIO.Core
         /// <summary>Rule v2.0: the time the bonus of that type may spawn next (it spawns at the first tick end at or after it).</summary>
         public double NextBonusTime(BonusType type) => nextBonusTime[(int)type];
 
+        /// <summary>
+        /// Rule v2.6 (bonus level): the collectible items of the round in SimSetup.Collectibles order, taken ones included
+        /// (Collectible.Taken). Empty when the setup gave none. Live objects: read only.
+        /// </summary>
+        public IReadOnlyList<Collectible> Collectibles => collectibleField != null ? collectibleField.Items : NoCollectibles;
+
+        /// <summary>Rule v2.6: collectible items still on the field (0 when the round has none).</summary>
+        public int CollectiblesLeft => collectibleField != null ? collectibleField.Left : 0;
+
+        /// <summary>Rule v2.6 (3c): true when the setup gave at least one player a start boost (its end is then cleared even without the Boost bonus).</summary>
+        internal bool HasStartBoost => hasStartBoost;
+
         internal void SetBonus(BonusType type, Bonus bonus) => bonuses[(int)type] = bonus;
 
         internal void SetNextBonusTime(BonusType type, double time) => nextBonusTime[(int)type] = time;
@@ -258,6 +310,32 @@ namespace PainterIO.Core
         internal double SpeedMultiplierAt(PlayerState p, double time)
         {
             return p.BoostEnd > time ? p.SpeedMultiplier * Config.BoostSpeedFactor : p.SpeedMultiplier;
+        }
+
+        /// <summary>
+        /// Rule v2.8 (contract 37): speed (u/s) of the spark a cut at 'time' spawns on that victim. Global rules (no
+        /// per-player skills): Config.SparkSpeedOf(SpeedMultiplierAt), exactly as before. Per-player skills:
+        /// Config.PlayerSparkSpeedOf (the victim's own factor x the speed it runs at while trailing, its away speed
+        /// included); 0 when the victim has no spark (a cut then eliminates it, see InstantCut).
+        /// </summary>
+        internal double SparkSpeedAt(PlayerState victim, double time)
+        {
+            double m = SpeedMultiplierAt(victim, time);
+            return PerPlayerSkills ? Config.PlayerSparkSpeedOf(victim.Index, m) : Config.SparkSpeedOf(m);
+        }
+
+        /// <summary>Rule v2.8: true when a cut of that player's exposed trail eliminates it at once (per-player skills, no spark skill).</summary>
+        internal bool InstantCut(int player) => PerPlayerSkills && !(Config.Skills[player].SparkSpeedFactor > 0.0);
+
+        /// <summary>
+        /// Rule v2.8: the away speed factor that player moves with in a tick that starts with its head on cell 'cell':
+        /// PlayerSkills.AwaySpeedFactor when the cell is not its own (per-player skills only), else exactly 1.
+        /// </summary>
+        internal double AwayFactorOn(PlayerState p, int cell)
+        {
+            if (!PerPlayerSkills) return 1.0;
+            double f = Config.Skills[p.Index].AwaySpeedFactor;
+            return f != 1.0 && Grid.Cells[cell] != p.Id ? f : 1.0;
         }
 
         /// <summary>
@@ -300,7 +378,16 @@ namespace PainterIO.Core
         {
             if (!PerPlayerSkills) return true;
             PlayerSkills s = Config.Skills[player];
-            return type == BonusType.Boost ? s.HasBoost : s.HasShield;
+            return type == BonusType.Boost ? s.HasBoost : type == BonusType.Shield ? s.HasShield : s.HasBomb;
+        }
+
+        /// <summary>
+        /// Rule v2.5: radius (u) of the explosion when that player picks a Bomb up: its own PlayerSkills.BombRadius with
+        /// per-player skills, the round's SimConfig.BombRadius with global rules.
+        /// </summary>
+        internal double BombRadiusOf(int player)
+        {
+            return PerPlayerSkills ? Config.Skills[player].BombRadius : Config.BombRadius;
         }
 
         /// <summary>
@@ -312,7 +399,7 @@ namespace PainterIO.Core
         {
             if (!PerPlayerSkills) return Config.BonusOf(type).Duration;
             PlayerSkills s = Config.Skills[player];
-            return type == BonusType.Boost ? s.BoostDuration : s.ShieldDuration;
+            return type == BonusType.Boost ? s.BoostDuration : type == BonusType.Shield ? s.ShieldDuration : 0.0;
         }
 
         /// <summary>
@@ -357,7 +444,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v1.6 (single domain, contract 30): KillInheritance is attached with Share &gt; 0 and
-        /// Config.InheritanceBridge is not Off. Only then does the event engine keep every living player's territory one
+        /// Config.InheritanceBridge is not Off. Only then does the event engine keep every living player's domain one
         /// 8-connected domain (inheritance bridge and severance, closures that take their trail footprint, safety check).
         /// Rule v1.8 (contract 32): also true in every round when Config.SingleDomain is On (the default); the closures
         /// then take the band of their trail (EventResolver.LinkCapture).
@@ -460,6 +547,7 @@ namespace PainterIO.Core
             long k = Tick;
             double t0 = Time;
             TickStartTime = t0;
+            if (startEffectsPending) RaiseStartEffects(t0);
             double uEnd = 1.0;
             bool lastTick = k >= EndTick - 1;
             if (lastTick)
@@ -481,12 +569,15 @@ namespace PainterIO.Core
                 if (Behaviours.Length > 0)
                 {
                     RunEndOfTickTraits();
-                    // Rule v1.7: a trait that grew a territory outside an event group (Propagation) can meet the goal too.
+                    // Rule v1.7: a trait that grew a domain outside an event group (Propagation) can meet the goal too.
                     if (!Ended && ConquestReached()) EndRound(RoundEndReason.Conquest, Time);
                 }
                 if (Ended) return;
                 ringSpawner.Run(this);
                 if (Config.BonusesEnabled) bonusSpawner.Run(this);
+                else if (hasStartBoost) BonusSpawner.EndBoosts(this);   // rule v2.6: a start boost ends without the bonuses too
+                // Rule v2.6 (bonus level): the collectible sweep, after the spawners (only with collectibles).
+                if (collectibleField != null) collectibleField.Run(this, t0, uStop);
                 if (Tick >= EndTick && !Ended)
                 {
                     // Defensive: TimeUp is a candidate of the last tick, so the round has ended by now.
@@ -539,7 +630,7 @@ namespace PainterIO.Core
             return Conquest.Percent(Grid.CountOf(players[playerIndex].Id), ConquestCellCount);
         }
 
-        /// <summary>The conquest percentage of a cell count (FinalCells of a result, an eliminated player's last land).</summary>
+        /// <summary>The conquest percentage of a cell count (FinalCells of a result, an eliminated player's last domain).</summary>
         public double ConquestPercentOf(int cells) => Conquest.Percent(cells, ConquestCellCount);
 
         /// <summary>
@@ -599,7 +690,10 @@ namespace PainterIO.Core
         /// the scorch state (end time rounded to 1e-9 and cell count of every scorch still running). Only when a kill
         /// trait is attached (docs/BIOME_TRAITS.md 7.1, so the D-1 trait sets keep their hashes): per player the
         /// SpeedMultiplier, ExitWasCut, ShieldEnd and Spark.Speed (rounded to 1e-9). Only with PerPlayerSkills (rule v2.1,
-        /// so every round with global rules keeps its hash): the skills of each player.
+        /// so every round with global rules keeps its hash): the skills of each player (rule v2.8 appends the spark and away
+        /// speed factors). Rule v2.6, appended last and only when
+        /// present: the start effects (given seconds, BoostEnd and ShieldEnd per player), then the collectibles (count, and
+        /// per item kind, position, taken flag, TakenAt and TakenBy).
         /// </summary>
         public ulong StateHash()
         {
@@ -627,6 +721,8 @@ namespace PainterIO.Core
                 // Rule v2.0 (contract 35): the bonus state, only when a bonus is enabled (disabled keeps every hash).
                 for (int b = 0; b < bonuses.Length; b++)
                 {
+                    // Rule v2.5: the Bomb slot is hashed only when the Bomb is enabled (every earlier hash keeps its value).
+                    if (b == (int)BonusType.Bomb && !Config.BombBonus.Enabled) continue;
                     h = HashByte(h, (byte)(bonuses[b] != null ? 1 : 0));
                     if (bonuses[b] != null)
                     {
@@ -702,6 +798,39 @@ namespace PainterIO.Core
                     h = HashLong(h, Round9(s.BoostSpawnInterval));
                     h = HashLong(h, Round9(s.ShieldDuration));
                     h = HashLong(h, Round9(s.ShieldSpawnInterval));
+                    // Rule v2.8: the spark and away speed skills (only rounds with per-player skills hash them).
+                    h = HashLong(h, Round9(s.SparkSpeedFactor));
+                    h = HashLong(h, Round9(s.AwaySpeedFactor));
+                }
+            }
+            if (hasStartEffects)
+            {
+                // Rule v2.6 (3c): only when the setup gave a start effect (every other round keeps its hash): the given
+                // seconds (rules of the round) and the boost and shield ends of each player.
+                for (int i = 0; i < players.Length; i++)
+                {
+                    h = HashLong(h, Round9(startBoost[i]));
+                    h = HashLong(h, Round9(startShield[i]));
+                    h = HashLong(h, Round9(players[i].BoostEnd));
+                    h = HashLong(h, Round9(players[i].ShieldEnd));
+                }
+            }
+            if (collectibleField != null)
+            {
+                // Rule v2.6 (3b): only when the round has collectibles: the count, then per item its kind, position, taken
+                // flag, pickup time (rounded to 1e-9) and picker.
+                h = HashLong(h, collectibleField.Count);
+                for (int k = 0; k < collectibleField.Count; k++)
+                {
+                    Collectible c = collectibleField[k];
+                    h = HashByte(h, (byte)c.Kind);
+                    h = HashVec(h, c.Pos);
+                    h = HashByte(h, (byte)(c.Taken ? 1 : 0));
+                    if (c.Taken)
+                    {
+                        h = HashLong(h, Round9(c.TakenAt));
+                        h = HashLong(h, c.TakenBy);
+                    }
                 }
             }
             return h;
@@ -726,7 +855,7 @@ namespace PainterIO.Core
             if (!Grid.TryCellOf(head, out int ci, out int cj)) throw new ArgumentException("trail head outside the grid", nameof(points));
             int cell = Grid.Index(ci, cj);
             if (Grid.Cells[cell] == p.Id)
-                throw new InvalidOperationException("DebugSetTrail: the head cell of player " + player + " is its own territory");
+                throw new InvalidOperationException("DebugSetTrail: the head cell of player " + player + " is its own domain");
 
             p.Trail.Start(points[0]);
             for (int k = 1; k < points.Count; k++) p.Trail.Append(points[k]);
@@ -749,7 +878,7 @@ namespace PainterIO.Core
         /// be -1: nobody is credited). No-op if the victim already has a spark, is home, is eliminated or is shielded
         /// (KillShield). sCut &gt;= L gives a catch at the next tick start. A forced cut has no contact geometry (no head
         /// touched the trail): under rule v1.6 (contract 30) a kill by such a spark never makes an inheritance bridge, so
-        /// inherited land that does not touch the killer's domain is severed.
+        /// inherited domain that does not touch the killer's domain is severed.
         /// </summary>
         public void DebugForceCut(int victim, double sCut, int attacker)
         {
@@ -758,11 +887,21 @@ namespace PainterIO.Core
             if (v.Spark != null || !v.Alive || v.Home || v.Shielded) return;
             v.Spark = new Spark
             {
-                SCut = sCut, TimeCut = Time, Attacker = attacker, S = sCut, PrevS = sCut, Speed = Config.SparkSpeedOf(SpeedMultiplierAt(v, Time)),
+                SCut = sCut, TimeCut = Time, Attacker = attacker, S = sCut, PrevS = sCut, Speed = ForcedSparkSpeed(v),
                 ExitWasCutBefore = v.ExitWasCut,
             };
             v.ExitWasCut = true;
             if (attacker >= 0 && attacker < players.Length) players[attacker].CutsMade++;
+        }
+
+        /// <summary>
+        /// The speed of a forced spark: SparkSpeedAt (global rules: Config.SparkSpeedOf, as before). Rule v2.8: a forced cut
+        /// always spawns a spark, so a player without the spark skill gets the round's Config.SparkSpeedOf.
+        /// </summary>
+        private double ForcedSparkSpeed(PlayerState v)
+        {
+            double speed = SparkSpeedAt(v, Time);
+            return speed > 0.0 ? speed : Config.SparkSpeedOf(SpeedMultiplierAt(v, Time));
         }
 
         public void DebugSetCharged(int player, bool charged)
@@ -834,6 +973,46 @@ namespace PainterIO.Core
             Result = result;
             Ended = true;
             Emit(new SimEvent { Type = SimEventType.RoundEnded, Time = t });
+        }
+
+        /// <summary>
+        /// Rule v2.6 (3c): the started events of the start effects, once, in the first Step before the motion (t = 0): per
+        /// player in index order, BoostStarted (Value = the end) then ShieldStarted (Other = -1, Point = the head, Value =
+        /// the end). An effect a BeforeTick hook already removed raises nothing.
+        /// </summary>
+        private void RaiseStartEffects(double t)
+        {
+            startEffectsPending = false;
+            for (int i = 0; i < players.Length; i++)
+            {
+                PlayerState p = players[i];
+                if (!p.Alive) continue;
+                if (startBoost[i] > 0.0 && p.Boosted)
+                    Emit(new SimEvent { Type = SimEventType.BoostStarted, Time = t, Player = i, Value = p.BoostEnd });
+                if (startShield[i] > 0.0 && p.Shielded)
+                    Emit(new SimEvent { Type = SimEventType.ShieldStarted, Time = t, Player = i, Other = -1, Point = p.Pos, Value = p.ShieldEnd });
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.6: a start effect array as n entries (missing entries of a shorter array are 0, extra entries ignored).
+        /// any = at least one entry &gt; 0. ArgumentException on a negative, NaN or infinite entry.
+        /// </summary>
+        private static double[] ReadStartSeconds(double[] given, int n, string name, out bool any)
+        {
+            any = false;
+            var seconds = new double[n];
+            if (given == null) return seconds;
+            for (int i = 0; i < given.Length; i++)
+            {
+                double s = given[i];
+                if (!(s >= 0.0) || double.IsInfinity(s))
+                    throw new ArgumentException("SimSetup." + name + "[" + i + "] must be finite and >= 0", "setup");
+                if (i >= n) continue;
+                seconds[i] = s;
+                if (s > 0.0) any = true;
+            }
+            return seconds;
         }
 
         private static Vec2d DefaultStart(int i, double d)

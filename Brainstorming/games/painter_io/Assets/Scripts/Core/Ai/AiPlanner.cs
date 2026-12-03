@@ -10,6 +10,20 @@ namespace PainterIO.Core
         private const double BonusRangeMin = 6.0;        // field bonuses (rule v2.0): the range runs from here to BonusRangeMax by personality
         private const double BonusRangeMax = 12.0;
         private const double BonusRefreshLeft = 1.0;     // seconds of the same effect left below which a bonus is wanted again
+        private const double BombRangeMax = 24.0;        // rule v2.5: the farthest a bot walks for a bomb, however rich the blast
+        private const double BombHeadValue = 0.6;        // range factor added per rival head inside the blast (at most 3 counted)
+        private const double BombDomainValue = 0.8;        // range factor added when the whole blast disc is rival domain
+        private const double BombTrailFactor = 1.5;      // trail budget per u of the way to a bomb (it closes the excursion: < 2)
+        private const double BombRaceSlack = 0.3;        // s: a rival that can pick the bomb up this much later still wins the race
+        private const double BombDangerSeconds = 2.0;    // a rival's blast is feared when it reaches the bomb within the way out + this
+        private const double BombDangerMargin = 1.5;     // u beyond a feared blast radius the bot aims at when it leaves the disc
+        private const double BombEscapeInset = 1.2;     // u inside the own border an escape point stays (the head circles it)
+        private const double BombEnterSlack = 0.25;      // u beyond the radius at which a feared blast starts to count,
+        private const double BombHoldSlack = 3.0;        // and while the bot is already leaving (hysteresis: it holds outside)
+        private static readonly double[] BombEscapeAngles =
+            { 0.0, Math.PI / 6.0, -Math.PI / 6.0, Math.PI / 3.0, -Math.PI / 3.0, Math.PI / 2.0, -Math.PI / 2.0 };
+        private static readonly double[] BombSampleCos = SampleRing(true);
+        private static readonly double[] BombSampleSin = SampleRing(false);
         private const double RingThreatRadius = 6.0;     // no visible enemy head this close to the bot or the ring
         private const double LassoMinBack = 3.0;         // a lasso curl crosses the trail at least this far back along its arc
         private const double CurlOvershoot = 1.2;
@@ -48,7 +62,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Writes the waypoints of a loop shape into plan[0 ..] (the closing point R is added by the caller) and returns how
-        /// many. 0 means the shape does not fit (first point on own land, or two points almost on top of each other).
+        /// many. 0 means the shape does not fit (first point on own domain, or two points almost on top of each other).
         /// </summary>
         private int BuildShape(AiShape shape, Vec2d e, Vec2d dir, Vec2d side, double depth, double widthFactor, out double width)
         {
@@ -97,7 +111,7 @@ namespace PainterIO.Core
                     break;
                 }
             }
-            if (view.Grid.OwnerAt(plan[0]) == myId) return 0;   // the sector beyond E is own land after all (hole, clamp)
+            if (view.Grid.OwnerAt(plan[0]) == myId) return 0;   // the sector beyond E is own domain after all (hole, clamp)
             Vec2d prev = e;
             for (int k = 0; k < n; k++)
             {
@@ -107,7 +121,7 @@ namespace PainterIO.Core
             return n;
         }
 
-        /// <summary>At least a third of a sample of the loop's area is not own land (neutral or rival).</summary>
+        /// <summary>At least a third of a sample of the loop's area is not own domain (neutral or rival).</summary>
         private bool LoopHasGain(Vec2d e, int n)
         {
             OwnerGrid g = view.Grid;
@@ -142,7 +156,7 @@ namespace PainterIO.Core
                 if (depthMin > depthMax) depthMin = depthMax;
             }
             double maxOut = Math.Max(depthMax * 1.25, 1.0);
-            double rival = eff.RivalLandValue * rivalBoost;
+            double rival = eff.RivalDomainValue * rivalBoost;
             double radius = traits.SenseRadius;
             double midDepth = 0.5 * maxOut;
 
@@ -174,7 +188,7 @@ namespace PainterIO.Core
             double depth = rng.Range(depthMin, depthMax);
             double widthFactor = rng.Range(0.7, 1.3);
             bool tieLeft = rng.NextDouble() < 0.5;
-            double mySpeed = c.PawnSpeed * view.MoveSpeedMultiplier(self);   // KillSpeedBoost, the Boost bonus and the difficulty handicap
+            double mySpeed = view.AwaySpeedOf(self);   // KillSpeedBoost, the Boost bonus, the difficulty handicap and (rule v2.8) the away speed
 
             for (int attempt = 0; attempt < PlanAttempts; attempt++)
             {
@@ -274,9 +288,9 @@ namespace PainterIO.Core
         private void UpdateOut(PlayerState me, double t)
         {
             OwnerGrid g = view.Grid;
-            // Skip every excursion point (not R) that has become own territory.
+            // Skip every excursion point (not R) that has become own domain.
             while (planIndex < planCount - 1 && g.OwnerAt(plan[planIndex]) == myId) planIndex++;
-            // R is no longer own: head for the nearest own land instead.
+            // R is no longer own: head for the nearest own domain instead.
             if (planCount > 0 && g.OwnerAt(plan[planCount - 1]) != myId
                 && GridQueries.NearestOwned(g, myId, trailing ? me.Pos : planExit, SearchRadius, out Vec2d fresh, out _))
                 plan[planCount - 1] = fresh;
@@ -326,7 +340,7 @@ namespace PainterIO.Core
 
         /// <summary>
         /// Rule v2.1, only for a bot without the SelfCross skill (crossing its own exposed trail eliminates it): when the
-        /// straight way from the head to the own-land point 'home' crosses the own trail, replaces it by the nearest own-land
+        /// straight way from the head to the own-domain point 'home' crosses the own trail, replaces it by the nearest own-domain
         /// entry found along HomeFanRays rays around the head (GridRaster.FirstEntry; a ray that leaves the arena first is
         /// dropped) whose straight way crosses nothing, and returns true with its distance. False (home unchanged) when the
         /// straight way is free, or when no ray is: the steering guard (SelfCrossGuard) then walks the bot around its trail.
@@ -371,15 +385,15 @@ namespace PainterIO.Core
         /// <summary>
         /// Walks along the own border from the inside: aims at the border point 35 degrees off the heading, pulled back by
         /// PatrolInset. In a dead end (no border within 2.5 u) it flips side and makes a small orbit. A guardian that sees an
-        /// enemy drifts toward the border on that side instead (M2-3), ready to cut what crosses its land. Hunters stalk through
+        /// enemy drifts toward the border on that side instead (M2-3), ready to cut what crosses its domain. Hunters stalk through
         /// TryStalk (iteration 3). The walking side and the angle vary from one stay at home to the next.
         /// </summary>
         private void UpdatePatrolTarget(PlayerState me)
         {
             OwnerGrid g = view.Grid;
-            // Difficulty (section 16): the bot backs away from an enemy head inside its personal space, as far as its land
+            // Difficulty (section 16): the bot backs away from an enemy head inside its personal space, as far as its domain
             // goes, instead of walking its border, so it rarely steps on the trail of an intruder and is not standing on
-            // the land an intruder is about to take. Cornered (no land behind it), it patrols.
+            // the domain an intruder is about to take. Cornered (no domain behind it), it patrols.
             if (traits.PersonalSpace > 0.0 && visibleCount > 0)
             {
                 int close = NearestVisibleEnemy(me.Pos);
@@ -456,8 +470,235 @@ namespace PainterIO.Core
 
         private bool BonusWanted(PlayerState me, BonusType type)
         {
+            if (type == BonusType.Bomb) return true;   // rule v2.5: no lasting effect to refresh
             double left = type == BonusType.Boost ? me.BoostEnd - view.Time : me.ShieldEnd - view.Time;
             return !(left > BonusRefreshLeft);
+        }
+
+        /// <summary>A field bonus is a target: in range for the personality and safe (a bomb also needs the race won).</summary>
+        private bool BonusSafe(PlayerState me, BonusType type, Vec2d pos)
+        {
+            if (type != BonusType.Bomb) return RingSafe(me, pos, BonusRange(type), false);
+            return RingSafe(me, pos, BombRange(pos), true) && BombRaceWon(me, pos);
+        }
+
+        /// <summary>
+        /// Rule v2.5: how far a bot walks for a bomb at 'pos'. The base runs from BonusRangeMin to BonusRangeMax with
+        /// ambition and aggression (as a Boost), then grows with what the blast (the bot's own radius) would give: each
+        /// unshielded visible rival head inside it (aggression weighs it) and the share of rival domain in it (ambition
+        /// weighs it), up to BombRangeMax. Allocation free: a 13 point sample of the disc.
+        /// </summary>
+        private double BombRange(Vec2d pos)
+        {
+            double r = view.BombRadiusOf(self);
+            double w = AiTraits.Clamp(0.5 * eff.Ambition + 0.5 * eff.Aggression, 0.0, 1.0);
+            double range = BonusRangeMin + (BonusRangeMax - BonusRangeMin) * w;
+            int heads = 0;
+            for (int k = 0; k < visibleCount; k++)
+            {
+                PlayerState p = view.Player(visible[k]);
+                if (p.Alive && !p.Shielded && Vec2d.Distance(p.Pos, pos) <= r) heads++;
+            }
+            double value = BombHeadValue * (0.5 + AiTraits.Clamp(eff.Aggression, 0.0, 1.0)) * Math.Min(heads, 3)
+                           + BombDomainValue * (0.5 + AiTraits.Clamp(eff.Ambition, 0.0, 1.0)) * BombRivalDomainShare(pos, r);
+            return Math.Min(BombRangeMax, range * (1.0 + value));
+        }
+
+        /// <summary>Share (0..1) of rival domain in the disc of radius r around pos: its centre and two rings of 6 points.</summary>
+        private double BombRivalDomainShare(Vec2d pos, double r)
+        {
+            OwnerGrid g = view.Grid;
+            int total = 0, rival = 0;
+            for (int k = -1; k < 2 * BombSampleCos.Length; k++)
+            {
+                Vec2d p = pos;
+                if (k >= 0)
+                {
+                    int j = k % BombSampleCos.Length;
+                    double s = k < BombSampleCos.Length ? 0.5 * r : 0.9 * r;
+                    p = new Vec2d(pos.X + BombSampleCos[j] * s, pos.Y + BombSampleSin[j] * s);
+                }
+                byte o = g.OwnerAt(p);
+                if (o == OwnerGrid.Void) continue;
+                total++;
+                if (o != myId && o != OwnerGrid.Neutral) rival++;
+            }
+            return total > 0 ? (double)rival / total : 0.0;
+        }
+
+        /// <summary>
+        /// Rule v2.5: no visible rival that can pick the bomb up reaches it before the bot does (BombRaceSlack included):
+        /// a lost race means a blast centred on the bot's way.
+        /// </summary>
+        private bool BombRaceWon(PlayerState me, Vec2d pos)
+        {
+            double pick = view.Config.BonusPickupRadius;
+            double mySpeed = view.EffectiveSpeed(self);
+            if (!(mySpeed > 0.0)) return false;
+            double myT = Math.Max(0.0, Vec2d.Distance(me.Pos, pos) - pick) / mySpeed;
+            for (int k = 0; k < visibleCount; k++)
+            {
+                int i = visible[k];
+                if (!view.CanPickBonus(i, BonusType.Bomb)) continue;
+                double s = view.EffectiveSpeed(i);
+                if (!(s > 0.0)) continue;
+                double t = Math.Max(0.0, Vec2d.Distance(view.Player(i).Pos, pos) - pick) / s;
+                if (t <= myT + BombRaceSlack) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Rule v2.5, self-preservation: when the head stands inside the blast a visible rival would set off (that rival's
+        /// BombRadiusOf plus BombEnterSlack; only a rival that can pick the bomb up) and that rival reaches the bomb before
+        /// the bot is out of the disc plus BombDangerSeconds, it is in danger (radius = the largest such blast). Once the bot
+        /// is leaving (bombFleeing) the distance gate widens to BombHoldSlack: it holds outside the disc, without new loops,
+        /// instead of walking straight back in. Used only by a bot at home with
+        /// no committed excursion (Patrol, Roam); a shield that outlasts the rival's way is enough. Returns false at once
+        /// when no bomb lies on the field, so a round without bombs never runs any of it.
+        /// </summary>
+        private bool BombDanger(PlayerState me, out Vec2d bombPos, out double radius)
+        {
+            bombPos = default(Vec2d);
+            radius = 0.0;
+            if (!view.Config.BombBonus.Enabled || !traits.UseBonuses) return false;
+            Bonus b = view.BonusOnField(BonusType.Bomb);
+            if (b == null) return false;
+            bombPos = b.Pos;
+            double dMe = Vec2d.Distance(me.Pos, b.Pos);
+            double mySpeed = view.EffectiveSpeed(self);
+            double pick = view.Config.BonusPickupRadius;
+            double worst = -1.0;
+            for (int k = 0; k < visibleCount; k++)
+            {
+                int i = visible[k];
+                if (!view.CanPickBonus(i, BonusType.Bomb)) continue;
+                double r = view.BombRadiusOf(i);
+                if (dMe > r + (bombFleeing ? BombHoldSlack : BombEnterSlack)) continue;
+                double s = view.EffectiveSpeed(i);
+                if (!(s > 0.0)) continue;
+                double rivalT = Math.Max(0.0, Vec2d.Distance(view.Player(i).Pos, b.Pos) - pick) / s;
+                double leaveT = mySpeed > 0.0 ? (r + BombDangerMargin - dMe) / mySpeed : double.PositiveInfinity;
+                if (rivalT > leaveT + BombDangerSeconds) continue;
+                if (me.Shielded && me.ShieldEnd - view.Time > rivalT + 0.5) continue;
+                if (r > worst) worst = r;
+            }
+            if (worst < 0.0) return false;
+            radius = worst;
+            return true;
+        }
+
+        /// <summary>
+        /// Rule v2.5: where a bot at home walks to leave a blast of radius 'radius' around bombPos. Along each ray of a fan
+        /// around the way straight away from the bomb (BombEscapeAngles), the candidate is the point BombDangerMargin outside
+        /// the disc (at least 1 u ahead), pulled back to BombEscapeInset inside the own border when the domain ends first (the head
+        /// never stops, it circles its target), and moved toward the head while it lacks own domain BombEscapeInset around it.
+        /// The nearest candidate outside the blast wins (clear ones first); when none is outside, the one farthest from the
+        /// bomb, and false when even that is not farther than the head (cornered).
+        /// </summary>
+        private bool BombEscapePoint(PlayerState me, Vec2d bombPos, double radius, out Vec2d point)
+        {
+            OwnerGrid g = view.Grid;
+            Vec2d m = me.Pos - bombPos;
+            double dMe = m.Length;
+            double baseAngle = dMe > 1e-6 ? m.Angle() : me.Heading;
+            double want = radius + BombDangerMargin;
+            double inset = BombEscapeInset;
+            bool found = false;
+            int bestRank = 3;
+            double bestKey = double.PositiveInfinity;
+            point = me.Pos;
+            for (int k = 0; k < BombEscapeAngles.Length; k++)
+            {
+                Vec2d u = Vec2d.FromAngle(baseAngle + BombEscapeAngles[k]);
+                double b = Vec2d.Dot(m, u);
+                double disc = b * b - (m.LengthSq - want * want);
+                double s = disc > 0.0 ? Math.Max(1.0, -b + Math.Sqrt(disc)) : 1.0;
+                if (AiSenses.EdgePoint(g, notMine, isMine, me.Pos, u, s + inset, out Vec2d edge))
+                {
+                    double room = Vec2d.Distance(edge, me.Pos) - inset;
+                    if (room < 0.3) continue;   // the border is right there
+                    if (room < s) s = room;
+                }
+                Vec2d cand = planArena.ClampInside(me.Pos + u * s);
+                // The ray may run along the border: the candidate wants own domain BombEscapeInset around it too (shrunk
+                // toward the head up to three times; a candidate that still lacks it only ranks after the clear ones).
+                Vec2d full = cand;
+                int shrink = 0;
+                bool clear = OwnAround(g, cand, inset);
+                while (!clear && shrink++ < 3 && s * 0.5 >= 0.3)
+                {
+                    s *= 0.5;
+                    cand = planArena.ClampInside(me.Pos + u * s);
+                    clear = OwnAround(g, cand, inset);
+                }
+                if (!clear) cand = full;
+                double dc = Vec2d.Distance(cand, bombPos);
+                bool outside = dc > radius + BombEnterSlack;
+                int rank = outside ? (clear ? 0 : 1) : 2;
+                double key = outside ? Vec2d.Distance(cand, me.Pos) : -dc;
+                if (!found || rank < bestRank || (rank == bestRank && key < bestKey))
+                {
+                    found = true;
+                    bestRank = rank;
+                    bestKey = key;
+                    point = cand;
+                }
+            }
+            if (!found) return false;
+            return bestRank < 2 || Vec2d.Distance(point, bombPos) >= dMe + 0.5;
+        }
+
+        /// <summary>
+        /// Rule v2.5, self-preservation of a bot at home (Patrol or Roam, nothing committed): inside a feared blast
+        /// (BombDanger) it walks out of the disc on its own domain (BombEscapePoint). Cornered, it does nothing and the usual
+        /// behaviour goes on. A walk to a loop start (Roam) is dropped and retried later.
+        /// </summary>
+        private bool TryLeaveBomb(PlayerState me, double t)
+        {
+            if (!BombDanger(me, out Vec2d bombPos, out double radius)) return false;
+            Vec2d point;
+            double outside = radius + BombEnterSlack;
+            if (Intent == AiIntent.Patrol && Vec2d.Distance(me.Pos, bombPos) > outside)
+            {
+                // Already out (holding): the usual border walk keeps the head on its domain, as long as it does not lead back in.
+                UpdatePatrolTarget(me);
+                point = target;
+                if (!hasTarget || Vec2d.Distance(point, bombPos) <= outside)
+                {
+                    if (!BombEscapePoint(me, bombPos, radius, out point)) return false;
+                }
+            }
+            else if (!BombEscapePoint(me, bombPos, radius, out point)) return false;
+            if (Intent == AiIntent.Roam)
+            {
+                planCount = planIndex = 0;
+                planRetryAt = t + PlanRetrySeconds;
+            }
+            Intent = AiIntent.Patrol;
+            patrolTarget = point;
+            target = point;
+            hasTarget = true;
+            BombEscapes++;
+            return true;
+        }
+
+        /// <summary>The point and the four points d away from it (axis aligned) are own domain.</summary>
+        private bool OwnAround(OwnerGrid g, Vec2d p, double d)
+        {
+            return g.OwnerAt(p) == myId && g.OwnerAt(new Vec2d(p.X + d, p.Y)) == myId && g.OwnerAt(new Vec2d(p.X - d, p.Y)) == myId
+                   && g.OwnerAt(new Vec2d(p.X, p.Y + d)) == myId && g.OwnerAt(new Vec2d(p.X, p.Y - d)) == myId;
+        }
+
+        private static double[] SampleRing(bool cos)
+        {
+            var a = new double[6];
+            for (int k = 0; k < a.Length; k++)
+            {
+                double angle = k * (Math.PI / 3.0) + Math.PI / 6.0;
+                a[k] = cos ? Math.Cos(angle) : Math.Sin(angle);
+            }
+            return a;
         }
 
         /// <summary>
@@ -472,7 +713,7 @@ namespace PainterIO.Core
             Vec2d bestPos = default(Vec2d);
             double bestD = double.PositiveInfinity;
             Ring ring = view.Ring;
-            if (ring != null && !me.Charged && view.CanPickRing(self) && RingSafe(me, ring.Pos, RingRange))
+            if (ring != null && !me.Charged && view.CanPickRing(self) && RingSafe(me, ring.Pos, RingRange, false))
             {
                 bestKind = -1;
                 bestPos = ring.Pos;
@@ -480,13 +721,15 @@ namespace PainterIO.Core
             }
             if (bonusesOn)
             {
-                for (int k = 0; k < 2; k++)
+                for (int k = 0; k < BonusTypes.Count; k++)
                 {
                     var type = (BonusType)k;
+                    // Rule v2.5: a bomb only when the round has bombs on (a round without them never reaches the bomb code).
+                    if (type == BonusType.Bomb && !bombOn) continue;
                     Bonus b = view.BonusOnField(type);
                     if (b == null || !view.CanPickBonus(self, type) || !BonusWanted(me, type)) continue;
                     double d = Vec2d.Distance(me.Pos, b.Pos);
-                    if (d >= bestD || !RingSafe(me, b.Pos, BonusRange(type))) continue;
+                    if (d >= bestD || !BonusSafe(me, type, b.Pos)) continue;
                     bestKind = k;
                     bestPos = b.Pos;
                     bestD = d;
@@ -498,21 +741,30 @@ namespace PainterIO.Core
             Intent = AiIntent.Ring;
         }
 
-        private bool RingSafe(PlayerState me, Vec2d pos, double range)
+        /// <summary>
+        /// bomb (rule v2.5): picking the bomb up closes an excursion whose exit was not cut, so the way back weighs less on the
+        /// trail budget (BombTrailFactor), and an unshielded rival head inside the blast (the bot's own radius) is a victim,
+        /// not a threat (BombRaceWon handles a rival that would take the bomb first).
+        /// </summary>
+        private bool RingSafe(PlayerState me, Vec2d pos, double range, bool bomb)
         {
             double d = Vec2d.Distance(me.Pos, pos);
             if (d > range) return false;
             double length = trailing ? me.Trail.Length : 0.0;
-            if (length + 2.0 * d > eff.MaxTrailLength) return false;
+            double wayFactor = bomb && !me.ExitWasCut ? BombTrailFactor : 2.0;
+            if (length + wayFactor * d > eff.MaxTrailLength) return false;
             // Difficulty (section 16): a bot on a leash does not start for a pickup it would have to turn back from.
             if (!double.IsPositiveInfinity(traits.HomeLeash)
                 && GridQueries.NearestOwned(view.Grid, myId, pos, SearchRadius, out _, out double fromHome) && fromHome > traits.HomeLeash)
                 return false;
             // An uncharged crossing of the own trail erases the capture: the way to the ring must not cross it.
             if (trailing && AiSenses.CrossesTrail(me.Trail, length - AvoidRecentArc, me.Pos, pos)) return false;
+            double blast = bomb ? view.BombRadiusOf(self) : 0.0;
             for (int k = 0; k < visibleCount; k++)
             {
-                Vec2d e = view.Player(visible[k]).Pos;
+                PlayerState ep = view.Player(visible[k]);
+                Vec2d e = ep.Pos;
+                if (bomb && ep.Alive && !ep.Shielded && Vec2d.Distance(e, pos) <= blast) continue;
                 if (Vec2d.Distance(e, me.Pos) <= RingThreatRadius || Vec2d.Distance(e, pos) <= RingThreatRadius) return false;
             }
             return true;
@@ -523,11 +775,11 @@ namespace PainterIO.Core
             if (ringKind < 0)
             {
                 Ring ring = view.Ring;
-                return ring != null && ring.Pos == ringPos && !me.Charged && RingSafe(me, ring.Pos, RingRange);
+                return ring != null && ring.Pos == ringPos && !me.Charged && RingSafe(me, ring.Pos, RingRange, false);
             }
             var type = (BonusType)ringKind;
             Bonus b = view.BonusOnField(type);
-            return b != null && b.Pos == ringPos && BonusWanted(me, type) && RingSafe(me, b.Pos, BonusRange(type));
+            return b != null && b.Pos == ringPos && BonusWanted(me, type) && BonusSafe(me, type, b.Pos);
         }
 
         private void EndRing(double t)

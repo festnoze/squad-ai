@@ -268,7 +268,7 @@ namespace PainterIO.Runtime
         public const float TaperEndFactor = 0.16f;
         /// <summary>
         /// After a return with cells, the last thread lingers as a ghost that dissolves where the fill wave arrives (B1's
-        /// TerritoryField rule: a cell at distance d from the return point appears FillDuration * d / dMax after the Return,
+        /// DomainField rule: a cell at distance d from the return point appears FillDuration * d / dMax after the Return,
         /// on the sim render clock), through the per-vertex amplitude multiplier: no thread over the fresh puddle, no gap
         /// before the wave reaches the far side of the loop.
         /// </summary>
@@ -414,7 +414,7 @@ namespace PainterIO.Runtime
                 if (d2 > best) best = d2;
             }
             ghostSynced = true;
-            ghostFillDuration = TerritoryField.CurrentFillDuration;
+            ghostFillDuration = DomainField.CurrentFillDuration;
             ghostReach = Math.Sqrt(best);
             ghostOrigin = new Vector2((float)e.Point.X, (float)e.Point.Y);
             ghostSimStart = e.Time;
@@ -538,7 +538,7 @@ namespace PainterIO.Runtime
                 ghost.SetVisible(1f - t / ghostFade);
                 return;
             }
-            // The fill front on the sim render clock (the instant RenderPos shows), as TerritoryField does.
+            // The fill front on the sim render clock (the instant RenderPos shows), as DomainField does.
             Simulation sim = ctx.Sim;
             double renderTime = sim.Time - (1.0 - ctx.Session.Alpha) * sim.Config.Dt;
             double front = ghostReach * (renderTime - ghostSimStart) / ghostFillDuration;
