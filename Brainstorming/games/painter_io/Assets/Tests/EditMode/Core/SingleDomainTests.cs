@@ -256,12 +256,15 @@ namespace PainterIO.Tests
         /// <summary>
         /// Rolling hashes (TraitTestKit.RollingRoundHash every 30 ticks) of v1.1 biome bot rounds: SingleDomain = Off (the
         /// pre-v1.8 rules) and the default (rule v1.8). The Feu rows are the rounds of InheritanceBridgeTests.FireRows.
+        /// Rule v2.14 (contract 7 step 4, 2026-12-04): the first column is also read with SimConfig.EnteredHole = Off; the
+        /// default of Feu seed 1 changed (was 6A081F4785E9DCEB, the same as its first column): that round has a return
+        /// through a hole of the returner's domain.
         /// </summary>
         private static readonly object[] BiomeRows =
         {
             new object[] { "Liquide v1.1", 1UL, 60, true, 0x919D60BB084C34C4UL, 0xA5DA3E9225B83D0DUL },
             new object[] { "Electricite v1.1", 2UL, 60, false, 0x06CEAB293AB96B3CUL, 0x490D14DA9896513CUL },
-            new object[] { "Feu v1.1", 1UL, 60, true, 0x6A081F4785E9DCEBUL, 0x6A081F4785E9DCEBUL },
+            new object[] { "Feu v1.1", 1UL, 60, true, 0x6A081F4785E9DCEBUL, 0x7422BE9F3C1ACA4FUL },
             new object[] { "Feu v1.1", 3UL, 60, false, 0x3B68A996FF6CCED3UL, 0xC33B24C3C6D51695UL },
             new object[] { "Feu v1.1", 4UL, 30, true, 0x444396D4DF17FBAAUL, 0x8BD70059B541DD05UL },
             new object[] { "Feu v1.1", 5UL, 144, true, 0xFABA4ABCAD0A5181UL, 0x9EB4402BCB65ACABUL },
@@ -281,7 +284,12 @@ namespace PainterIO.Tests
             if (seed > 1UL) return;
 #endif
             RuleTraits traits = SetNamed(set);
-            var config = new SimConfig { Seed = seed, TickRate = rate, LassoEnabled = lasso, Traits = traits, SingleDomain = SingleDomainRule.Off };
+            // Rule v2.14 off too (EnteredHole): the "off" column is the pre-v1.8 simulation, bit-identical.
+            var config = new SimConfig
+            {
+                Seed = seed, TickRate = rate, LassoEnabled = lasso, Traits = traits, SingleDomain = SingleDomainRule.Off,
+                EnteredHole = EnteredHoleRule.Off,
+            };
             var controllers = new IController[4];
             for (int i = 0; i < 4; i++)
                 controllers[i] = new BotController(BotPersonality.Preset(TraitTestKit.Lineup[i]), BotTests.BotSeed(seed, i));

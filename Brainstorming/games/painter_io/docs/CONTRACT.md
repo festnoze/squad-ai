@@ -1,6 +1,6 @@
 # Painter IO - Build Contract v2.1
 
-Status: v2.1, 2026-11-27 (v2.1 adds the designer's rule v1.8: one single domain in every round type (section 32); v2.0 adds the designer's rule change v1.7: countries first, 15 min cap, conquest goal (section 31); v1.0 amended after the contract review into v1.1, v1.2 restores Shader Graph (section 22), v1.3 records the wave A as-built amendments (section 23), v1.4 is the user's La Revanche rule change (section 24), v1.5 adds the three biomes (section 25), v1.6 records the wave C as-built amendments and folds the accepted wave B readings (section 26), v1.7 adds the biome traits and the wave D feedback (sections 27, 28), v1.8 adds the designer's severed domain rule, rule v1.5 (section 29), v1.9 adds the designer's single domain rule and the kill inheritance bridge, rule v1.6 (section 30)). This file is
+Status: v2.1, 2026-11-27, amended since by sections 33 to 39 (the latest, section 39 of 2026-12-03, takes the game from three to five biomes: Air and Virus) (v2.1 adds the designer's rule v1.8: one single domain in every round type (section 32); v2.0 adds the designer's rule change v1.7: countries first, 15 min cap, conquest goal (section 31); v1.0 amended after the contract review into v1.1, v1.2 restores Shader Graph (section 22), v1.3 records the wave A as-built amendments (section 23), v1.4 is the user's La Revanche rule change (section 24), v1.5 adds the three biomes (section 25), v1.6 records the wave C as-built amendments and folds the accepted wave B readings (section 26), v1.7 adds the biome traits and the wave D feedback (sections 27, 28), v1.8 adds the designer's severed domain rule, rule v1.5 (section 29), v1.9 adds the designer's single domain rule and the kill inheritance bridge, rule v1.6 (section 30)). This file is
 the single source of truth for every agent that builds Painter IO.
 The game design brief is `docs/REGLES_DU_JEU.txt` (French, v0.1). The visual reference is `docs/reference_gouttes.png`.
 
@@ -705,13 +705,23 @@ pocket P (may be null).
    reachable from outside by definition. Seeds = every non-wall cell on the border of B plus every Void cell inside B.
 3. Semantics: ReachBefore = 4-connected flood from the seeds over non-wall cells inside B with walls = OwnP; ReachAfter = the
    same with walls = OwnP + TrailCells.
-4. Interior = cells in B with: not Void, not wall-after, not ReachAfter, and ReachBefore (newly enclosed only; holes that
-   were already enclosed by own domain alone stay as they are).
+4. Interior = cells in B with: not Void, not wall-after, not ReachAfter, and either ReachBefore (newly enclosed) or,
+   since rule v2.14 (2026-12-04, designer bug report: "crossing a hole of my domain adds nothing"), in a hole of the own
+   domain that the trail ENTERS. A hole = a 4-connected component of the cells that are not Void, not own and not
+   ReachBefore (enclosed by own domain alone: a bomb crater, what a rival left behind); the trail enters it when one of
+   its TrailCells lies in it. Such a hole is captured whole, on both sides of the trail, even by a bite that goes in and
+   comes out on the same side (nothing of it is reachable from outside). A hole the trail does not enter stays as it
+   is, as before. Switch: `SimConfig.EnteredHole` (`EnteredHoleRule.Capture` by default; `Off` is the simulation before
+   v2.14, bit-identical: `CaptureSolver.Compute(..., enteredHoles: false)`; not hashed). The historic hash columns of
+   TraitsClassicTests, InheritanceBridgeTests (R22) and SingleDomainTests (R23) are read with it Off and are unchanged;
+   three default-rule hashes changed (classic seeds 2 and 6, Feu v1.1 seed 1: rounds where a bot returns through a
+   hole of its domain).
    Required implementation of steps 3-4 (same result, one large flood): (i) ReachAfter by scanline span fill on a pooled
    bitset; (ii) U = cells of B that are not Void, not walls-after and not ReachAfter; (iii) a multi-source BFS whose seeds
-   are the non-own TrailCells 4-adjacent to a ReachAfter cell, spreading only through non-own TrailCells and U cells;
-   Interior = the U cells it reaches. (Any non-own path from a U cell to the outside leaves U through trail cells, and the
-   last trail cell on it is adjacent to a ReachAfter cell.)
+   are ALL the non-own TrailCells (before v2.14: only those 4-adjacent to a ReachAfter cell, which left a trail inside a
+   hole without any seed), spreading only through non-own TrailCells and U cells; Interior = the U cells it reaches. (A
+   trail cell outside any enclosure only reaches trail cells: its other neighbours are ReachAfter cells. A hole minus its
+   trail cells is made of components that each touch a trail cell, so the flood covers the whole hole.)
 5. Rim = TrailCells that are 4-adjacent to an Interior cell (the closing boundary belongs to the capture; a bare line
    back and forth has no Interior, so no Rim, so nothing).
 6. Captured = (Interior + Rim + P) minus Void minus OwnP. Return ascending indices.
@@ -812,7 +822,10 @@ LassoGeometry (figure-8 lobes of opposite orientation do not cancel). CaptureSol
   enclosed by the trail centerline and the disc, minus the disc; every trail cell 4-adjacent to the interior is captured.
 - C2 back-and-forth line captures 0 cells.
 - C3 excursion hugging the border and returning captures only the region between trail and own domain, never > 30%.
-- C4 a hole already enclosed by own domain is not captured by an unrelated return.
+- C4 a hole already enclosed by own domain is not captured by an unrelated return. Rule v2.14: a return whose trail
+  enters the hole (straight across, or a bite) captures it whole; another hole the trail does not enter is left alone
+  (`C4_TrailAcrossAHoleOfOwnDomain_CapturesTheWholeHole`, and through the Simulation at 30 / 60 / 144 Hz:
+  `HoleCrossingTests`).
 - C5 a self loop of the trail is not captured without pocket; it is captured with the pocket.
 - C6 capture takes rival cells.
 - C7 an uncharged trail that circles out, crosses its own first segment 1 u from home, then enters home captures only the
@@ -1276,7 +1289,8 @@ same color.
 
 ### 15.2 Menu
 Title "Painter IO" in big rounded letters (coral, slight glossy look via outline/shadow), attract match running behind.
-Three biome cards (name and animated preview): a card only picks the visual and audio theme, it holds no power (rule v2.0, section
+Five biome cards since 2026-12-03 (was three), on two rows of three slots with the skill tree button in the sixth slot (layout
+and vertical budget in section 39.6), each with a name and an animated preview: a card only picks the visual and audio theme, it holds no power (rule v2.0, section
 35): no trait chips on the cards and no rules list under them. Color picker: 4 round swatches (the human's color,
 Palette.HumanColor). Big "JOUER" button. Two small buttons side by side under it: Options (left) and "Pouvoirs" / "Powers" (right),
 then the best score line ("Meilleur : 34 % · 5 victoires", from SaveData).
@@ -1289,7 +1303,8 @@ is level squared (AudioLevels), applied live to the music (fades and pause ducki
 ambience. The pause panel keeps its Son switch (SaveData.SoundOn, derived from the two levels). Everything that is a power or a rule left Options for the Powers page: the lasso, the spark
 speed, the ring delay (gone with the ring), the biome rules switch and the trait matrix (both retired). Since 2026-12-02 the
 round settings are rows of the Options panel again, no longer of the Powers page (`PowerSettings.OnPage`): "Durée de manche"
-(5 / 10 / 15 min, `SaveData.RoundSeconds`) and "Taille des pays" (x1 x2 x3 x5, `SaveData.CountryScale`, x2 by default). The
+(5 / 10 / 15 min, `SaveData.RoundSeconds`); the "Taille des pays" row is gone since 2026-12-04 (rule v2.12: each country
+has its own play area, docs/COUNTRY_SIZE.md). The
 panel also holds the automatic zoom, the zoom, the mini-map size (15.3) and the ground picture (15.9). On the results screen
 the button that goes on to the country screen reads "SUIVANT" / "NEXT" (it read "PAYS SUIVANT" until 2026-12-02).
 Powers page (UI/PowersPanel.cs, one tap from the menu, opened in place of the menu content, Back button or Escape closes it):
@@ -1298,7 +1313,7 @@ Classic, Liquid, Fire, Electric (the one returned by `PowerSettings.MatchingPres
 "Tout réinitialiser" (`ResetToDefaults`). Then every row of `PowerSettings.All` under one header per `PowerGroup` (Pouvoirs, Bonus du
 terrain, Lasso, Règles de base, Adversaires; the Manche rows are in the Options panel since 2026-12-02). A row: icon (`TraitIcons.ForPower`), name, one-line description, the switch when
 the row has one, then one stepper (minus, value text from `PowerSettings.FormatValue`, plus, bounded by Min and Max, step Step) per
-value, or a segmented control for the Choice rows (severed domain, round time, country size). Value-only rows (spark speed, bridge
+value, or a segmented control for the Choice rows (severed domain, round time). Value-only rows (spark speed, bridge
 width) have no switch. Bot difficulty is a value-only row (no Auto mode, 15 percent by default). A row whose switch is
 off keeps its values readable but dimmed (0.45 opacity). Every control writes through `PowerSettings` (so `SaveData.Changed` fires
 and the attract match restarts as in section 35); the page keeps no state of its own and re-reads `PowerSettings` on every change.
@@ -1377,7 +1392,33 @@ with "OUI" (Application.Quit) and "NON".
   A confirmation of something that cannot be undone (reset, refund) never answers these keys, and nothing does while an
   ad is on screen. In play (no pause) the keys do nothing.
 - On the country screen the mouse wheel zooms the map while the cursor is over it (EuropeMapGestures.WheelSteps: 1.5 zoom
-  steps per notch, at most 3 notches per frame); a drag pans. Since 2026-12-02 the up and down arrows no longer zoom: they tilt the camera (`EuropeMapView.TiltBy`, 40 degrees per second, from the top view 0 to 65 degrees from the vertical, 35 when the map opens; up = lower view), and the angle is shown at the bottom right of the map on non mobile platforms (`EuropeScreen.TiltText`).
+  steps per notch, at most 3 notches per frame); a drag pans. Since 2026-12-02 the up and down arrows no longer zoom: they tilt the camera (`EuropeMapView.TiltBy`, 40 degrees per second, from the top view 0 to 65 degrees from the vertical, 40 when the map opens (35 before 2026-12-04); up = lower view), and the angle is shown at the bottom right of the map on non mobile platforms (`EuropeScreen.TiltText`).
+- Opening intro of the map (designer, 2026-12-04): each time the country screen is shown (`EuropeScreen.OnShow` calls
+  `EuropeMapView.PlayIntro` before the selection), the camera starts at the widest zoom a pinch or the wheel can reach
+  (`MaxZoomOutSize`, about 31 map units of half height on a 9:16 portrait screen) over the centre of the map with a tilt of
+  `IntroTilt` = 85 degrees (beyond the 65 of the keys: only the intro goes there), and in `IntroSeconds` = 1.5 s of unscaled
+  time reaches the arrival pose: the framing of the selection (or of the newly unlocked flags) at 40 degrees, exactly, as
+  the map arrived before. One smoothstep parameter drives the centre, the zoom (on its logarithm) and the tilt together;
+  the tilt label shows the angle as it changes. A tap, a drag, a pinch, the wheel, the tilt keys or the arrow buttons end
+  the intro at once on the arrival pose, then act as before. The flags of a reveal rise when the intro ends. Tests and
+  probes read `IntroPlaying` and call `FinishIntro` (or `HoldIntro(true)` to keep its first frame; EuropeShot's map plan
+  saves it as map_intro_start.png). The curved sea extends 80 map units around the land (50 before) so the grazing start
+  shows sea down to the bottom of the view.
+- Sky above the horizon (2026-12-04): the map camera is orthographic, so every point of the screen has a camera ray, the
+  ones outside the map viewport being the linear extension of the picture's. Each ray is traced against the curved sea
+  (the paraboloid of `SurfaceHeight`): rays that meet it keep `OceanBackground` (the clear color), rays above it get a pale
+  rim and a blue haze hugging the limb (by their clearance above it), fading upward into dark space with hashed static
+  stars (three sizes and brightness levels, sized in screen pixels, fixed on screen except for scrolling with the tilt).
+  The math lives in one include, `EuropeSkyCommon.hlsl`, used by two procedural shaders of Resources/Shaders:
+  `EuropeSky.shader`, a quad child of the map camera (queue Background, no depth write) inside the map picture, and
+  `EuropeSkyBackdrop.shader`, a canvas Image shader given to the screen's full screen "Ocean" backdrop
+  (`EuropeMapView.AttachBackdrop`; ZTest [unity_GUIZTestMode], no depth write, vertex color ignored except its alpha, the
+  screen's fade), so the horizon, the haze and the stars run on across the viewport's edges behind the whole UI. Each one is
+  drawn only while a corner of its area looks above the horizon (`SkyVisible`, `BackdropSkyVisible`); otherwise the quad
+  is off and the backdrop's material is reset to the default UI material, the flat ocean image of before. Never at the 40
+  degree arrival framing nor anywhere the 40 degree camera can be zoomed or panned to, so the arrival screen is unchanged.
+  Both draw linear colors through the same final UI pass (the picture through its sRGB render texture and the RawImage), so
+  they match; captures: `europe_intro_start.png` (the picture) and `europe_intro_screen.png` (the whole screen).
 - On the skill tree a node shows the name of its skill after 0.5 s under the pointer (SKILLS_CONTRACT section 7).
 
 ### 15.9 Ground pictures (added 2026-12-02)
@@ -1387,15 +1428,63 @@ View/GroundPictures.cs scans that folder once, at its first use (Resources.LoadA
 so adding a picture to the game is dropping a repeatable PNG in the folder, without any code change. A picture can have
 settings in GroundPictures.Known (translated name, side of a tile in world units, brightness); a file not listed there
 takes the defaults (16 units, brightness 1) and is named after its file.
+A picture that is not a tile yet goes through `tools/backgrounds/make_tile.py <source> <tile> [--blend N]`: it resizes to
+1024 x 1024 and, with `--blend`, cross fades N source pixels of the opposite edges (local contrast kept) so a concept
+picture repeats; it prints a seam score before and after (under about 3 the wrapped edge is not a line). Made that way on
+2026-12-04: `circuit-frost-tile` (from `circuit3.png`, already repeatable, resize only; "Circuit givré" / "Frosted
+circuit", 18 units), `sandstone-tile` and `frost-tile` (from `sandstone-concept.png` and `frost-concept.png`, `--blend
+160`; "Sable minéral" / "Mineral sand" and "Givre" / "Frost", 16 units).
+Removed from the folder the same day (designer's choice; the tiles stay in ArtHandoff/Backgrounds, a save that held one
+gives Random): `brushed-metal-light-tile`, `copper-hex-tile`, `electronics-tile`, `embers-tile`, with their `Known` entries
+and strings. Ten pictures in the folder since then.
+Also on 2026-12-04 the picture of `circuit-gold-tile` was replaced (same file name, meta, `Known` entry and Auto role in
+Électricité, so stored choices keep working) by a sparser, darker, asymmetric circuit made from
+`ArtHandoff/Backgrounds/circuit-gold-reseau-asymetrique.png` (already repeatable, resize only; the tile is also kept as
+`circuit-gold-reseau-asymetrique-tile.png`). The former mirrored picture stays as `ArtHandoff/Backgrounds/circuit-gold-tile.png`.
 The option "Fond de carte" of the Options (SaveData.GroundPicture, a name; a button steps through the choices) is: Random,
 the default (LiquidRenderer draws another picture of the folder at every session start, never the same twice in a row:
-GroundPictures.PickRandom), Auto (clouds in Liquide, embers in Feu, electronics in Électricité:
-GroundPictures.BiomePicture), Classic (no picture, the procedural grounds of sections 12 and 25) or one picture for every
+GroundPictures.PickRandom), Auto (since 2026-12-04: water-ripples in Liquide, embers-warm in Feu, circuit-gold in Électricité,
+clouds in Air, cells in Virus; Feu had embers and Électricité electronics until those two tiles left the folder, Liquide
+had clouds before 2026-12-03, section 39.7: GroundPictures.BiomePicture), Classic (no picture, the procedural grounds of sections 12 and 25) or one picture for every
 biome, by file name (a stored picture that left the folder gives Random). LiquidRenderer loads the one picture in use and
-publishes _PIO_GroundTex and _PIO_GroundTexParams; the three composites read it through PIO_GroundPicture
+publishes _PIO_GroundTex and _PIO_GroundTexParams; every composite (five since 2026-12-03) reads it through PIO_GroundPicture
 (CountryDistance.hlsl), world mapped, mip level from the pixel size. Each composite keeps what it draws over its ground:
 rim shadow and frame of the arena, shadows of the liquid, glow of the fires and ash, hex traces of the circuit only where
-a domain lights them. With the biome mix, the picture is the round's under every domain.
+a domain lights them, shadow and tint of the banks of mist (Air), glow of the tissue on the medium (Virus). With the biome mix, the picture is the round's under every domain.
+
+### 15.10 Mouse cursor (Windows only, added 2026-12-03, UI/UiCursor.cs)
+- Kinds: `UiCursorKind { Arrow = 0, Hand = 1, Pan = 2, PanGrab = 3 }` (never renumbered). Arrow is the system cursor.
+- Platform: `UiCursor.Enabled` is true on `WindowsPlayer` and `WindowsEditor` only (`UiCursor.EnabledOverride` forces it
+  for tests). `UiRoot.Create` calls `UiCursor.Install`, which adds the per-frame `UiCursorDriver` to the UiRoot object only
+  where enabled: Android and iOS get no component and no cost.
+- Rule (once per frame, mouse present): `EventSystem.RaycastAll` at the mouse position (every raycaster, topmost hit
+  first), then walk up from the topmost hit. A live `UiCursorHint` met first gives its `Kind` (its `PressedKind` while
+  the left button holds a press that started on it; the pressed kind holds for the whole drag, even off the hint). Else
+  the first enabled `Selectable` met ends the walk: Hand when `UiCursor.IsClickable` (enabled, active, interactable with
+  its CanvasGroups, and a Button with a transition, a Toggle, Slider, Scrollbar or Dropdown, or a Selectable carrying
+  `UiSliderInput`), Arrow otherwise. No hit, or nothing on the walk: Arrow. A press on a button inside a hinted area that
+  drags past `EventSystem.pixelDragThreshold` takes the area's `PressedKind`. `Cursor.SetCursor` is called only when the
+  kind changes.
+- Conventions the rule relies on: every button is built by `UiKit.Btn` (a Button with a ColorTint transition, so it shows
+  the hand when interactable); a Button without transition is a surface (dialog blockers, tap-outside backdrops) and
+  shows the arrow; a backdrop Button that keeps a transition carries `UiCursorHint(Arrow, Arrow)` (Options reset dialog,
+  skills page explanation); a control that must not reveal itself carries one too (the hidden reset tap target of the
+  country screen). A map that pans carries `UiCursorHint(Pan, PanGrab)` on its drag area (country screen map image;
+  skill tree viewport).
+- Play: the cursor system only reads (no raycast blocking, no Selectable change, no event taken); over the field the
+  system arrow stays, over the HUD buttons (pause, leaderboard) the hand shows.
+- Reset to the system arrow when the application loses the focus, when the driver is disabled or destroyed, and when
+  `Enabled` turns false.
+- Cursors: drawn in code at the first use (white shape, navy outline, soft drop shadow) as readable RGBA32 textures
+  without mip chain, hardware cursors (`CursorMode.Auto`), 32 px up to 125 % Windows scaling, 48 px up to 175 %, 64 px
+  above (`UiCursor.SizeFor(Screen.dpi)`). The drawings fill 80 % of that texture from its top left corner
+  (`UiCursor.DrawScale`, designer request 2026-12-03: every cursor a little smaller). Hot spots: fingertip of the
+  pointing hand, palm centre of the open hand, centre of the fist. A picture in `Resources/UI/Cursors/hand.png`, `pan.png` or `pan-grab.png` (Texture Type "Cursor")
+  replaces the drawing without code; its hot spot is at the same relative place as the drawing's (`UiCursor.HotSpotUnits`
+  on the 32 unit grid).
+- Tests: `UiCursor.TestPointerPosition` / `TestPointerHeld` replace the mouse; `UiCursor.CurrentKind` is the last kind
+  picked, `UiCursor.AppliedKind` the last one applied.
+
 ## 16. Audio and haptics (Audio/*, B5; music and sound rework 2026-12)
 Music (MusicPlayer, created by GameDirector right after Sfx): two CC0 tracks streamed from Resources/Music (menu.ogg about
 -16 LUFS, game.ogg about -17 LUFS; sources, licences and processing in docs/AUDIO_CREDITS.md; MusicImportSettings streams
@@ -1407,8 +1496,8 @@ AdService's AudioListener.volume cut). It follows the Options music level SaveDa
 MusicEnabled(), any other level multiplies every source volume each frame by AudioLevels.MusicGain); nothing is loaded in batchmode or with `-mute`. Its decisions are pure static methods
 (TrackFor, TargetLevel, FadeToward, VolumeOf).
 Bonus music (2026-12-03): a third CC0 track, bonus.ogg (about -17 LUFS, 150 BPM seamless loop), plays during a bonus level (GameDirector.InBonusLevel) and its post-level screen (InBonusSummary, no results gap), restarted from its beginning at every level, fades of BonusFadeSeconds 0.3 s while it is wanted, BonusVolume 0.4, same pause ducking, ad cut and music level; the menu track comes back after; a missing bonus.ogg falls back to the game track (WithFallback, StartsNewBonusLevel, FadeSecondsFor).
-Sound effects (Sfx): synthesized at startup by code (SfxSynth for the shared clips and the liquid slots, FireSfx and
-ElectricSfx for their biomes, contract 25.2): exit plop, return gloop + capture fill, cut snap, spark tension loop while the
+Sound effects (Sfx): synthesized at startup by code (SfxSynth for the shared clips and the liquid slots, FireSfx,
+ElectricSfx, AirSfx and VirusSfx for their biomes, contract 25.2 and 39.8): exit plop, return gloop + capture fill, cut snap, spark tension loop while the
 human is chased (a 2 s loop with 8 soft pulses, 4 per second at pitch 1; its pitch and rate rise as SparkCatchEta drops),
 caught splat, ring chime (bonus spawn and pickup), lasso zip, toast tick, UI click, countdown tick (last 10 s, one per
 second), win and lose jingles, loop lost, grow, kill rewards (inherit swell, speed-up zip, shield shimmer) and the bomb
@@ -1420,8 +1509,9 @@ random version, never the same twice in a row, with a small pitch and level offs
 until the versions exist. The capture fill has three size tiers instead (small under 150 cells, large from 900,
 SfxVariety.FillTier), on top of its gain and pitch that follow the captured area. The cues raised (SfxCue: id, gain,
 pitch, player) are the decisions, unchanged by this variety.
-Ambience (rework): the biome's Ambient clip is a very soft bed (fire roar at 0.13, electric hum at 0.07, no crackle in it);
-the crackles and zaps are rare accents of the set (6 per biome) played every 5 to 11 s (fire) or 6 to 13 s (electric) at a
+Ambience (rework): the biome's Ambient clip is a very soft bed (fire roar at 0.13, electric hum at 0.07, air wind at 0.09,
+virus bubbling murk at 0.11, no crackle in it); the crackles, zaps, pops and gurgles are rare accents of the set (6 per
+biome) played every 5 to 11 s (fire), 6 to 13 s (electric), 6 to 12 s (air) or 5 to 10 s (virus) at a
 random level (-9 to -2 dB of 0.30) and pitch (+-8 %), never the same twice in a row. Bed and accents play only during a
 real round being played (never behind the menu's attract match, where the music plays) and never while paused. Liquid has
 no ambience.
@@ -1758,37 +1848,40 @@ conserve" and brief 7.2 "La surface prevue est alors entierement capturee".
 - DemoScenario (B0a) must be rebuilt for v1.4 by BI: first a clean capture WITHOUT a spark, then a saved chase with empty Cells, then the
   pending pocket, then the fatal cut. DemoScenarioTests and SfxTests follow it (3 Unity Runtime tests are red until then).
 ### 25.1 Concept
-A biome is a complete visual and audio theme for a round. Three biomes: Liquide (id 0, the look of section 12, default), Feu (1),
-Électricité (2). The rules, constants and the whole PainterIO.Core are IDENTICAL in every biome (no Core change). The player picks the
-biome in the menu (three cards with name and a small animated preview); SaveData.Biome (int, default 0) remembers it; the attract match
-behind the menu uses the selected biome and switches as soon as a card is chosen. Command line `-biome liquid|fire|electric` overrides
+A biome is a complete visual and audio theme for a round. Five biomes since 2026-12-03 (section 39; three before): Liquide (id 0,
+the look of section 12, default), Feu (1), Électricité (2), Air (3), Virus (4). The rules, constants and the whole PainterIO.Core are
+IDENTICAL in every biome (no Core change). The player picks the biome in the menu (one card per biome with name and a small animated
+preview); SaveData.Biome (int, default 0) remembers it; the attract match
+behind the menu uses the selected biome and switches as soon as a card is chosen. Command line `-biome liquid|fire|electric|air|virus` overrides
 (probe, devshot, tests). The field architecture of 12.2 (domain field, actor field, field contributors, fill ordering, pocket mask) is
 shared; a biome changes only shading, beads, overlays, extra effects, palette, fill timing and sounds.
 
 ### 25.2 Architecture (binding)
 ```csharp
-public enum BiomeId { Liquid = 0, Fire = 1, Electric = 2 }
+public enum BiomeId { Liquid = 0, Fire = 1, Electric = 2, Air = 3, Virus = 4 }   // section 39: Air, Virus; BiomeTheme.Count = 5
 public sealed class BiomeTheme {                       // Runtime/View/BiomeTheme.cs
-  public BiomeId Id; public string NameKey;           // Strings keys biome.liquid / biome.fire / biome.electric
-  public string CompositeShader;                      // "LiquidComposite" | "FireComposite" | "ElectricComposite"
-  public string BeadShader;                           // "Bead" | "FireBead" | "ElectricBead"
-  public string OverlayShader;                        // "Overlay" | "FireOverlay" | "ElectricOverlay"
+  public BiomeId Id; public string NameKey;           // Strings keys biome.liquid / biome.fire / biome.electric / biome.air / biome.virus
+  public string CompositeShader;                      // "LiquidComposite" | "FireComposite" | "ElectricComposite" | "AirComposite" | "VirusComposite"
+  public string BeadShader;                           // "Bead" | "FireBead" | "ElectricBead" | "AirBead" | "VirusBead"
+  public string OverlayShader;                        // "Overlay" | "FireOverlay" | "ElectricOverlay" | "AirOverlay" | "VirusOverlay"
   public Color[] PlayerColors;                        // 4 sRGB colors, index = palette index (Palette.ColorIndexOf still applies)
   public Color Ground, OutsideArena, UiAccent;
-  public float FillDuration;                          // Liquid 0.35, Fire 0.60, Electric 0.25 (seconds)
-  public bool BloomOnHigh;                            // Fire and Electric true (emissive look), Liquid as section 12
+  public float FillDuration;                          // Liquid 0.35, Fire 0.60, Electric 0.25, Air 0.45, Virus 0.50 (seconds)
+  public bool BloomOnHigh;                            // Fire, Electric and Virus true (emissive look), Liquid as section 12, Air false
   public static BiomeTheme Current { get; }           // set by GameDirector when a session starts (SaveData.Biome or -biome)
   public static BiomeTheme Get(BiomeId id);
   public static event Action<BiomeTheme> Changed;
 }
-public interface ISfxClipSet {                        // Runtime/Audio/ISfxClipSet.cs; one implementation per biome
+public interface ISfxClipSet {                        // Runtime/Audio/ISfxClipSet.cs; one implementation per biome:
+                                                      // LiquidSfx / FireSfx / ElectricSfx / AirSfx / VirusSfx
   BiomeId Biome { get; }
   AudioClip Exit { get; } AudioClip Return { get; } AudioClip Fill { get; } AudioClip Cut { get; } AudioClip TensionLoop { get; }
   AudioClip Caught { get; } AudioClip LoopLost { get; } AudioClip Ambient { get; }   // Ambient may be null (Liquid)
   void Build(int sampleRate);                         // synthesized at startup, no audio assets
 }
 public static class BiomeFx { public static Component Create(GameDirector d); }   // Runtime/Biomes/BiomeFx.cs: hosts the
-                                                      // current biome's extra effects component (LiquidFx / FireFx / ElectricFx)
+                                                      // current biome's extra effects component (LiquidFx / FireFx / ElectricFx
+                                                      // / AirFx / VirusFx)
 ```
 Hooks (every view reads BiomeTheme.Current, never a hard-coded shader name or color): DomainArea loads CompositeShader; PearlView,
 RetractionView droplets and SplashView use BeadShader with the SAME vertex data (vertex color = player color linear, uv1.x = radius,
@@ -2398,13 +2491,21 @@ Designer request (translated): "change the proportion of the levels (countries):
 a configurable size". Decision: "5 times bigger" means 5 times the AREA relative to the pawn and the screen (side x sqrt(5)
 = 2.24); 5 times the side would be 25 times the area (a 2560 x 2560 grid, about 18 screens wide), unplayable in a 15 min
 round with a 99.5 % goal and too heavy for a phone. Report: docs/country_scale.json.
-- Setting: `SaveData.CountryScale` (area factor, choices `CountryScale.Choices` = 1 / 2 / 3 / 5, default 2 since
-  2026-12-02, a stored value reads as its nearest choice; a normal option, not a test setting), Options row "Taille des
-  pays" / "Country size" (x1 x2 x3 x5); launch flag `-countryScale <f>` (any value, clamped to [1, 8]) overrides it.
-- Scope: only `GameSession.CreateRound` with a country applies it (`CountryScale.Apply(config)` before
+**Since 2026-12-04 (rule v2.12) the size of a country round is no longer a player option: see docs/COUNTRY_SIZE.md.** Each
+country gets the play area of the rank of its real area (geometric progression, two parameters in
+`Resources/Config/country_size.json`). The rest of this section (per-round arena machinery, memory cap, costs, bots)
+still holds; the old option and flag below are history.
+- Setting (superseded 2026-12-04): there is no setting any more. `SaveData.CountryScale`, the Options row "Taille des
+  pays" / "Country size" (x1 x2 x3 x5), its power row, `CountryScale.cs` and the flag `-countryScale <f>` are removed.
+  `CountrySize.Apply(config, country)` (Runtime) sets the half size from `CountrySizing` (Core): `largestArea` (default
+  1.1 classic arenas, 0.25 to 4) and `sizeRatio` (default 3, 1 to 10), overridden by the launch flags
+  `-countryLargestArea <f>` and `-countrySizeRatio <f>`; guards: 480 u2 smallest play area, 71.5 u largest half size.
+- Scope: only `GameSession.CreateRound` with a country applies it (`CountrySize.Apply(config, country)` before
   `EuropeCatalog.Country.Configure`). The classic square arena, the attract match, the probe (hash 246577239DE179C4),
   DevShot, `GameSession.RoundConfig` and every Core default (Tuning, SimConfig) keep x 1.
-- Size: `ArenaScale.HalfSizeFor(f)` = 32 x sqrt(f) snapped to whole cells (x2 45.25 u / 724 cells, x3 55.375 / 886, x5 71.5
+- Size: half sizes now come from `CountrySizing.HalfSizeFor` (30.25 to 71.5 u at the defaults, docs/COUNTRY_SIZE.md
+  section 7), snapped like `ArenaScale.HalfSizeFor`, which stays as Core size math. History: `ArenaScale.HalfSizeFor(f)`
+  = 32 x sqrt(f) snapped to whole cells (x2 45.25 u / 724 cells, x3 55.375 / 886, x5 71.5
   / 1144, x8 max). Same CellSize 0.125 u, pawn speed, head, trail, start disc radius (u) and camera width (18 u): the level
   is bigger relative to the pawn and the screen. Configure scales the polygon to ArenaHalfSize - 1.2 as before and spreads
   the starts with its unchanged rule (candidate clearance now computed once).
@@ -2420,7 +2521,8 @@ round with a 99.5 % goal and too heavy for a phone. Report: docs/country_scale.j
 - DomainField memory cap: the field and height textures upsample x 2 only while their side stays within
   `DomainField.MaxFieldSide` = 2048 (x1, x2, x3); at x5 they stay at the mask resolution (`FieldScaleInUse` = 1):
   84 MB of domain render textures instead of 147 MB (29 MB at x1). Visual cost: contours interpolated over 0.125 u
-  texels instead of 0.0625 u (an extra B-spline smoothing of about 0.6 texel) and a crease twice as wide.
+  texels instead of 0.0625 u (an extra B-spline smoothing of about 0.6 texel) and a crease twice as wide. Since rule
+  v2.12 the cap follows each country's grid (464 to 1144 cells at the defaults), not a size choice.
 - Round-start cost (measured, dotnet Release, desktop, x5 / x1): `OwnerGrid` of a polygon is now built by scanline
   (`ArenaPolygon.ContainsRow`, bit-identical to `Arena.Contains` per cell center: 440-550 ms per-cell before, 4-6 ms now at
   x5); `Conquest.ConquerableMask` uses a quadtree inset classification and typed floods (same cells as the per-cell
@@ -2432,7 +2534,9 @@ round with a 99.5 % goal and too heavy for a phone. Report: docs/country_scale.j
 - Bots: excursion lengths are in u (unchanged feel); the end-of-round and threat logic read the home distance from
   NearestOwned, which now always covers the arena. Section 9 targets were tuned on the square arena and are not re-pinned
   at x5.
-- Tests: Tests/EditMode/Core/CountryScaleTests.cs (Scale_*), EuropeLevelsTests.EveryCountryWorksAtEveryCountrySize.
+- Tests: Tests/EditMode/Core/CountryScaleTests.cs (Scale_*, `ArenaScale` and the per-round machinery),
+  Tests/EditMode/Core/CountrySizingTests.cs (rule v2.12 size math), EuropeLevelsTests.EveryCountryWorksAtEveryCountrySizeParameter
+  (every country at the default parameters and at the extreme pairs (0.25, 10) and (4, 1)).
 
 ## 35. Powers model, field bonuses, per-exit lasso, bot difficulty (v2.4, designer decision, overrides older sections where they disagree)
 Designer request (translated): "the biome stops holding any power, a biome is only a visual and audio theme; every power can be
@@ -2533,7 +2637,34 @@ describe the first version, v2.6). This section is the as-built summary.
   back with the streak) and haptics. Texts: `BonusLevelTexts` (`bonus.*`).
 - SAVE SAFETY. While the campaign runs on a test key and `BonusLevelProgress.StorageKey` is still the player's key, the
   bonus progress is neither read nor written (`BonusLevelProgress.Detached`).
-- LAUNCH FLAGS. `-bonuslevel [index]`, `-bonus-coins <n>`, `-bonus-stock <boost>,<shield>`, `-bonus-reset`.
+- LAUNCH FLAGS. `-bonuslevel [index]`, `-bonus-coins <n>`, `-bonus-stock <boost>,<shield>`, `-bonus-reset`,
+  `-bonusmode field|runner|maze|loop` (rule v2.11).
+
+### 36.1 Rule v2.11: three games in turn (2026-12-03)
+
+Specification: `docs/BONUS_LEVEL_PLAN.md` section 10 (it overrides the ITEMS and THE LEVEL bullets above for the levels the
+game plays; the trigger, the flow, the currency, the shop and the launch flags are unchanged).
+
+- ROTATION. `BonusLevelRules.ModeOf(levelIndex)`: Runner, Maze, Loop in turn (`BonusLevelMode`). The open field described
+  above is `BonusLevelMode.Field`: kept, out of the rotation. `GameDirector` plays `BonusLevelSession.CreateForLevel`;
+  `GameSession.BonusMode` and `GameSession.LevelView` (`BonusLevelView`: camera plan, ground, walls) describe the level.
+- RUNNER (`BonusTrack`). The arena is the outline of a straight track (a polygon with blocks sticking out of its side
+  walls), owned entirely by the human. The pawn speeds up from x 1.15 to x 2.4 over the 30 s (`SimConfig.SpeedRamp*`) and
+  its heading stays within 55 degrees of straight ahead (`ExternalController.ConeAxis`). Coins in three lanes, 4 per
+  segment of 1.5 s of run. A block holds the pawn until it steers around; nothing eliminates it.
+- MAZE (`BonusMaze`). The arena is the outline of the open space of a 7 x 11 maze whose corridors form a tree (one simple
+  polygon), owned entirely by the human; 40 s (`BonusLevelRules.MazeDuration`). A treasure of 22 coins in the middle room,
+  4 coins in every dead end, 1 in a corridor cell out of three. The camera is fixed and shows the whole maze.
+- LOOP (`BonusLoopField`). A classic rounded square of half size 24 u, neutral around the usual start disc. The pawn
+  trails and captures as in a round; a coin lying on the human's domain is taken (`SimConfig.CollectByDomain`), so a loop
+  closed around a cluster takes it at once. Crossing its own trail is safe in this level whatever the tree says. No bonus
+  ground: the biome's composite shows the domain. The camera follows the pawn, 30 u across.
+- WALLS. `BonusGround` draws the walls of the runner and of the maze from a wall map built at the level start (signed
+  distance to the arena outline); no country border texture is built for these levels.
+- TEXTS. `bonus.mode.runner|maze|loop` and their `_tip` (`BonusLevelTexts`), shown on the intro card with the level's own
+  length.
+- TESTS. `BonusModesTests` (Core), `BonusModeSessionTests` (EditMode), `BonusModeShotTests` (PlayMode, pictures
+  `TestResults/bonus_mode_*.png`). The older bonus level PlayMode tests force `BonusLevelMode.Field`.
 
 ## 37. Spark skill and away speed (rule v2.8)
 
@@ -2651,3 +2782,378 @@ shield, two cuts, cutter caught in the same instant, R14 at the closure and acro
 per factor with and without away speed, Boost, away speed distances and switch ticks, Conduction never multiplied, HeadGrace,
 largest factor, validation, hash), `AiSparkSkillV28Tests` (bots). Runtime EditMode: `SkillRulesV28Tests`, a `TrailCut` case
 in `DefeatAudioTests`, `SkillRulesV24Tests` and `BonusLevelSessionTests` updated for the new rule.
+
+## 38. Continue after a rewarded ad (rule v2.9)
+
+Designer decision (overrides older sections where they disagree). On the defeat screen of a real round, a CONTINUER button
+revives the human after a rewarded ad watched to the end, "like Paper.io": the round resumes with the human back in its
+domain as it was just before the death. Ads side: `docs/ADS.md` (the third reward).
+
+### 38.1 Core: the revive (`Simulation.Revive`)
+
+- `SimSetup.Revivable` (bool per player, null = nobody) flags who can be revived; `GameSession.CreateRound` flags the
+  human only. A round without a flagged player runs none of the code below and keeps its hash bit for bit.
+- Record. At the elimination of a flagged player (every cause: Spark, TrailCut, Bomb, DomainLost, SelfCross) the engine
+  records its domain just before that instant, before any kill reward, severance, single domain rule or scorch touches it:
+  the cells it held at the START of the event group when something of that group already took some of them (a capture, a
+  bridge band, a bomb disc, a severance: the first such write copies its domain, `EventResolver.NoteLoss`; this is how a
+  DomainLost death, whose last cells were taken by the group, is recorded), else the cells its elimination frees. Cost: a
+  bool test per written cell in rounds with a flagged player, one copy of one domain at that player's elimination.
+  `Simulation.ReviveRecordOf` returns a copy; a new death replaces the record, a revive uses it up.
+- `CanRevive(i)`: flagged, eliminated, a record, the round clock before its end (`Tick < EndTick`), at least one rival
+  alive, and the round still running or ended by that very elimination (`LastSurvivor` or `AllEliminated` at the player's
+  `EliminatedAt`). Not after time up, a conquest goal, or a round ended later by another death; never twice for one death.
+- `Revive(i, shieldSeconds)` (between two Steps, time t = `Simulation.Time`; `GameDirector` passes
+  `Simulation.DefaultReviveShieldSeconds` = 3): a round the elimination had ended is re-opened (`Ended` false, `Result`
+  null; a `RoundEnded` already raised cannot be withdrawn). `LastEvents` then holds the revive's events only, in this
+  order:
+  1. the recorded cells become the player's again, whoever holds them now (the killer, a later capturer, nobody); a
+     scorch on them is forgotten;
+  2. the player: alive, home, no trail, spark, pocket, lasso charge or boost, `SpeedMultiplier` 1 (the kill streak ended
+     with the death; its Kills, CutsMade and Captures stay), `Cause` None, its rank provisional again, its head on the
+     deepest cell of the restored domain (breadth-first distance to the edge of the set, 4-neighbours, the largest wins,
+     ties by the lowest index), heading unchanged, `PrevPos = Pos`;
+  3. `Revived` (appended last to `SimEventType`: Player, Point = the head, Cells = the restored cells ascending), then
+     `ShieldStarted` (Other = -1, Value = t + shieldSeconds): the field Shield mechanism, `ShieldEnded` at that exact time;
+  4. the rivals, by the step a rules with the restore as a capture of the revived player: a rival cut in pieces keeps the
+     piece of its anchor (rule v1.5; the other pieces turn neutral, never the revived player's, whatever its severed
+     capture skill), a home rival whose current cell was restored starts an exit at its head (`DomainStolen` + `Exit`,
+     Other = the revived player), a rival left without a cell is eliminated (`DomainLost`); ranks; the round end check of
+     step g (LastSurvivor, conquest; never TimeUp).
+  A rival whose head or trail is over the restored domain, or whose pending lasso pocket covers it, is simply over a
+  foreign domain as in normal play. A bonus lying there stays. The killer keeps its kill, its kill rewards other than the
+  restored cells (speed boost, shield, the bridge band outside the restored domain) and its `Kills` count, even when it was
+  eliminated meanwhile.
+- A round that ended mid-tick (the elimination ended it inside a tick) resumes at the next tick boundary: the rest of that
+  tick is skipped for everyone (less than one tick).
+- `StateHash`: when a record exists, the player index, the cell count and every recorded cell are hashed.
+
+### 38.2 Runtime flow (`GameDirector`, `GameSession`)
+
+- At the human's elimination in a session whose human can be revived (`GameSession.CanReviveHuman`) while a rewarded ad
+  can show (`AdDirector.ContinueAvailable`: provider active, `enabled` and `rewardedContinue` on, a rewarded ad ready, a
+  real round; never the attract match, a bonus level, probes or capture tools, which have no provider), the round FREEZES
+  at that instant (`Runner.Paused`, set while the step's events are forwarded) and `ContinueOffered` is true. The death beat
+  and the defeat screen follow as usual; nothing moves behind them or under the ad.
+- `ShowResults` then records NOTHING of the defeat (`defeatCommitPending`): no stats (`RoundsPlayed`, wins, best area), no
+  campaign results (`EuropeProgress.OnRoundResults`, which feeds the automatic difficulty), no ad round end
+  (`AdDirector.OnRoundEnded`: the interstitial decision and the spent help). `DeclineContinue` records them exactly as
+  `ShowResults` would have, unfreezes the round (the background match plays on as before) and ends the offer; it runs when
+  the countdown reaches 0, when the ad was closed early or failed, when no ad is ready as the screen shows, when the results
+  are left (REJOUER, RETOUR, Escape / back, any new session). So a cancelled defeat never counts and a round counts once,
+  with its final outcome.
+- `Continue()` (CONTINUER, ad watched to the end; `CanContinue` = the offer stands and `CanReviveHuman`): the SAME session
+  goes on. `GameSession.ReviveHuman` (shield `ContinueShieldSeconds` = 3 counted in sim time, so from the moment the gate
+  opens), the results flow reset, `SessionStarted` raised again for the same session (camera, HUD, sounds and effects
+  re-bind; the HUD keeps its reward tally for the same round), `Playing`, the ready gate (`AwaitStart`, auto start after
+  `AutoStartDelay` or at the first steering input), then the revive's events are forwarded (`ForwardPendingEvents`). The
+  music follows the state (game track). No limit: every death of the round that can be undone offers it again.
+- The cut slow motion (and the first-cut tutorial slow motion) no longer runs on a cut that kills the human at once (rule
+  v2.8, `SimView.DiesOnCut`).
+
+### 38.3 Defeat screen (`ResultsScreen`)
+
+- CONTINUER, a green pill of 700 x 150 above REJOUER and RETOUR, which move down into the room of the rewarded help offer
+  (hidden while CONTINUER is shown, back afterwards): CONTINUER at y 520, REJOUER at 330, RETOUR at 165 (bottom anchored
+  centers, reference 1080 x 1920; the pill tops out at 601, under the tallest defeat stack). Inside: the "watch an ad" icon
+  on the left (`Resources/UI/ad-continue.png`, trimmed from `ArtHandoff/SkillTree/Icons/ad-tablette-personnage-transparent.png`, 245 x 256; a drawn
+  screen with a play triangle when missing), the label "CONTINUER" / "CONTINUE", and the countdown on the right: a number
+  from `continueSeconds` (10) to 0 inside a ring that drains, on unscaled time, held while an ad is on screen and while a
+  player build is in the background. At 0 the button goes away and REJOUER / RETOUR remain.
+- Input: the usual 0.5 s guard. Enter / Space keeps REJOUER as the main action (a key never starts an ad).
+- `results.continue_hint` ("Regarde une pub pour reprendre la manche" / "Watch an ad to resume the round") exists for
+  accessibility tools and is never drawn.
+
+### 38.4 Tests
+
+Core `ReviveV29Tests` (`V29_`): every death cause restores the domain cell for cell (Spark, TrailCut, Bomb, DomainLost with
+the ended round re-opened, SelfCross, kill inheritance given back), the deepest cell, the exact 3 s shield, a rival cut in
+two keeps the piece of its head, a home rival on the restored domain exits, unlimited deaths and revives, the cases that
+cannot revive, bit-identical hashes without the flag, the same revive at 30 / 60 / 144 Hz. Runtime EditMode
+`ContinueRulesV29Tests` (config switch, availability, the session's revive and its events, texts, layout); PlayMode
+`ContinueFlowTests` (the offer and its countdown, the frozen round, a watched ad resumes the same session alive and
+shielded, the countdown end and an abandoned ad record the defeat once, the help offer hidden then back, the offer again at
+the next death) and the shot `TestResults/results_continue.png`.
+
+## 39. Five biomes: Air and Virus (2026-12-03, designer decisions, overrides older sections where they disagree)
+
+Brief and history: `docs/NEW_BIOMES_AIR_VIRUS.md` (decisions in its section 4, tasks in sections 5 and 6, deviations and
+open points in its "As built" section). This section is the as-built summary. Two biomes join the three of section 25 in
+one delivery (decision D7: no release where they are drawn with the Liquid look). A biome stays what 25.1 says: a
+complete visual and audio theme, no Core change, and since rule v2.0 (section 35) no power. Sections 15.2, 15.9, 16,
+25.1 and 25.2 were amended in place and point here; every other rule of sections 25 and 26 written for "the three biomes"
+applies to every biome (records of what was done then, such as 25.6, stay as they are).
+
+Status: written in code, shaders and data on 2026-12-03; NOT yet compiled by Unity, imported, run or seen in the game.
+The colors, sizes, speeds and levels below are what the code holds; the looks are first versions to tune on screen.
+
+### 39.1 Registry and decisions
+
+- `BiomeId.Air = 3`, `BiomeId.Virus = 4`, `BiomeTheme.Count = 5`. Command names `air` and `virus`
+  (`BiomeTheme.CommandNameOf`); `BiomeTheme.Parse` also accepts `bulle`, `bubble`, `3` (Air) and `4` (Virus). Strings
+  `biome.air` = "Air" and `biome.virus` = "Virus" in both languages. `SaveData.Biome` is ranged on `Count - 1`, so a stored
+  3 or 4 is kept. Every `-biome` help and error text lists `liquid|fire|electric|air|virus`.
+- One file per theme: `Runtime/Biomes/AirTheme.cs`, `VirusTheme.cs` (static `Create()`, like `FireTheme.cs`). Extra
+  effects `Runtime/Biomes/AirFx.cs`, `VirusFx.cs` (registered in `BiomeFx.ComponentTypeOf`); clip sets
+  `Runtime/Audio/AirSfx.cs`, `VirusSfx.cs`; shaders `AirComposite`, `AirBead`, `AirOverlay`, `VirusComposite`,
+  `VirusBead`, `VirusOverlay` in `Resources/Shaders` (thin `.shadergraph` + `.hlsl`, fixed-GUID `.meta`, as
+  `docs/SHADERGRAPH_TEMPLATE.md`). The fallback of `BiomeTheme.LoadShader` to the Liquid shaders stays a safety net.
+- Designer decisions of 2026-12-03:
+
+| # | Decision |
+|---|---|
+| D1 | Ids 3 and 4, command names `air` / `virus`, display names "Air" / "Virus" in French and English; `BiomeCharacters/Cells.png` renamed `Virus.png` with its `.meta` (GUID kept) |
+| D2 | Five cards on two rows of three slots, same card size; row 1 Liquid, Fire, Electricity; row 2 Air, Virus and the skill tree button (39.6) |
+| D3 | Both biomes use the Liquid palette unchanged (`Palette.Colors`: coral #F2674F, teal #22C4B6, saffron #F5B731, lilac #8E6CEF) |
+| D4 | The visual directions of the brief (section 6.2) are validated (39.2, 39.3) |
+| D5 | "Auto" ground pictures: Air takes `clouds-tile`, Liquid moves to `water-ripples-tile`, Virus gets a new dark tile (39.7) |
+| D6 | Biome mix: bots draw among the five biomes (39.9) |
+| D7 | One delivery: the two biomes appear in the menu only with their own shaders, effects and sounds |
+
+### 39.2 Air
+
+- Ground: deep dusk sky, `Ground` #1A2036: a broad slow mottle toward a lighter violet afterglow, thin high streaks and a
+  few faint stars on Medium and High; outside the arena the shared light grey #B4B9C1 past the yellow neon line. A
+  ground picture (15.9) replaces the procedural sky. Each bank of foam lays a soft shadow and a faint tint of its color
+  on the ground around it.
+- Player colors: the Liquid palette (D3). `SecondaryColors` = each player color 55 % of the way to white (the pale film
+  of the bubbles, the strands of the ribbon). `UiAccent` #E4F2FF.
+- Domain interior (designer request 2026-12-04; it was a bank of cloud with rounded puffs): a foam of soap bubbles in
+  the player's color. Round bubbles of three sizes (radius about 0.24 to 0.37 u, 0.12 to 0.19 u, and 0.06 to 0.09 u on
+  High only), each layer on its own jittered lattice turned against the others, laid back to front; a bubble veils the
+  ones behind it. A bubble is clear in its middle, paler toward its limb, with a thin pale film line, a window
+  highlight up left and a fainter bounce down right; the color is deeper between the bubbles. The foam drifts slowly
+  and each bubble wanders inside its cell (they stay in place on Low).
+- Domain edge: laid out in world units from the inverse normal CDF of the narrow field. The bubbles scallop the body
+  edge (within about 0.06 u of the true contour); loose small bubbles leave the foam up to
+  `AirTheme.LooseBubbleReach` = 0.35 u (rarer farther out; kept under the 0.33 u the biome mix copies, 39.9); a thin
+  iridescent soap film line runs just inside the edge, with a faint iridescent sheen behind it (`FilmStrength` 0.75).
+- Thread: a ribbon of air current: a pale body in the player's color with wavering strands (level lines of the actor
+  field), a thin soft shadow along its sides, and a string of small soap bubbles (one candidate per lattice cell, shown
+  when its centre lies in the ribbon core: one extra LOD 0 fetch of the actor field).
+- Pearl (AirBead): a bead of radius >= 0.28 u is a soap bubble: clear middle faintly tinted with the player's color, a
+  film denser and more iridescent toward the rim with slowly swirling colors, a thin bright rim line, a curved window
+  highlight with a small round glint on the upper left, a faint bounce light on the lower right. Smaller beads are wisps
+  of mist in the pale color; a stretched one gets a brighter core that grows continuously with the stretch.
+- Fill (`FillDuration` 0.45 s, `_PIO_RevealTime`): the cells appear in order of distance from the return point, so the
+  soft contour itself is the front of the mist rolling in. The clamped reveal age only tints: fresh mist is paler and
+  settles to the player's color within 0.6 s, a pale crest rides just behind the advancing contour; the age is read with
+  a small ragged jitter so the boundary does not trace the 0.125 u cells.
+- Cut (La Revanche): the front is the gust, AirOverlay shape 3: a solid white disc of 0.11 u radius in a soft white glow
+  with three curved wisps whirling around it, the only pure white of the biome. RetractionView passes `GlintShape`
+  (0.22, 0.3, 0.08) at `GlintHalfSize` 0.5 u (the shape ignores a, b, c and is sized in world units). Behind it the
+  droplet chain is drawn by AirBead as wisps, and AirFx shows a bubble on each droplet the front has passed, for a
+  staggered 0.10 to 0.42 s, then pops it. No liquid neck: after a saved chased return the bulb leaves the field at once
+  and the droplets evaporate.
+- Elimination: the mist pales, its wisps reach farther and holes open in it (a noise threshold on `_PIO_PlayerFade`);
+  AirFx pops the bubble (a large pop, bubbles thrown out) and lets puffs rise from the cells the player owned.
+- Pocket stripes: flat diagonal bands of thin mist in the owner's color with a slight waver, no puffs and no film line
+  (home stays the only bank with relief and a rim).
+- Bloom on High: off (soft, not emissive). Nothing in the composite, the beads or the overlays goes above linear 0.8
+  except the gust and the cut flash ring (overlay shape 4).
+- AirFx (one code-built QuadBatch, cap 200): bubbles shed by every pearl (3.5 per second out of its domain, 1.2 at
+  home; about one in three pops at the end of its life), a pop and a few bubbles at a cut point, bubbles at an exit,
+  bubbles and puffs at a capturing return, the chase pops above, the elimination above. AirOverlay shapes 6 Bubble,
+  7 Pop, 8 Puff.
+- Tiers: High = B-spline domain, two layers of animated puffs, 3 wisp octaves; Medium = bilinear, one layer of animated
+  and warped puffs, 2 octaves; Low = one layer of static puffs, no warp, 2 octaves on a single warp, no streaks or stars.
+  Medium fetches: domain 1, reveal 1 (age R, scorch G), pocket 1, actor 1 = 4, plus the bubble fetch on the actor path
+  (5). The wide relief field is not read.
+- `ShaderParams` (`_PIO_BiomeParams`) = (wisp reach 0.35, film strength 0.75, thread bubbles 1, puff contrast 1); an
+  all-zero vector gives the same defaults.
+- Sounds (39.8): pop on exit, whoosh on return, gust on fill, puff on cut, wind whistle tension loop, burst on catch,
+  leak on loop lost, soft wind bed, rare bubble pops and gusts as accents.
+
+### 39.3 Virus
+
+- Ground: dark culture medium, `Ground` #160D1D (near black with a plum tint): soft mottling, faint marbling and a few
+  dim motes drifting upward; outside the shared light grey #B4B9C1 past the yellow neon line. A ground picture replaces
+  the medium, the marbling and the motes. Every domain lights the medium around it with a soft glow in its color.
+- Player colors: the Liquid palette (D3). `SecondaryColors` (membrane tints) #FFC9B8, #B4FFF1, #FFEFA8, #DDD2FF.
+  `UiAccent` #F6DCF4.
+- Domain interior: living tissue of packed cells in the player's color (cellular noise, `CellFrequency` 1.6 cells per
+  world unit, about 0.6 u across). Each cell has a glowing membrane of even width (true bisector distance), a body shaded
+  as a small dome lit from the upper left, a dark nucleus and a small highlight; a slow pulse travels through the tissue
+  (the membranes brighten and thin as it passes).
+- Domain edge: the exact contour is a bright membrane. Budding cells (0.17 to 0.26 u radius at size factor 1) sit on it:
+  their centre is projected on the contour from the narrow field's distance and normal and sunk by a quarter of their
+  radius, so a bud is always a lobe of its own domain; they swell, divide in two lobes that slide apart along the border
+  and are absorbed, reaching at most about 0.2 u past the contour.
+- Thread: a filament of linked cells (4.2 cells per world unit): the outline swells at each cell and pinches at each
+  membrane (within 0.02 u of the contract width), pulses of light run along the chain, a soft glow surrounds it.
+- Pearl (VirusBead): a bead of radius >= 0.28 u is a spiked cell (nine knobbed spikes, body, nucleus, membrane rim).
+  A small stretched bead is a drop of cytoplasm; a small round one a small cell with a pulsing membrane ring.
+- Fill (`FillDuration` 0.50 s): the cells multiply. A captured area first shows a dark gel in the owner's color, in
+  which every cell swells from a dot inside a flashing membrane ring, in reveal order. The age is read at the cell
+  centre (a cell is young or grown as a whole), limited by the age at the pixel, both clamped to 0.6 s.
+- Cut: the front is the antibody pulse, VirusOverlay shape 3: a solid white disc of 0.11 u radius with a pale corona to
+  0.16 u, a saturated pink halo of 0.45 u and three knobbed arms, designed for `GlintShape` (0.22, 0.3, 0.08) at
+  `GlintHalfSize` 0.5 u. Behind it, where each cell of the chain appears (`RetractionView.DropletS`), VirusFx pops a
+  membrane ring (shape 11) and a spore flies off (at most 3 pops per frame). No liquid neck after a saved chased return.
+- Elimination: the tissue dries and flakes: pale dry husk colors, membranes turned to dark cracks that widen, then the
+  cells flake away one by one and the medium shows; the domain keeps its shape until the end of the fade. VirusFx
+  bursts the spiked cell (a large pop and spores) and lets flakes of dried tissue (shape 12) fall from sampled cells of
+  the domain (only from a domain drawn as Virus tissue).
+- Pocket stripes: flat diagonal strings of linked cells (a beaded stripe) in the owner's color over a dimmed ground: no
+  membrane mosaic, no buds, no pulse.
+- Bloom on High: on (`BloomThreshold` 1.1, `BloomIntensity` 0.7, `BloomScatter` 0.6, a little softer than Fire and
+  Electricity because the membranes cover the whole domain). The rim is HDR on High only; below High the membranes, the
+  rim and the filament skin are capped at linear luminance 0.62 (beads 0.68) so the pulse stays the brightest moving
+  thing (25.5).
+- VirusFx (one QuadBatch, cap 200; off when `VirusOverlay` is missing): spores shed by every pearl (6 per second out of
+  its domain, 2.5 at home), a pop ring and spores at a cut, spores at an exit and at a capturing return, the chase pops
+  and the elimination above. VirusOverlay shapes 10 Spore, 11 Pop, 12 Flake.
+- Tiers: High = B-spline domain, 3 x 3 animated cells, nuclei and highlights, two layers of dividing buds, HDR rim;
+  Medium = bilinear, 2 x 2 animated cells (same cell identities), nuclei and highlights, two bud layers, capped
+  membranes; Low = 2 x 2 static cells, one layer of static buds, no nucleus, highlight, marbling or motes. Medium
+  fetches: domain 1, reveal at the pixel 1 (age and scorch), reveal at the cell centre 1, pocket 1, actor 1 = 5, with or
+  without actors.
+- `ShaderParams` = (cell frequency, membrane glow, bud size factor, pulse rate); a zero entry takes the shader default.
+  VirusComposite reads z as a bud SIZE factor (1 = the designed buds, capped at 1.1); `VirusTheme.BudSize` = 1.
+- Sounds (39.8): squelch on exit, gulp on return, bubbling on fill, wet snap on cut, heartbeat throb tension loop, splat
+  on catch, wither on loop lost, bubbling murk bed with a slow heartbeat, rare blips and gurgles as accents.
+
+### 39.4 Overlays, traits and the retraction (25.2, 25.5, 26.2, 26.3)
+
+- AirOverlay and VirusOverlay draw the shared shapes 0 to 5 and the six trait shapes 16 to 21 (`TraitFxView`) with the
+  same ids and parameters as `Overlay.hlsl`; no shared view sends another id. The biome effect ids reserved by
+  `QuadBatch` (6 to 15): AirFx 6 to 8, VirusFx 10 to 12 (each with its own overlay shader, like FireFx and ElectricFx).
+  Every trait shape stays below sRGB luma 235.
+- Both composites keep the trait hooks of the other composites: the rim wall, the scorched ground (G channel of the
+  reveal fetch, in its own branch: stale grey smog for Air, a sterilised pale crust for Virus) and `_PIO_GrowPulse`
+  (wisps reach farther for Air, buds swell and the rim glows for Virus).
+- `RetractionView`: only Liquid draws the liquid neck; Air and Virus take `GlintShape` like Fire and Electricity
+  (`GlintShapeFor`), comments only, no behavior change.
+- Shader policy (12.1, 26.1): no ddx, ddy, fwidth or implicit-LOD sample inside a `[branch]`; every fetch in a branch
+  is LOD 0; the same `_PIO_*` globals as LiquidComposite and no new global; `PIO_GroundPicture` and `PIO_ArenaFrame` of
+  `CountryDistance.hlsl`; pending pocket stripes. The six `.hlsl` were syntax-checked outside Unity with the Windows SDK
+  `fxc` (Direct3D only); the Unity import, ShaderCheck and the GLES3 compile of the forward passes are still to run.
+
+### 39.5 Characters
+
+- Files: `Resources/BiomeCharacters/Air/Body.png`, `Air/Face.png`, `Virus/Body.png`, `Virus/Face.png` (what `PearlView`
+  loads as `BiomeCharacters/<Name>/Body` and `/Face`). The two faces are byte copies of the Electric face. The bodies
+  (1254 x 1254) come from `ArtHandoff/NouveauxBiomes/<Name>/Body.png`, cleaned: the detached cut-out halo (alpha 1 to
+  23, separated from the silhouette by a 1 px gap) and the specks around the virus spikes were removed, the opaque art
+  is unchanged, the soft edge pixels take the color of their opaque neighbours and transparent pixels the color of the
+  nearest kept pixel up to 8 px (no halo color pulled in by bilinear sampling). The full illustrations `Air.png` and
+  `Virus.png` (was `Cells.png`) stay loaded by no script.
+- Ball (largest disc inscribed in alpha >= 128, in PearlView units: one unit = the texture width, origin at the texture
+  centre, y up, scaled by 0.9838 to match how the three older balls are stored): Air centre (-0.0036, 0.0259), radius
+  0.3305 (`AirBall`); Virus centre (-0.0116, -0.0124), radius 0.3117 (`VirusBall`).
+- Body scale: `PearlView.BodyScale(BiomeId)` = {1, 1, 1, ReferenceBall / AirBall, ReferenceBall / VirusBall}, about
+  {1, 1, 1, 0.682, 0.723}, where `ReferenceBall` = (0.2196 + 0.2313) / 2 (mean of the Liquid and Electric balls), so the
+  ball of every character has the same on-screen radius; the bubble's drops and the virus spikes reach past it. The
+  portrait sprite is made with pixels per unit = texture width / body scale; `localScale` (radius x 5.2), the face size
+  (0.60) and its travel (0.10) are unchanged; `faceBubble`, `faceCenterY` and `faceLimb` are multiplied by the body
+  scale where they are used.
+- Face geometry: `faceHull` and `faceEye` are the Electric values (same face file, shared `ElectricFaceHull`).
+  `faceBubble` Air (-0.0036, 0.0259, AirBall x 0.90 x 0.96), Virus (-0.0116, -0.0124, VirusBall x 0.93 x 0.96);
+  `faceLimb` Air AirBall x 0.95, Virus VirusBall; `faceCenterY` = ball centre y + 0.426 x ball radius (the Electric
+  ratio): Air about 0.1667, Virus about 0.1204. The special case of the fire face is unchanged.
+- Recolor (`CharacterRecolor`, shader unchanged), by BiomeId: `SourceHueDeg` {5, 30, 48, 215, 315}, `WindowDeg`
+  {50, 60, 40, 50, 180}; `KeepsOriginal` is true for Air at palette index 1 (teal) and Virus at index 3 (lilac). New
+  `BrightSide` {+1, +1, +1, -1, +1}, multiplied into the direction `hues.w`: `ParamsFor` turns the image so its bright
+  side lands on the bright side of the target hue, and the bubble's bright side is the negative one. The sign is data,
+  never derived from the source hue. Directions with the Liquid palette: Air -1 on coral, saffron and lilac (teal keeps
+  the image); Virus +1 on coral and saffron, -1 on teal (lilac keeps the image). Air's 50 degree window turns only the
+  blue heart of the bubble and leaves its pink and yellow reflections alone; Virus's 180 degree window turns the whole
+  image. Accepted weak cells (brightness rules, not base colors): Air on saffron turns mustard brown, Virus on teal is a
+  very dark green-blue.
+- Outline: `HasOutline` stays Liquid only; both new bodies carry their own bright rim.
+
+### 39.6 Menu (15.2, 26.4)
+
+- `CardRow` is one block of 962 x 540 centered 1105 above the safe bottom, holding both card rows and the skill tree
+  button (`Safe/CardRow/SkillTree`, was `Safe/SkillTree` beside JOUER), so the robust-08 scaling (`FitCardRow`,
+  `CardRowScale`, formula unchanged) shrinks both rows and the button around the block center. Card size, spacing and
+  `CardRowWidth` (962) are unchanged.
+- Slots (`MenuScreen.CardSlotPosition(index, treeShown)`): rows of three (`CardsPerRow` 3, `CardRows` 2, pitch 290) in
+  BiomeId order; the skill tree button takes the slot after the last card (`TreeSlotPosition` (320, -123) in the block,
+  raised by `TreeSlotRise` 22 so its label stays inside the slot; since 2026-12-04 the button is as big as the slot
+  allows, `TreeButtonSize` 190 against 150 before, its rim reaching the top of the slot, badge 62). The used slots of a row are centered: with the button
+  hidden (tree mode off, `RefreshTreeButton` calls `LayoutCards`), Air and Virus sit at x -160 and +160 (the open point
+  of the brief's D2, settled this way). `TreeButtonX` and `TreeButtonRise` are gone.
+- Vertical budget on the 1080 x 1920 reference (centers above the safe bottom unless noted; the class comment holds the
+  full table): title 270 below the top (was 340, extent 1530 to 1770; logo letters about 1510 to 1780), 'Biome' label
+  1427 (1397 to 1457), row 1 `CardsY` 1250 (was 1150; 1110 to 1390 for a selected card), row 2 `CardsLowY` 960 (820 to
+  1100), skill tree slot 960 + 25 (905 to 1065, label 860 to 904), 'Ta couleur' label 747 (was 860), swatches 632 (was
+  745; 546 to 718), JOUER 415 (was 480; 310 to 511), Options / Powers 222 (was 285; 160 to 274), best line 95 (was 150;
+  65 to 125). Gaps between visual extents are 21 to 43 units; title to 'Biome' label 73 (the layout tests ask for 60;
+  it was 103). Taller canvases still split the extra height above and below the title (`TitleYFor`).
+- Previews (`BiomePreview`, 128 x 80, only the selected card animates): `PaintAir` = dusk sky gradient, a faint lilac
+  wisp, a teal mist bank with two drifting noise octaves, a bobbing soap bubble with an iridescent rim and two glints, a
+  tiny rising bubble ring; `PaintVirus` = plum medium with specks, a breathing lilac colony of packed cells with
+  membranes, nuclei and per-cell pulse, travelling buds and a soft glow on its border, a small coral spiked cell turning
+  beside it. Cost comparable to the Fire preview.
+- Title: `logo_air.png` and `logo_virus.png` (`Resources/UI`, 1600 x 640) follow the selection through the existing
+  `UI/logo_` + command name lookup and crossfade; the import settings come from the `logo_` prefix in `Builder.cs`.
+  Air: soap-film letters, blue heart, interference colors toward the rim, gloss crescents, small free bubbles, airy blue
+  halo. Virus: glossy jelly letters, violet membrane rim and magenta heart, cells with nuclei, round knobs on the
+  outline, violet and magenta glow. The letters sit where they sit in the other variants (the shared `logo_mask.png`
+  lines up).
+
+### 39.7 Ground pictures (15.9)
+
+- `GroundPictures.BiomePicture` in BiomeId order: `water-ripples-tile`, `embers-tile`, `electronics-tile`,
+  `clouds-tile`, `cells-tile` (Liquid had `clouds-tile` before).
+- New `Resources/Backgrounds/cells-tile.png`: 1024 x 1024, seamless, generated (toroidal Voronoi cells with a periodic
+  warp): soft rounded cells with dark gaps, a faint membrane ring and a plum / violet tint per cell, mean sRGB about
+  (21, 12, 26), low contrast, darker than `embers-tile`. `Known` entry: key `ground.cells` ("Cellules" / "Cells"),
+  `TileUnits` 18, `Brightness` 1. The folder now holds 11 pictures; under Random any of them can show in any biome.
+
+### 39.8 Audio (16, 25.2, 26.6)
+
+- `AirSfx` and `VirusSfx` implement `IVariantSfxClipSet` like `FireSfx` (same slots, same `VariantCount` per one-shot
+  {4, 3, 3, 3, 1, 3, 2, 1, 3}, 2 s tension loop of 8 pulses or surges, 4 s ambient loop, 6 accents), synthesized at
+  startup like the other sets (26.6), no audio asset. Their shared DSP blocks live in `Runtime/Audio/SfxBiomeSynth.cs`; Fire and
+  Electric are untouched. `Sfx.CreateClipSet` and `SfxScope.BedVolume` have the two new cases; every array was already
+  sized on `BiomeTheme.Count`.
+
+| Slot | Air (`pio_air_*`) | Virus (`pio_virus_*`) |
+|---|---|---|
+| Exit | Pop, a soft bubble pop | Squelch, a wet resonant tear |
+| Return | Whoosh, landing on a small bubble | Gulp, then a bloop |
+| Fill | Gust, size tiers 0.65 / 0.48 / 0.95 s (medium, small, large) | Bubbling (bubbles that divide in pairs), tiers 0.70 / 0.50 / 1.0 s |
+| Cut | Puff, with a bubble popping | Snap, wet, with droplets |
+| TensionLoop | Whistle, 8 surges gliding up | Throb, 8 lub-dub pulses |
+| Caught | Burst, a spray of pops | Splat, a heavy drop and droplets |
+| LoopLost | Leak, a falling breath and sagging whistle | Wither, a slowing falling gurgle |
+| Ambient (bed) | Wind, `AirBedVolume` 0.09 | Low bubbling murk with a slow heartbeat, `VirusBedVolume` 0.11 |
+| Grow | Drift, a rising breath | Bud, a wet swell with rising blips |
+| Accents | 6 (pops, gusts, a whistle swirl), every 6 to 12 s | 6 (blips, gurgles, a wet pop), every 5 to 10 s |
+
+- Levels: matched to the Fire and Electric sets by K-weighted loudness over the loudest 100 ms; most clips normalize to
+  `SfxSynth.PeakTarget`, a few are set lower (Air return 0.6, both tension loops 0.75, Air accents 0.55, Virus accents
+  0.65). Both beds sit between the fire bed (0.13) and the electric hum (0.07). The 16 budgets (phone speaker loss,
+  silent starts, exact zero ends, seamless loops) were measured on every clip, version and accent by a probe compiled
+  outside Unity; nothing was listened to.
+
+### 39.9 Traits and biome mix (27, 35, BIOME_TRAITS.md)
+
+- `BiomeTraitTable.Table`: two empty lines (Air, Virus); `Letters` L F E A V. No default mask sets bits 3 or 4.
+  A trait matrix text written with three letters parses to the same masks and keeps its canonical form; "LFE" now
+  means three biomes out of five. `-traits default` in Air or Virus gives the classic set and the classic hash.
+- Presets of the skills page (Classic, Liquid, Fire, Electric) are data and unchanged: no Air or Virus preset.
+- `GameSession.CharacterDraw` shuffles `BiomeTheme.Count` = 5 biomes: the bots of a round still show distinct biomes,
+  and the draw of a given seed changed (view only, the simulation hash does not depend on it).
+- Biome mix cost (`BiomeMixRenderer`, section 35 and `docs/powers_api.md`): one more full-screen composite per other
+  biome present, now at most three in a round (three bots) and four in the attract match (four bots), was two. The
+  overlay of biome k sits at queue 1901 + k (1901 to 1905). Both new composites draw nothing for a player at fade 0, so
+  each works as a guest picture and as the round.
+
+### 39.10 Tooling (17, 18.4)
+
+- `tools/verify.ps1`: steps `probe-air`, `probe-virus`, `traits-air`, `traits-virus` (registered and in the default
+  order). For Air and Virus the trait step runs with `-emptyLine`: since their trait line is empty, `-traits default`
+  must print `[ProbeTraits] classic` and the classic hash. `$PerfBiomes` lists the five biomes; `perfslope` limits per
+  composite against liquid in `$PerfMaxRatios`: fire 1.6, electric 1.4, air 1.6 and virus 1.6 (the last two
+  provisional, at the fire limit, until measured). With five biomes the step takes about 17 minutes (estimate, not run).
+- `tools/logo/effects.py`: `render_air`, `render_virus`; `tools/logo/make_logo.py`: `VARIANTS` entries `air` and
+  `virus` (`--only <name> --no-icons` renders one variant without touching the mask or the icons). The open editor
+  deletes a `.meta` whose asset is missing at a refresh: render into a scratch folder with `--out`, write the `.meta`,
+  then copy the PNG in.
+- `tools/logo/menu_shots.ps1`: default `-Biomes` lists the five biomes. `tools/europe_shots.ps1`: usage text lists five,
+  default stays `liquid`.
+- `Builder.cs` and `ShaderCheck` scan folders generically: no list of shaders or logos to update (comments only).
+- Tests (brief V2, V3) are updated separately and are not described here.

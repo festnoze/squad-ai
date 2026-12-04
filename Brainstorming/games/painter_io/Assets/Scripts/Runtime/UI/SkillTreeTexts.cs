@@ -20,6 +20,9 @@ namespace PainterIO.Runtime
             Text("skilltree.back", "Retour", "Back");
             Text("skilltree.close", "Fermer", "Close");
             Text("skilltree.refund", "Tout rembourser", "Refund all");
+            // The button that shows or hides the locked nodes: its text says what a tap does.
+            Text("skilltree.locked.show", "Montrer tous", "Show all");
+            Text("skilltree.locked.hide", "Cacher verrouillés", "Hide locked");
             Text("skilltree.refund.title", "Tout rembourser ?", "Refund everything?");
             Text("skilltree.refund.warning",
                  "Tous tes crédits te sont rendus et tu ne possèdes plus aucune compétence. Tu pourras les dépenser autrement.",
@@ -38,15 +41,24 @@ namespace PainterIO.Runtime
             Text("skilltree.branch.Consolidation", "Consolidation", "Consolidation");
             // Rule v2.8: the safe self-crossing, the lasso, the wider bridge and the severed capture, to the left of the core.
             Text("skilltree.branch.Tactics", "Tactique", "Tactics");
+            // Rule v2.10: every field bonus and their common spawn rate.
+            Text("skilltree.branch.Bonus", "Bonus", "Bonuses");
             Text("skilltree.state.owned", "Acquise", "Owned");
             Text("skilltree.state.available", "Disponible", "Available");
             Text("skilltree.state.locked", "Verrouillée", "Locked");
             Text("skilltree.subtitle", "{0} · {1}", "{0} · {1}");
 
             // Node card.
-            Text("skilltree.buy", "Acquérir ({0})", "Buy ({0})");
-            Text("skilltree.buy.label", "Acquérir", "Buy");
+            Text("skilltree.buy", "Acheter ({0})", "Buy ({0})");
+            // Rule v2.13 (EVOLVING_SKILLS section 7): "Acheter" at level 0, "Améliorer" for each next level.
+            Text("skilltree.buy.label", "Acheter", "Buy");
+            Text("skilltree.upgrade.label", "Améliorer", "Upgrade");
             Text("skilltree.owned", "Acquise", "Owned");
+            // Rule v2.13: the level of an evolving node (card, tooltip), its badge at the safety stop and the reason shown there.
+            Text("skilltree.level", "Niveau {0}", "Level {0}");
+            Text("skilltree.max", "MAX", "MAX");
+            Text("skilltree.reason.max", "Niveau maximal atteint : cette compétence ne peut plus progresser.",
+                 "Highest level reached: this skill cannot go further.");
             // Refund of one owned node (the card's button, and the confirmation when other owned nodes need it).
             Text("skilltree.refund.label", "Rembourser", "Refund");
             Text("skilltree.refundnode.title", "Rembourser {0} ?", "Refund {0}?");
@@ -68,16 +80,16 @@ namespace PainterIO.Runtime
             Text("skilltree.param.ContactScale", "Portée pour couper un fil", "Reach to cut a trail");
             Text("skilltree.param.CoalescenceMaxHoleArea", "Trous comblés jusqu’à", "Holes filled up to");
             Text("skilltree.param.PropagationInterval", "Ton territoire s’étend", "Your territory spreads");
-            Text("skilltree.param.PropagationRings", "À chaque fois", "Each time");
+            Text("skilltree.param.PropagationRings", "Anneaux par vague", "Rings per wave");
             Text("skilltree.param.InheritanceShare", "Territoire hérité", "Territory inherited");
             Text("skilltree.param.KillSpeedBoostPerKill", "Vitesse par élimination", "Speed per elimination");
             Text("skilltree.param.KillSpeedBoostCap", "Maximum", "Maximum");
             Text("skilltree.param.KillShieldDuration", "Invincible après une élimination", "Invincible after an elimination");
             Text("skilltree.param.SelfCross", "Recroiser ton fil sans danger", "Crossing your own trail safely");
             Text("skilltree.param.Lasso", "Lasso", "Lasso");
-            Text("skilltree.param.BoostDuration", "Durée de l’accélération", "Boost duration");
+            Text("skilltree.param.BoostDuration", "Durée du bonus de vitesse", "Speed bonus duration");
             Text("skilltree.param.BoostSpawnInterval", "Le bonus apparaît", "The pickup appears");
-            Text("skilltree.param.ShieldDuration", "Durée du bouclier", "Shield duration");
+            Text("skilltree.param.ShieldDuration", "Durée du bonus bouclier", "Shield bonus duration");
             Text("skilltree.param.ShieldSpawnInterval", "Le bonus apparaît", "The pickup appears");
             Text("skilltree.param.BorderRideFactor", "Vitesse le long de la frontière", "Speed along the border");
             Text("skilltree.param.SeveredCapture", "Terrain adverse que tu coupes du reste", "Rival land you cut off from the rest");
@@ -87,10 +99,23 @@ namespace PainterIO.Runtime
             Text("skilltree.param.BombSpawnInterval", "La bombe apparaît", "The bomb appears");
             // Rule v2.8: the spark and the away speed.
             Text("skilltree.param.SparkSpeedFactor", "Étincelle", "Spark");
-            Text("skilltree.param.AwaySpeedFactor", "Vitesse hors domaine", "Away speed");
+            Text("skilltree.param.AwaySpeedFactor", "Vitesse hors de ton territoire", "Speed outside your territory");
+            // Rule v2.10: the spawn interval common to every field bonus.
+            Text("skilltree.param.BonusSpawnInterval", "Chaque bonus apparaît", "Each bonus appears");
+
+            // Rule v2.13: the label of the card's line "current › next" when it says more than the value's own label
+            // (an interval is written "20 s" there: the label carries the "every").
+            Text("skilltree.progress.PropagationInterval", "Une vague toutes les", "One wave every");
+            Text("skilltree.progress.BonusSpawnInterval", "Chaque bonus apparaît toutes les", "Each bonus appears every");
+            Text("skilltree.progress.SparkSpeedFactor", "Vitesse de l’étincelle, fois la tienne", "Spark speed, times yours");
+            Text("skilltree.progress.KillSpeedBoostCap", "Vitesse gagnée au maximum", "Most speed gained");
 
             // Value formats ({0} is a number already written in the current language).
             Text("skilltree.fmt.factor", "× {0}", "× {0}");
+            // Rule v2.13: the short values of the line "current › next" and of the tooltip ("×1,4 › ×1,6"). The UI font has
+            // no arrow glyph: the text uses "›" and the card draws an arrow (SkillTreeArt.ArrowSprite).
+            Text("skilltree.short.factor", "×{0}", "×{0}");
+            Text("skilltree.fmt.next", "{0} › {1}", "{0} › {1}");
             Text("skilltree.fmt.yourspeed", "× {0} ta vitesse", "× {0} your speed");
             Text("skilltree.fmt.seconds", "{0} s", "{0} s");
             Text("skilltree.fmt.every", "toutes les {0} s", "every {0} s");
@@ -111,12 +136,30 @@ namespace PainterIO.Runtime
             // Rule v2.8: two skills of the tree only.
             Text("skilltree.skill.Spark.name", "Étincelle", "Spark");
             Text("skilltree.skill.Spark.desc",
-                 "Sans cette compétence, si ton fil est coupé hors de ton domaine, tu es éliminé sur-le-champ. Avec elle, une traînée de poudre s’allume : une étincelle remonte ton fil coupé et tu survis si tu rentres dans ton domaine avant qu’elle ne te rattrape. Niveau 1 : elle file à 4 fois ta vitesse ; chaque niveau la ralentit, jusqu’à 1,5 fois.",
-                 "Without this skill, if your trail is cut outside your domain you are eliminated at once. With it, a powder trail lights up: a spark runs up your cut trail and you survive if you get back to your domain before it catches you. Level 1: it runs at 4 times your speed; each level slows it down, to 1.5 times.");
-            Text("skilltree.skill.AwaySpeed.name", "Vitesse hors domaine", "Away speed");
+                 "Sans cette compétence, si ton fil est coupé hors de ton domaine, tu es éliminé sur-le-champ. Avec elle, une traînée de poudre s’allume : une étincelle remonte ton fil coupé et tu survis si tu rentres dans ton domaine avant qu’elle ne te rattrape. Niveau 1 : elle file à 4 fois ta vitesse ; chaque niveau la ralentit, jusqu’à 1,25 fois.",
+                 "Without this skill, if your trail is cut outside your domain you are eliminated at once. With it, a powder trail lights up: a spark runs up your cut trail and you survive if you get back to your domain before it catches you. Level 1: it runs at 4 times your speed; each level slows it down, to 1.25 times.");
+            // Designer request 2026-12-03: the two speeds are named after where they apply, inside or outside one's domain
+            // (the skills page keeps "Conduction", the name of the biome power).
+            Text("skilltree.skill.Conduction.name", "Vitesse interne", "Inner speed");
+            Text("skilltree.skill.Conduction.desc",
+                 "Tu vas plus vite dans ton domaine. La vitesse externe, elle, accélère tes sorties.",
+                 "You move faster inside your domain. Outer speed is the speed of your trips out.");
+            Text("skilltree.skill.AwaySpeed.name", "Vitesse externe", "Outer speed");
             Text("skilltree.skill.AwaySpeed.desc",
-                 "Tu vas plus vite hors de ton domaine, pendant que tu traces ton fil : tes sorties sont plus courtes et plus sûres. La Conduction, elle, accélère dans ton domaine.",
-                 "You move faster outside your domain, while you draw your trail: your trips out are shorter and safer. Conduction is the speed inside your domain.");
+                 "Tu vas plus vite hors de ton domaine, pendant que tu traces ton fil : tes sorties sont plus courtes et plus sûres. La vitesse interne, elle, accélère dans ton domaine.",
+                 "You move faster outside your domain, while you draw your trail: your trips out are shorter and safer. Inner speed is the speed inside your domain.");
+            // Rule v2.10 (designer request 2026-12-03): the Bonus branch. Its first node makes the bonuses appear, its
+            // upgrades make every bonus appear more often.
+            Text("skilltree.skill.FieldBonus.name", "Bonus", "Bonuses");
+            Text("skilltree.skill.FieldBonus.desc",
+                 "Des bonus apparaissent sur le terrain, pour tout le monde : le bonus de vitesse, le bonus bouclier et le bonus bombe. Le premier qui en touche un, toi ou un adversaire, le gagne. Chaque niveau les fait tous apparaître plus souvent ; la suite de la branche renforce chacun d’eux.",
+                 "Bonuses appear on the field, for everyone: the speed bonus, the shield bonus and the bomb bonus. The first to touch one, you or an opponent, gets it. Each level makes them all appear more often; the rest of the branch makes each of them stronger.");
+            // Rule v2.13: the two nodes of Propagation share its skill (name, icon, demo); the rings node has a name and a
+            // description of its own so the card, the tooltip and the refund list tell them apart.
+            Text("skilltree.node.propagation-rings.name", "Anneaux de propagation", "Propagation rings");
+            Text("skilltree.node.propagation-rings.desc",
+                 "Chaque vague de ta propagation fait avancer ton domaine de plusieurs anneaux d’un coup. Chaque niveau ajoute un anneau par vague.",
+                 "Each wave of your propagation moves your domain out by several rings at once. Each level adds one ring per wave.");
         }
 
         /// <summary>The French (0) or English (1) texts.</summary>

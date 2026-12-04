@@ -1,7 +1,8 @@
 # Painter IO - Two new biomes: Air and Virus (work brief)
 
-Status: brief written on 2026-12-03, nothing implemented yet. It lists every task needed to take the game from three
-biomes (Liquid, Fire, Electric) to five. Code sites were located by a search of the repository on that date; line
+Status: implemented on 2026-12-03, NOT yet verified in Unity (nothing was compiled by Unity, imported, run, listened to
+or seen in the game). Deviations and open points: section 10 "As built". The normative summary is contract section 39.
+This brief lists every task needed to take the game from three biomes (Liquid, Fire, Electric) to five. Code sites were located by a search of the repository on that date; line
 numbers will drift, the file and symbol names are what to trust.
 
 Paths are relative to `games/painter_io/`.
@@ -98,36 +99,36 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 
 ## 5. Art tasks
 
-- [ ] **A1. Clean the two bodies.** Both `Body.png` carry a thin light contour detached from the silhouette (a remnant of
+- [x] **A1. Clean the two bodies.** Both `Body.png` carry a thin light contour detached from the silhouette (a remnant of
   the cut-out halo) and the virus has stray specks around its spikes. They show on a colored domain. Remove them, keep
   the alpha near-binary as it is now.
-- [ ] **A2. Import the bodies and faces** as `Assets/Resources/BiomeCharacters/Air/Body.png`, `Air/Face.png`,
+- [x] **A2. Import the bodies and faces** as `Assets/Resources/BiomeCharacters/Air/Body.png`, `Air/Face.png`,
   `Virus/Body.png`, `Virus/Face.png`, with `.meta` files copied from the Liquid ones (new GUIDs). `PearlView` loads
   exactly `BiomeCharacters/<Name>/Body` and `/Face`. The `Up`, `Down`, `Left`, `Right` images that exist for the three
   current biomes are loaded by no script: none is needed.
-- [ ] **A3. Two title wordmarks**: `Assets/Resources/UI/logo_air.png` and `logo_virus.png`, 1600 x 640, made by
+- [x] **A3. Two title wordmarks**: `Assets/Resources/UI/logo_air.png` and `logo_virus.png`, 1600 x 640, made by
   `tools/logo/make_logo.py` (add `render_air` and `render_virus` beside `render_fire` and `render_electric` in
   `tools/logo/effects.py`, and two entries in `VARIANTS`). Suggested looks: soap-film letters with a blue heart and
   iridescent rims for Air; glossy magenta letters with knobs and a membrane glow for Virus. The shine mask
   `logo_mask.png` is shared and unchanged.
-- [ ] **A4. One ground tile for Virus** (1024 x 1024, seamless, dark, dropped in `Assets/Resources/Backgrounds/`, see
+- [x] **A4. One ground tile for Virus** (1024 x 1024, seamless, dark, dropped in `Assets/Resources/Backgrounds/`, see
   task G1): culture dish, tissue or cells. The existing `ArtHandoff/Backgrounds/crystal-violet-tile.png` is a saturated
   violet that would swallow the violet player: it needs a dark, desaturated version or a replacement. Air reuses the
   existing `clouds-tile.png` (decision D5), so no tile is needed for it.
-- [ ] **A6. Rename** `Assets/Resources/BiomeCharacters/Cells.png` to `Virus.png` together with its `.meta` (decision D1).
-- [ ] **A5. Card previews** are procedural (task M3), no image to draw.
+- [x] **A6. Rename** `Assets/Resources/BiomeCharacters/Cells.png` to `Virus.png` together with its `.meta` (decision D1).
+- [x] **A5. Card previews** are procedural (task M3), no image to draw.
 
 ## 6. Code tasks
 
 ### 6.1 Biome registry
 
-- [ ] **B1.** `Assets/Scripts/Runtime/View/BiomeTheme.cs`: add `Air = 3, Virus = 4` to `BiomeId`; `Count = 5`; new cases
+- [x] **B1.** `Assets/Scripts/Runtime/View/BiomeTheme.cs`: add `Air = 3, Virus = 4` to `BiomeId`; `Count = 5`; new cases
   in `Get`, `CommandNameOf` and `Parse` (accept `air`, `bulle`, `bubble`, `3` and `virus`, `4`); update the comments that
   say "three biomes" or list `liquid|fire|electric`.
-- [ ] **B2.** `Assets/Scripts/Runtime/Game/Strings.cs`: keys `biome.air` and `biome.virus` in both languages.
-- [ ] **B3.** `SaveData.Biome` (`Assets/Scripts/Runtime/Game/SaveData.cs`) is ranged on `BiomeTheme.Count - 1`: nothing
+- [x] **B2.** `Assets/Scripts/Runtime/Game/Strings.cs`: keys `biome.air` and `biome.virus` in both languages.
+- [x] **B3.** `SaveData.Biome` (`Assets/Scripts/Runtime/Game/SaveData.cs`) is ranged on `BiomeTheme.Count - 1`: nothing
   to change, check that a saved value of 3 or 4 survives a restart.
-- [ ] **B4.** Sweep for arrays and switches sized for three biomes. Known sites (search of 2026-12-03):
+- [x] **B4.** Sweep for arrays and switches sized for three biomes. Known sites (search of 2026-12-03):
 
 | File | What is per biome |
 |---|---|
@@ -146,11 +147,11 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 
 ### 6.2 Themes (the definition of each biome)
 
-- [ ] **T1.** `Assets/Scripts/Runtime/Biomes/AirTheme.cs` and `VirusTheme.cs`, on the model of `FireTheme.cs`: `Id`,
+- [x] **T1.** `Assets/Scripts/Runtime/Biomes/AirTheme.cs` and `VirusTheme.cs`, on the model of `FireTheme.cs`: `Id`,
   `NameKey`, the three shader names, `PlayerColors` (a clone of `Palette.Colors`, decision D3), `SecondaryColors` (4),
   `Ground`, `OutsideArena` (`Palette.OutsideArena`, shared by every biome), `UiAccent`, `FillDuration`, `BloomOnHigh`
   and its settings, `ShaderParams`.
-- [ ] **T2.** Write the visual specification of each biome in the contract, in the format of sections 25.3 (Fire) and
+- [x] **T2.** Write the visual specification of each biome in the contract, in the format of sections 25.3 (Fire) and
   25.4 (Electricity): ground, player colors, domain interior and edge, thread, pearl, fill, cut, elimination, pocket
   stripes, sounds. The directions below were validated by the designer (decision D4); the fill durations and the exact
   ground colors remain to tune on screenshots:
@@ -158,8 +159,8 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 | Element | Air | Virus |
 |---|---|---|
 | Ground | deep dusk sky, dark and desaturated so the four colors read | dark culture medium, near black with a plum tint |
-| Domain interior | a soft bank of mist or cloud in the player's color, slow drift | living tissue: packed cells with membranes, slow pulse |
-| Domain edge | wispy curls that fray outward, a thin iridescent rim | budding cells that swell and divide along the border |
+| Domain interior | a foam of soap bubbles in the player's color, slow drift (2026-12-04; first a bank of mist) | living tissue: packed cells with membranes, slow pulse |
+| Domain edge | loose small bubbles that leave the foam, a thin iridescent rim | budding cells that swell and divide along the border |
 | Thread | a ribbon of air current, a string of small bubbles | a filament of linked cells |
 | Pearl (bead shader) | a small soap bubble with a moving iridescent film | a small spiked cell |
 | Fill | mist rolls in from the return point, about 0.45 s | cells multiply across the area, about 0.50 s |
@@ -173,58 +174,58 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 
 ### 6.3 Shaders
 
-- [ ] **S1.** Three shaders per biome in `Assets/Resources/Shaders/`: `AirComposite`, `AirBead`, `AirOverlay`,
+- [x] **S1.** Three shaders per biome in `Assets/Resources/Shaders/`: `AirComposite`, `AirBead`, `AirOverlay`,
   `VirusComposite`, `VirusBead`, `VirusOverlay`. Each is a thin `.shadergraph` with a fixed-GUID `.meta` plus an `.hlsl`
   that includes `LiquidCommon.hlsl`, cloned as described in [SHADERGRAPH_TEMPLATE.md](SHADERGRAPH_TEMPLATE.md).
-- [ ] **S2.** Each composite must keep what every composite keeps (contract 25.2): the same `_PIO_*` globals, the fetch
+- [x] **S2.** Each composite must keep what every composite keeps (contract 25.2): the same `_PIO_*` globals, the fetch
   budget of 12.2 item 4, the fill front driven by `_PIO_RevealTime`, the ground picture (`PIO_GroundPicture`) and the
   arena frame (`PIO_ArenaFrame`) of `CountryDistance.hlsl`, the pending pocket stripes.
-- [ ] **S3.** Shader policy of contract 12.1 and 26.1 (forward pass at target 2.0, no screen-space derivative inside a
+- [x] **S3.** Shader policy of contract 12.1 and 26.1 (forward pass at target 2.0, no screen-space derivative inside a
   branch: the `WaveC_*` tests parse every branch body of the biome shaders).
 - [ ] **S4.** Biome mix: `BiomeMixRenderer` draws a bot's domain with the composite and the palette of the bot's biome.
   Check both new composites in that path, in both directions (a new biome as the round, and as a guest in another round).
 
 ### 6.4 Characters
 
-- [ ] **C1.** `PearlView.cs`: extend the per-biome tables. The two new faces are the Electric face file, so `faceHull`
+- [x] **C1.** `PearlView.cs`: extend the per-biome tables. The two new faces are the Electric face file, so `faceHull`
   and `faceEye` reuse the Electric values. `faceBubble`, `faceLimb` and `faceCenterY` must be measured on the new bodies
   (largest disc inscribed in the round part of `Body.png`, in sprite units where one unit is the texture width).
-- [ ] **C2.** Body scale. The new bodies are square (1254 x 1254) and their ball fills a larger share of the image than
+- [x] **C2.** Body scale. The new bodies are square (1254 x 1254) and their ball fills a larger share of the image than
   the current ones (1536 x 1024 for Liquid). Size the sprite so the ball has the same on-screen radius as the others;
   the virus spikes and the bubble's three drops extend beyond that radius.
-- [ ] **C3.** `CharacterRecolor.cs`: add the values of section 3 to `SourceHueDeg` and `WindowDeg`, the two cases of
+- [x] **C3.** `CharacterRecolor.cs`: add the values of section 3 to `SourceHueDeg` and `WindowDeg`, the two cases of
   `KeepsOriginal`, and a per-biome sign for the bright side of the image (`+1, +1, +1, -1, +1`) multiplied into the
   direction `hues.w`. Do not derive that sign from the source hue: a derivation from luminance gives the wrong sign for
   the virus at 315°. The shader itself needs no change.
-- [ ] **C4.** Outline: `HasOutline` is true for Liquid only. Both new bodies carry their own bright rim; check them on a
+- [x] **C4.** Outline: `HasOutline` is true for Liquid only. Both new bodies carry their own bright rim; check them on a
   domain of their own color before deciding on an outline.
 - [ ] **C5 (optional).** Brighten dark hearts for a yellow target (the mustard bubble) by lifting the value for yellow
   targets, per biome so the three existing characters do not change.
 
 ### 6.5 Effects and audio
 
-- [ ] **F1.** `Assets/Scripts/Runtime/Biomes/AirFx.cs` and `VirusFx.cs` (base class in `BiomeFx.cs`, new cases in
+- [x] **F1.** `Assets/Scripts/Runtime/Biomes/AirFx.cs` and `VirusFx.cs` (base class in `BiomeFx.cs`, new cases in
   `ComponentTypeOf`). Particles capped at 200 per biome, materials from the biome's overlay shader (contract 25.5).
-- [ ] **F2.** `RetractionView.cs`: decide for each new biome whether it draws the liquid neck and which glint shape.
-- [ ] **U1.** `Assets/Scripts/Runtime/Audio/AirSfx.cs` and `VirusSfx.cs` implementing `ISfxClipSet` (and the variant
+- [x] **F2.** `RetractionView.cs`: decide for each new biome whether it draws the liquid neck and which glint shape.
+- [x] **U1.** `Assets/Scripts/Runtime/Audio/AirSfx.cs` and `VirusSfx.cs` implementing `ISfxClipSet` (and the variant
   interface used by `FireSfx` and `ElectricSfx`), synthesized, no audio asset. New cases in the factory and in
   `BedVolume` of `Sfx.cs`; ambience accents as for Fire and Electric (contract 16).
-- [ ] **U2.** Music: `MusicPlayer` plays `Music/menu` and `Music/game` whatever the biome. Nothing to do unless a track
+- [x] **U2.** Music: `MusicPlayer` plays `Music/menu` and `Music/game` whatever the biome. Nothing to do unless a track
   per biome is wanted, which would be a new feature.
 
 ### 6.6 Main menu
 
-- [ ] **M1.** `MenuScreen.cs`: five cards on two rows of three slots (decision D2). The arrays follow
+- [x] **M1.** `MenuScreen.cs`: five cards on two rows of three slots (decision D2). The arrays follow
   `BiomeTheme.Count`; the layout does not (`CardWidth`, `CardSpacing`, `CardRowWidth = 962`, `CardsY`, the scrim
   extents, `FitCardRow` and `CardRowScale`). Row 1 holds Liquid, Fire and Electricity; row 2 holds Air, Virus and, in
   the third slot, the skill tree button (`treeButton`, today placed at `TreeButtonX` beside the play button, with its
   glow, badge and label). Move the swatches, the play button, the side buttons and the scrim to make room for the
   second row. When the skill tree button is hidden, center the two cards of row 2 (open point of section 4). Check
   narrow safe areas (the robust-08 scaling must now cover both rows).
-- [ ] **M2.** Title: the wordmark is loaded from `UI/logo_` + command name for every biome, and the crossfade on a biome
+- [x] **M2.** Title: the wordmark is loaded from `UI/logo_` + command name for every biome, and the crossfade on a biome
   change already exists. Once `logo_air.png` and `logo_virus.png` exist (task A3) the title follows the selection. The
   import settings of `logo_*` are applied by `Builder.cs` from the file name prefix.
-- [ ] **M3.** `BiomePreview.cs`: `PaintAir` and `PaintVirus`, 128 x 80 procedural tiles in the theme's colors (drifting
+- [x] **M3.** `BiomePreview.cs`: `PaintAir` and `PaintVirus`, 128 x 80 procedural tiles in the theme's colors (drifting
   mist with a bobbing bubble; pulsing cells with a spiked cell).
 - [ ] **M4.** Background of the menu: there is no menu picture, the attract match runs behind in the selected biome
   (`GameDirector.SelectBiome`). It follows the selection as soon as the theme and the shaders exist. Check the legibility
@@ -232,7 +233,7 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 
 ### 6.7 Ground pictures
 
-- [ ] **G1.** `GroundPictures.cs`: `BiomePicture` becomes, in `BiomeId` order, `water-ripples-tile`, `embers-tile`,
+- [x] **G1.** `GroundPictures.cs`: `BiomePicture` becomes, in `BiomeId` order, `water-ripples-tile`, `embers-tile`,
   `electronics-tile`, `clouds-tile`, and the new Virus tile (decision D5; the Liquid entry changes from `clouds-tile`).
   Add a `Known` entry for the Virus tile (name key, tile size in world units, brightness) and its `ground.*` name key
   to `Strings.cs` in both languages.
@@ -241,17 +242,17 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 
 ### 6.8 Powers, traits, biome mix
 
-- [ ] **P1.** `BiomeTraitTable.cs`: `Table` and `Letters` have three entries and several masks use
+- [x] **P1.** `BiomeTraitTable.cs`: `Table` and `Letters` have three entries and several masks use
   `(1 << BiomeTheme.Count) - 1`. Add two lines (empty: the new biomes hold no power) and two letters (`A`, `V`). The
   canonical text of the trait matrix changes: check that a saved matrix from before still parses.
-- [ ] **P2.** `PowerSettings` presets (Classic, Liquid, Fire, Electric) are data and independent of the biome list: no
+- [x] **P2.** `PowerSettings` presets (Classic, Liquid, Fire, Electric) are data and independent of the biome list: no
   new preset is required.
-- [ ] **P3.** `GameSession.CharacterDraw` shuffles `Count` biomes: with five, the draw of a given seed changes (view
+- [x] **P3.** `GameSession.CharacterDraw` shuffles `Count` biomes: with five, the draw of a given seed changes (view
   only, the simulation hash is not concerned). Update the comments and any test that pins a draw.
 
 ### 6.9 Tools, probe, tests
 
-- [ ] **V1.** `tools/verify.ps1`: steps `probe-air`, `probe-virus`, `traits-air`, `traits-virus`, the `$PerfBiomes` list
+- [x] **V1.** `tools/verify.ps1`: steps `probe-air`, `probe-virus`, `traits-air`, `traits-virus`, the `$PerfBiomes` list
   and a cost ratio limit for each new composite. Default biome lists of `tools/europe_shots.ps1` and
   `tools/logo/menu_shots.ps1`.
 - [ ] **V2.** Tests that name the biomes and will need new cases or new expected counts: `BiomeTests`, `FireBiomeTests`
@@ -263,9 +264,9 @@ Open point on D2, to confirm with the designer: the skill tree button is hidden 
 
 ### 6.10 Documentation
 
-- [ ] **K1.** `docs/CONTRACT.md`: sections 25.1 and 25.2 (five biomes, enum, command names), two new subsections for the
+- [x] **K1.** `docs/CONTRACT.md`: sections 25.1 and 25.2 (five biomes, enum, command names), two new subsections for the
   looks (task T2), 15.2 (menu cards), 15.9 (ground pictures), 16 (audio).
-- [ ] **K2.** `docs/BIOME_TRAITS.md` (assignment table), `docs/GAME_OVERVIEW.md`, `docs/skills/SKILLS_CONTRACT.md` and
+- [x] **K2.** `docs/BIOME_TRAITS.md` (assignment table), `docs/GAME_OVERVIEW.md`, `docs/skills/SKILLS_CONTRACT.md` and
   `docs/powers_api.md` (the biome mix says "the three biomes").
 
 ## 7. What follows the biome selection (acceptance of the menu)
@@ -303,3 +304,71 @@ The steps below are a working order inside that single delivery:
 4. **Sound.** U1.
 5. **Menu.** A3, M1 to M4.
 6. **Closing.** V1 to V3, K1, K2, the checks of section 8.
+
+## 10. As built (2026-12-03)
+
+Seven packages wrote the code, shaders, art and tools on 2026-12-03 (menu, characters, plumbing, audio, logos, air look,
+virus look), then the documentation. A ticked task above is written, not verified: no Unity compile, import, test run,
+build or screenshot was made, and none of the checks of section 8 has been done. Tasks still open: S4 and M4 (checks in
+the game), C5 (optional, not done), V2 and V3 (tests, being updated separately at the time of writing).
+
+### 10.1 Deviations from this brief
+
+- **A4.** The Virus tile is `cells-tile.png`, generated by a script (toroidal Voronoi cells with a periodic warp, plum
+  and violet, mean sRGB about (21, 12, 26)), not drawn; the generator is not kept in the repository. Its `Known` entry:
+  key `ground.cells` ("Cellules" / "Cells"), 18 units per tile, brightness 1.
+- **A1.** Besides the detached contour and the specks, the soft edge pixels were recolored from their opaque neighbours
+  and the transparent pixels filled with the nearest kept color (up to 8 px), so bilinear sampling pulls in no halo
+  color. The opaque art is unchanged.
+- **C1, C2.** The measured ball radii were scaled by 0.9838 (the ratio the same measure gives on the three older bodies)
+  so they sit on the same scale. Body scale is a new per-biome table, `PearlView.BodyScale` = ReferenceBall / ball,
+  where ReferenceBall is the mean of the Liquid and Electric balls (Air about 0.682, Virus about 0.723).
+- **M1.** `CardRow` became one 962 x 540 block holding both card rows and the skill tree button, so the robust-08
+  scaling covers all of it. Everything under the title moved (title 340 to 270, `CardsY` 1150 to 1250, swatches 745 to
+  632, JOUER 480 to 415, Options / Powers 285 to 222, best line 150 to 95); the title to 'Biome' label gap fell from 103
+  to 73 units (tests ask for 60). `TreeButtonX` and `TreeButtonRise` were removed. Open point of D2 settled as assumed:
+  with the skill tree button hidden, Air and Virus are centered (x -160 and +160).
+- **U1.** The DSP blocks of the two new clip sets live in one shared file, `Runtime/Audio/SfxBiomeSynth.cs`, instead of
+  two more private copies; Fire and Electric are untouched. Bed volumes: Air 0.09, Virus 0.11.
+- **F2.** Air and Virus behave like Fire and Electricity in `RetractionView` (no liquid neck, `GlintShape`); only
+  comments changed there.
+- **V1.** `traits-air` and `traits-virus` run with `-emptyLine`: since their trait line is empty, `-traits default`
+  must give the classic set and the classic hash. The `perfslope` ratio limits for Air and Virus (1.6) are provisional.
+  `tools/europe_shots.ps1` keeps its single default biome (`liquid`); only its usage text lists five.
+- **Shader graphs.** `AirBead` clones the `ElectricBead` graph (it has the world position input); the other new graphs
+  clone the Fire graphs.
+
+### 10.2 Open points
+
+- **Bud size of Virus (fixed on 2026-12-03).** `VirusComposite` reads `_PIO_BiomeParams.z` as a bud size factor (1 = the
+  designed buds, capped at 1.1) while `VirusTheme` sent 0.42, an earlier field amplitude. The theme constant is now
+  `BudSize` = 1. Lower it if the buds look too large once seen in the game.
+- **Not compiled by Unity.** The six graphs were not imported by the editor, and neither ShaderCheck nor the GLES3
+  compile of their forward passes has run (the `.hlsl` were only checked with the Windows SDK `fxc`, Direct3D). An
+  earlier ShaderCheck run deleted the first Air graph `.meta` files as orphans; they were rewritten with the same GUIDs.
+  Run ShaderCheck again.
+- **Air look to tune on screen:** the foam of the domain (2026-12-04, never seen in the game: bubble sizes and density,
+  how much a bubble veils the ones behind it, line and glint strength, how readable the player's color stays, the cost
+  of the two or three layers of bubbles against the 1.6 limit of the perf step), the loose bubbles past the edge (they
+  may read as noise or be too faint), film line and sheen strength, fill paleness and crest, thread strands, bubble size and
+  density, ground #1A2036 against the lilac player, star brightness, bank shadow, gust size and AirFx rates, the
+  droplet wisps once their bubbles have popped.
+- **Virus look to tune on screen:** bud size, density and behavior on tight curves and corners; the thread reads as a
+  scaly chain more than a string of beads in the offline preview; membrane brightness and bloom on High; fill pace of
+  the swelling cells against the 0.50 s wave; the pink halo of the antibody pulse next to the lilac player and the
+  luminance caps (0.62 composite, 0.68 bead) against the "front is the brightest moving thing" rule.
+- **Characters:** the import of the four new textures, the look in game and the turned (sideways) face on the new
+  bodies are unverified (the face containment was simulated for the front view only). C5 (the mustard bubble on
+  saffron) is not done.
+- **Menu:** the two-row layout is arithmetic only; the previews were not rendered; legibility of the title and cards
+  over the Air and Virus attract matches (M4) and a narrow phone safe area are unchecked.
+- **Ground:** `cells-tile` against the four colors (especially lilac #8E6CEF) is unchecked; `Brightness` in `Known` can
+  tune it. The new tiles under the five biomes and the old tiles under the two new ones are unchecked.
+- **Audio:** measured by an offline probe only, never listened to.
+- **Biome mix (S4):** both new composites draw nothing for a player at fade 0, but neither direction (a new biome as
+  the round, as a guest) has been seen. The mix now costs up to three extra full-screen composites in a round and four
+  in the attract match; the cost ratios of the new composites are not measured.
+- **Tests (V2, V3):** existing tests assume three biomes (for example `BiomeTests` asserts `Count == 3`,
+  `GroundPictureShotTests` expects `clouds-tile` for Liquid, `BiomeMixShotTests` expects two other biomes) and were
+  being updated separately; `verify.ps1` and the shot scripts were not run.
+- **Save:** a saved biome 3 or 4 surviving a restart (B3) holds by code reading only.

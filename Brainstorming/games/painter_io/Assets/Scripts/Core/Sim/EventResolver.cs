@@ -79,6 +79,11 @@ namespace PainterIO.Core
         // again at the same u. NegativeInfinity / -1 = none.
         private readonly double[] closureSkipUntil;
         private readonly int[] closureSkipEpoch;
+        // Rule v2.9 (contract 38): revivable players exist (Simulation.ReviveTracking); else none of the revive code runs.
+        // groupSnapshot[i]: the domain of revivable player i at the start of the current group (ascending), taken lazily the
+        // first time something of this group is about to take one of its cells; null when nothing took any.
+        private readonly bool reviveTracking;
+        private readonly int[][] groupSnapshot;
 
         // Rule v1.5 (contract 29), per player index: the victims of one step a, the cells each lost to other players, the
         // anchor cell (taken on the grid before the captures), the index of its own return in the step (-1 when none),
@@ -145,6 +150,8 @@ namespace PainterIO.Core
             severCutter = new List<int>[n];
             closureSkipUntil = new double[n];
             closureSkipEpoch = new int[n];
+            reviveTracking = sim.ReviveTracking;
+            groupSnapshot = reviveTracking ? new int[n][] : null;
             for (int i = 0; i < n; i++)
             {
                 closureSkipUntil[i] = double.NegativeInfinity;
@@ -210,6 +217,8 @@ namespace PainterIO.Core
                 if (perPlayerSkills) factor *= sim.AwayFactorOn(p, p.Cell);
                 // Bot difficulty: the per-player pawn speed factor (never read without SimConfig.PawnSpeedFactors).
                 if (cfg.PawnSpeedFactors != null) factor *= cfg.PawnSpeedFactorOf(i);
+                // Rule v2.11 (bonus runner): the round's speed ramp, read at tick start (never without a ramp).
+                if (cfg.HasSpeedRamp) factor *= cfg.SpeedRampAt(t0);
                 if (factor != 1.0) step = stepLength * factor;
                 // Rule v1.9 (contract 33): with the border ride on, BorderRide.Move replaces the R4 step (x BorderRideFactor
                 // and boundary following while riding). Off keeps the exact R4 call.
@@ -610,6 +619,7 @@ namespace PainterIO.Core
                 snapshot[i] = grid.CountOf(players[i].Id);
                 aliveAtStart[i] = players[i].Alive;
             }
+            if (reviveTracking) Array.Clear(groupSnapshot, 0, n);   // rule v2.9: a new instant
             sim.TraitTime = t;   // the clock of the trait hooks during this group
             try
             {
@@ -770,6 +780,7 @@ namespace PainterIO.Core
                 {
                     byte prev = grid.Cells[cells[k]];
                     if (prev != OwnerGrid.Neutral && prev != OwnerGrid.Void && prev <= 64) victims[r] |= 1UL << (prev - 1);
+                    if (reviveTracking) NoteLoss(prev);
                     grid.Set(cells[k], id);
                 }
             }
@@ -923,7 +934,7 @@ namespace PainterIO.Core
         /// same group is judged on its own domain only. One DomainSevered event per victim and cutter (victims ascending,
         /// then cutters ascending), cells ascending. A victim always keeps a piece, so nobody is eliminated here.
         /// </summary>
-        private void ApplySevered(int[][] applied, double t)
+        private void ApplySevered(int[][] applied, double t, bool toCutter = true)
         {
             bool anything = false;
             for (int v = 0; v < n; v++)
@@ -958,9 +969,11 @@ namespace PainterIO.Core
                     done += severScratch.Count;
                     severScratch.Sort();
                     // Rule v2.4: the cutter's own skill decides as well as the round's rule (SimConfig.SeveredToCutter).
-                    int recipient = cutter >= 0 && cutter < n && players[cutter].Alive && cfg.SeveredToCutter(cutter) ? cutter : -1;
+                    // Rule v2.9: a revive (toCutter false) never gives severed pieces to the revived player: they turn neutral.
+                    int recipient = toCutter && cutter >= 0 && cutter < n && players[cutter].Alive && cfg.SeveredToCutter(cutter) ? cutter : -1;
                     byte owner = recipient >= 0 ? players[recipient].Id : OwnerGrid.Neutral;
                     ScorchedEarthTrait scorch = recipient < 0 ? sim.Scorch : null;
+                    if (reviveTracking) NoteLoss(players[v].Id);
                     for (int k = 0; k < severScratch.Count; k++)
                     {
                         grid.Set(severScratch[k], owner);
@@ -1024,7 +1037,9 @@ namespace PainterIO.Core
             if (outlineInput.Count == 0 || Vec2d.Distance(outlineInput[outlineInput.Count - 1], crossing) >= 1e-9)
                 outlineInput.Add(crossing);
             List<Vec2d> outline = LoopErase.Erase(outlineInput);
-            int[] cells = CaptureSolver.Compute(grid, p.Id, outline, p.Pocket.Count > 0 ? p.Pocket : null);
+            // Rule v2.14: a hole of the own domain that the trail enters is captured (SimConfig.EnteredHole, on by default).
+            int[] cells = CaptureSolver.Compute(grid, p.Id, outline, p.Pocket.Count > 0 ? p.Pocket : null,
+                                                cfg.EnteredHole == EnteredHoleRule.Capture);
             return cells ?? Array.Empty<int>();
         }
 
@@ -1158,6 +1173,7 @@ namespace PainterIO.Core
         private void SeverPieces(int player, List<int> cells, double t)
         {
             if (cells.Count == 0) return;
+            if (reviveTracking) NoteLoss(players[player].Id);
             ScorchedEarthTrait scorch = sim.Scorch;
             for (int k = 0; k < cells.Count; k++)
             {
@@ -1311,7 +1327,11 @@ namespace PainterIO.Core
             bandWho.Clear();
             bandWho.Add(killer);
             bool severing = cfg.SeveredDomain != SeveredDomainRule.Off && CollectSevered(bandWho, applied, 1, uG);
-            for (int c = 0; c < band.Length; c++) grid.Set(band[c], id);
+            for (int c = 0; c < band.Length; c++)
+            {
+                if (reviveTracking) NoteLoss(grid.Cells[band[c]]);
+                grid.Set(band[c], id);
+            }
             if (split > 0.0) k.Trail.DropPrefix(split);
             k.InheritanceBridges++;
             sim.Emit(new SimEvent
@@ -1792,7 +1812,11 @@ namespace PainterIO.Core
                 bandWho.Clear();
                 bandWho.Add(picker);
                 severing = cfg.SeveredDomain != SeveredDomainRule.Off && CollectSevered(bandWho, applied, 1, uG);
-                for (int k = 0; k < gained.Length; k++) grid.Set(gained[k], id);
+                for (int k = 0; k < gained.Length; k++)
+                {
+                    if (reviveTracking) NoteLoss(grid.Cells[gained[k]]);
+                    grid.Set(gained[k], id);
+                }
             }
             if (closes)
             {
@@ -1903,6 +1927,10 @@ namespace PainterIO.Core
             grid.Neutralize(p.Id, freed);
             freed.Sort();
             int[] freedCells = freed.ToArray();
+            // Rule v2.9 (contract 38): a revivable player's domain just before this instant: the cells it held at the start
+            // of the group when something of the group already took some of them, else the cells freed now. Recorded
+            // before any reward, severance, single domain rule or scorch touches them.
+            if (reviveTracking && sim.IsRevivable(i)) sim.RecordForRevive(i, groupSnapshot[i] ?? (int[])freedCells.Clone());
             // Traits (ScorchedEarth): before the event is raised, so its subscribers already see the scorch.
             if (sim.Behaviours.Length > 0) sim.NotifyEliminated(p, freedCells, t);
             sim.Emit(new SimEvent
@@ -1938,6 +1966,203 @@ namespace PainterIO.Core
                 }
             }
             eliminatedInGroup.Add(i);
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Rule v2.9 (contract 38): revive records and the revive itself. Never runs without revivable players.
+
+        /// <summary>
+        /// Called right before a cell owned by 'owner' changes owner inside a group: the first time a revivable alive
+        /// player is about to lose a cell in this group, its whole domain is copied (ascending), so an elimination later
+        /// in the same group records the domain it had at the start of the instant.
+        /// </summary>
+        private void NoteLoss(byte owner)
+        {
+            if (owner == OwnerGrid.Neutral || owner == OwnerGrid.Void || owner > n) return;
+            int i = owner - 1;
+            if (groupSnapshot[i] != null || !players[i].Alive || !sim.IsRevivable(i)) return;
+            freed.Clear();
+            byte[] cells = grid.Cells;
+            for (int c = 0; c < cells.Length; c++)
+            {
+                if (cells[c] == owner) freed.Add(c);
+            }
+            groupSnapshot[i] = freed.ToArray();
+            freed.Clear();
+        }
+
+        /// <summary>
+        /// Simulation.Revive, between two Steps at time t (the Simulation checked CanRevive). The per-tick buffers are set
+        /// to a still instant at the current state (every head at its Pos, on its Cell, u = 0), so the step a helpers apply
+        /// as in a group: the record is written as a capture of the revived player (rule v1.5 decides the rivals it cuts in
+        /// pieces: they keep the piece of their anchor, the others turn neutral, never the revived player's), home rivals
+        /// whose current cell was restored start an exit (DomainStolen + Exit, Other = the revived player), a rival left
+        /// without a cell is eliminated (DomainLost), then ranks and the round end check as in step g (TimeUp excluded).
+        /// </summary>
+        public void Revive(int i, int[] record, double shieldSeconds, double t)
+        {
+            t0 = t;
+            dt = cfg.Dt;
+            uEnd = 0.0;
+            lastTick = false;
+            loopCache.Clear();
+            for (int k = 0; k < n; k++)
+            {
+                PlayerState q = players[k];
+                p0[k] = q.Pos;
+                p1[k] = q.Pos;
+                growth[k] = 0.0;
+                uTrailEnd[k] = 0.0;
+                visits[k].Clear();
+                visits[k].Add(new CellEntry { Index = q.Cell, U = 0.0 });
+                snapshot[k] = grid.CountOf(q.Id);
+                aliveAtStart[k] = q.Alive;
+            }
+            Array.Clear(groupSnapshot, 0, n);
+            eliminatedInGroup.Clear();
+            killsInGroup.Clear();
+            sim.TraitTime = t;
+            try
+            {
+                ReviveSteps(i, record, shieldSeconds, t);
+            }
+            finally
+            {
+                sim.TraitTime = double.NaN;
+            }
+        }
+
+        private void ReviveSteps(int i, int[] record, double shieldSeconds, double t)
+        {
+            PlayerState p = players[i];
+            byte id = p.Id;
+            byte[] owners = grid.Cells;
+            footprint.Clear();
+            for (int k = 0; k < record.Length; k++)
+            {
+                int c = record[k];
+                if ((uint)c < (uint)owners.Length && owners[c] != OwnerGrid.Void) footprint.Add(c);
+            }
+            int[] restored = footprint.ToArray();
+            var applied = new[] { restored };
+            bandWho.Clear();
+            bandWho.Add(i);
+            bool severing = cfg.SeveredDomain != SeveredDomainRule.Off && CollectSevered(bandWho, applied, 1, 0.0);
+            ScorchedEarthTrait scorch = sim.Scorch;
+            for (int k = 0; k < restored.Length; k++)
+            {
+                NoteLoss(owners[restored[k]]);
+                grid.Set(restored[k], id);
+                scorch?.Forget(restored[k]);
+            }
+
+            // The player itself.
+            int cell = DeepestCell(restored);
+            Vec2d head = grid.CellCenter(cell % grid.Size, cell / grid.Size);
+            p.Alive = true;
+            p.Home = true;
+            p.Trail.Clear();
+            p.Spark = null;
+            p.ExitWasCut = false;
+            p.Pocket.Clear();
+            p.Charged = false;
+            p.EliminatedAt = double.NaN;
+            p.Cause = EliminationCause.None;
+            p.FinalCells = 0;
+            p.SpeedMultiplier = 1.0;               // the kill streak ended with the death
+            p.BoostEnd = double.NegativeInfinity;
+            p.ShieldEnd = shieldSeconds > 0.0 ? t + shieldSeconds : double.NegativeInfinity;
+            p.BorderContactStart = double.NaN;
+            p.BorderRiding = false;
+            p.BorderRideSign = 0;
+            p.Pos = head;
+            p.PrevPos = head;
+            p.Cell = cell;
+            p.DesiredHeading = p.Heading;
+            sim.EliminatedRank[i] = 0;
+            p0[i] = head;
+            p1[i] = head;
+            visits[i].Clear();
+            visits[i].Add(new CellEntry { Index = cell, U = 0.0 });
+            sim.Emit(new SimEvent { Type = SimEventType.Revived, Time = t, Player = i, Point = head, Cells = restored });
+            if (shieldSeconds > 0.0)
+                sim.Emit(new SimEvent { Type = SimEventType.ShieldStarted, Time = t, Player = i, Other = -1, Point = head, Value = p.ShieldEnd });
+
+            // The rivals: rule v1.5 pieces, stolen home cells (R9), players left without a cell.
+            if (severing) ApplySevered(applied, t, false);
+            for (int k = 0; k < n; k++)
+            {
+                PlayerState q = players[k];
+                if (k == i || !q.Alive || !q.Home || grid.Cells[q.Cell] == q.Id) continue;
+                q.Home = false;
+                q.ExitWasCut = false;
+                q.Trail.Start(q.Pos);
+                uTrailEnd[k] = 0.0;
+                sim.Emit(new SimEvent { Type = SimEventType.DomainStolen, Time = t, Player = k, Other = i, Point = q.Pos });
+                sim.Emit(new SimEvent { Type = SimEventType.Exit, Time = t, Player = k, Point = q.Pos });
+            }
+            for (int k = 0; k < n; k++)
+            {
+                PlayerState q = players[k];
+                if (k == i || !q.Alive || grid.CountOf(q.Id) != 0) continue;
+                Eliminate(k, EliminationCause.DomainLost, i, t, 0.0);
+            }
+
+            int alive = 0;
+            for (int k = 0; k < n; k++)
+            {
+                if (players[k].Alive) alive++;
+            }
+            for (int k = 0; k < eliminatedInGroup.Count; k++) sim.EliminatedRank[eliminatedInGroup[k]] = 1 + alive;
+            if (n >= 2 && alive == 1) sim.EndRound(RoundEndReason.LastSurvivor, t);
+            else if (sim.ConquestReached()) sim.EndRound(RoundEndReason.Conquest, t);
+        }
+
+        /// <summary>
+        /// The cell of 'cells' (ascending) farthest from the edge of that set: a breadth-first distance from every cell with
+        /// a 4-neighbour outside the set (or on the grid border), the largest distance wins, ties by the lowest index.
+        /// </summary>
+        private int DeepestCell(int[] cells)
+        {
+            int size = grid.Size;
+            var index = new Dictionary<int, int>(cells.Length);
+            for (int k = 0; k < cells.Length; k++) index[cells[k]] = k;
+            var dist = new int[cells.Length];
+            var queue = new int[cells.Length];
+            int head = 0, tail = 0;
+            for (int k = 0; k < cells.Length; k++)
+            {
+                int c = cells[k];
+                int x = c % size, y = c / size;
+                bool edge = x == 0 || y == 0 || x == size - 1 || y == size - 1
+                            || !index.ContainsKey(c - 1) || !index.ContainsKey(c + 1)
+                            || !index.ContainsKey(c - size) || !index.ContainsKey(c + size);
+                if (edge)
+                {
+                    dist[k] = 0;
+                    queue[tail++] = k;
+                }
+                else dist[k] = -1;
+            }
+            while (head < tail)
+            {
+                int k = queue[head++];
+                int c = cells[k];
+                int x = c % size;
+                for (int d = 0; d < 4; d++)
+                {
+                    int nb = d == 0 ? (x > 0 ? c - 1 : -1) : d == 1 ? (x < size - 1 ? c + 1 : -1) : d == 2 ? c - size : c + size;
+                    if (nb < 0 || !index.TryGetValue(nb, out int m) || dist[m] >= 0) continue;
+                    dist[m] = dist[k] + 1;
+                    queue[tail++] = m;
+                }
+            }
+            int best = 0;
+            for (int k = 1; k < cells.Length; k++)
+            {
+                if (dist[k] > dist[best]) best = k;
+            }
+            return cells[best];
         }
 
         // ------------------------------------------------------------------------------------------------------------

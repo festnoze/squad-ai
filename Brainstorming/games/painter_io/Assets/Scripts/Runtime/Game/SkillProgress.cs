@@ -1,30 +1,37 @@
-// The human's skill tree state (docs/skills/SKILLS_CONTRACT.md): the two menu options (skill tree mode, biome mix), the
-// credits and the owned nodes. Credits are DERIVED from the campaign: SkillTree.CreditsPerWin per conquered country
-// (EuropeProgress.Current.WonCount), so the test hooks and a campaign reset need no extra bookkeeping; only the owned
-// node ids are saved (PlayerPrefs key "pio.skills.owned", comma separated). Two more sources add spendable credits for the
-// human only: the rewarded ad bonus credits (BonusCredits) and the credits bought with the coins of the bonus levels
-// (BonusLevelProgress.Credits = BoughtCredits, rule v2.7). When the owned nodes cost more than every spendable credit (the campaign was reset), every
-// node is dropped.
+// The human's skill tree state (docs/skills/SKILLS_CONTRACT.md, docs/skills/EVOLVING_SKILLS.md): the two menu options
+// (skill tree mode, biome mix), the credits and the LEVEL of each node (rule v2.13, evolving skills). Credits are DERIVED
+// from the campaign: SkillTree.CreditsPerWin per conquered country (EuropeProgress.Current.WonCount), so the test hooks and
+// a campaign reset need no extra bookkeeping; only the levels are saved (PlayerPrefs key "pio.skills.owned", entries
+// "nodeId:level" separated by commas, sorted). A save of the old format (rule v2.12: the owned node ids, "conduction-2,...")
+// is converted on load (SkillTree.ConvertOldIds) and saved back in the new format. Two more sources add spendable credits
+// for the human only: the rewarded ad bonus credits (BonusCredits) and the credits bought with the coins of the bonus
+// levels (BonusLevelProgress.Credits = BoughtCredits, rule v2.7). When the levels cost more than every spendable credit
+// (the campaign was reset), every level is dropped.
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using PainterIO.Core;
 using UnityEngine;
 
 namespace PainterIO.Runtime
 {
-    /// <summary>Locked: a prerequisite is missing. Available: prerequisites owned (buyable when the credits allow). Owned: bought.</summary>
+    /// <summary>
+    /// Locked: a prerequisite is missing. Available: prerequisites met, level 0 (buyable when the credits allow). Owned:
+    /// level 1 or more (an evolving node under its safety stop can still be bought: CanBuy).
+    /// </summary>
     public enum SkillState { Locked, Available, Owned }
 
     public static class SkillProgress
     {
-        /// <summary>PlayerPrefs key of the owned node ids.</summary>
+        /// <summary>PlayerPrefs key of the levels ("nodeId:level" entries; the old format held node ids under the same key).</summary>
         public const string PrefsKey = "pio.skills.owned";
 
         private const string TreeOnPref = "SkillTree.On";
         private const string BiomeMixPref = "BiomeMix.On";
 
         private static string storageKey = PrefsKey;
-        private static HashSet<string> owned;
+        // The level of each node bought (only levels of 1 or more are kept).
+        private static Dictionary<string, int> levels;
         // Bonus credits given by rewarded ads (docs/ADS.md): credits by country code, saved under storageKey + ".bonus".
         private static Dictionary<string, int> bonus;
 
@@ -57,14 +64,14 @@ namespace PainterIO.Runtime
             set => SaveData.SetPowerBool(BiomeMixPref, false, value);
         }
 
-        /// <summary>Tests only: another PlayerPrefs key (null restores PrefsKey); the owned nodes reload from it.</summary>
+        /// <summary>Tests only: another PlayerPrefs key (null restores PrefsKey); the levels reload from it.</summary>
         public static string StorageKey
         {
             get => storageKey;
             set
             {
                 storageKey = string.IsNullOrEmpty(value) ? PrefsKey : value;
-                owned = null;
+                levels = null;
                 bonus = null;
             }
         }
@@ -72,8 +79,8 @@ namespace PainterIO.Runtime
         /// <summary>Credits earned since the start of the campaign: CreditsPerWin per conquered country.</summary>
         public static int CreditsEarned => SkillTree.CreditsPerWin * EuropeProgress.Current.WonCount;
 
-        /// <summary>Cost of the owned nodes.</summary>
-        public static int CreditsSpent => SkillTree.CostOf(Owned());
+        /// <summary>Credits spent: the sum over the nodes of level x cost.</summary>
+        public static int CreditsSpent => SkillTree.CostOf(Levels());
 
         /// <summary>
         /// Bonus credits given by rewarded ads (docs/ADS.md): at most one grant per conquered country, and only the
@@ -113,7 +120,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Credits left to spend: the conquests, the rewarded ad bonus credits and the credits bought with bonus coins
-        /// (BonusLevelProgress.Credits = BoughtCredits), minus the owned nodes. The bought credits are the human's alone,
+        /// (BonusLevelProgress.Credits = BoughtCredits), minus the credits spent. The bought credits are the human's alone,
         /// like BonusCredits: neither CreditsEarned nor BotCredits counts them. BonusLevelProgress.Buy(Credit) raises
         /// BonusLevelProgress.Changed, so this grows by one at once.
         /// </summary>
@@ -126,7 +133,7 @@ namespace PainterIO.Runtime
         /// The budget base of each opponent's skill draw (BotSkillDraw): the credits earned minus what the human spent on
         /// the shared skills (the field bonuses, which appear for everyone and which a bot never buys).
         /// </summary>
-        public static int BotCredits => Math.Max(0, CreditsEarned - SkillTree.SharedCostOf(Owned()));
+        public static int BotCredits => Math.Max(0, CreditsEarned - SkillTree.SharedCostOf(Levels()));
 
         /// <summary>
         /// Rule v2.2 (designer request): the bot difficulty of the campaign, 0..1, used while the skill tree is on
@@ -146,52 +153,68 @@ namespace PainterIO.Runtime
             }
         }
 
-        /// <summary>The owned node ids (do not mutate).</summary>
-        public static ICollection<string> OwnedIds => Owned();
+        /// <summary>The level of every node bought (1 or more; a missing id is level 0). Do not mutate.</summary>
+        public static IReadOnlyDictionary<string, int> NodeLevels => Levels();
 
-        public static bool Owns(string nodeId) => nodeId != null && Owned().Contains(nodeId);
+        /// <summary>The level of that node, 0 when not bought (never above its safety stop).</summary>
+        public static int LevelOf(SkillNode node) => SkillTree.LevelOf(node, Levels());
+
+        /// <summary>The level of the node of that id (a SkillTree node id such as "conduction"), 0 when not bought or unknown.</summary>
+        public static int LevelOf(string nodeId) => SkillTree.LevelOf(nodeId, Levels());
+
+        /// <summary>True when the node of that id has level 1 or more.</summary>
+        public static bool Owns(string nodeId) => nodeId != null && LevelOf(nodeId) >= 1;
+
+        /// <summary>True when the node is bought up to its safety stop ("MAX": it cannot be bought further).</summary>
+        public static bool IsAtStop(SkillNode node) => node != null && node.IsAtStop(LevelOf(node));
 
         public static SkillState StateOf(SkillNode node)
         {
             if (node == null) return SkillState.Locked;
-            if (Owned().Contains(node.Id)) return SkillState.Owned;
-            return SkillTree.PrerequisitesMet(node, Owned()) ? SkillState.Available : SkillState.Locked;
+            if (LevelOf(node) >= 1) return SkillState.Owned;
+            return SkillTree.PrerequisitesMet(node, Levels()) ? SkillState.Available : SkillState.Locked;
         }
 
-        /// <summary>Available and affordable.</summary>
+        /// <summary>
+        /// One more level can be bought: prerequisites met (Available, or Owned for an evolving node), under the safety
+        /// stop, and the cost of one level within the credits left.
+        /// </summary>
         public static bool CanBuy(SkillNode node)
         {
-            return StateOf(node) == SkillState.Available && node.Cost <= Credits;
+            return node != null && SkillTree.CanRaise(node, Levels()) && node.Cost <= Credits;
         }
 
-        /// <summary>Buys the node when CanBuy (saved at once, raises Changed). Returns whether it was bought.</summary>
+        /// <summary>Buys one level of the node when CanBuy (saved at once, raises Changed). Returns whether it was bought.</summary>
         public static bool Buy(SkillNode node)
         {
             if (!CanBuy(node)) return false;
-            Owned().Add(node.Id);
+            Levels()[node.Id] = LevelOf(node) + 1;
             Commit();
             return true;
         }
 
-        /// <summary>Gives every credit back: no node is owned any more (saved, raises Changed).</summary>
+        /// <summary>Gives every credit back: every level goes back to 0 (saved, raises Changed).</summary>
         public static void Refund()
         {
-            if (Owned().Count == 0) return;
-            Owned().Clear();
+            if (Levels().Count == 0) return;
+            Levels().Clear();
             Commit();
         }
 
         /// <summary>
-        /// What refunding that node gives back: the node itself, first, then every owned node that needs it, directly or
-        /// through other owned nodes (a node never stays without one of its prerequisites), in table order. Empty when
-        /// the node is not owned.
+        /// What refunding ONE level of that node gives back: the node itself, first; when that takes it back to level 0
+        /// (it is at level 1), also every owned node that needs it, directly or through other owned nodes (a node never
+        /// stays without one of its prerequisites), in table order, each with all its levels. Empty when the node is not
+        /// owned.
         /// </summary>
         public static List<SkillNode> RefundSet(SkillNode node)
         {
             var set = new List<SkillNode>();
-            if (node == null || !Owned().Contains(node.Id)) return set;
-            var ids = new HashSet<string>(StringComparer.Ordinal) { node.Id };
+            int level = LevelOf(node);
+            if (level <= 0) return set;
             set.Add(node);
+            if (level > 1) return set;
+            var ids = new HashSet<string>(StringComparer.Ordinal) { node.Id };
             IReadOnlyList<SkillNode> nodes = SkillTree.Nodes;
             bool added = true;
             while (added)
@@ -200,7 +223,7 @@ namespace PainterIO.Runtime
                 for (int k = 0; k < nodes.Count; k++)
                 {
                     SkillNode other = nodes[k];
-                    if (ids.Contains(other.Id) || !owned.Contains(other.Id) || other.Requires == null) continue;
+                    if (ids.Contains(other.Id) || LevelOf(other) <= 0 || other.Requires == null) continue;
                     for (int r = 0; r < other.Requires.Count; r++)
                     {
                         if (!ids.Contains(other.Requires[r])) continue;
@@ -217,60 +240,111 @@ namespace PainterIO.Runtime
             return set;
         }
 
-        /// <summary>The credits given back by refunding that node: its cost and the cost of the rest of RefundSet.</summary>
+        /// <summary>
+        /// The credits one member of RefundSet(refunded) gives back: one level (its cost) for the refunded node itself,
+        /// every level (level x cost) for a node that goes with it. 0 for a node not owned.
+        /// </summary>
+        public static int RefundCredits(SkillNode member, SkillNode refunded)
+        {
+            if (member == null || LevelOf(member) <= 0) return 0;
+            return refunded != null && member.Id == refunded.Id ? member.Cost : member.CostOfLevels(LevelOf(member));
+        }
+
+        /// <summary>The credits given back by refunding one level of that node: RefundCredits of every member of RefundSet.</summary>
         public static int RefundValue(SkillNode node)
         {
             int total = 0;
-            foreach (SkillNode n in RefundSet(node)) total += n.Cost;
+            foreach (SkillNode n in RefundSet(node)) total += RefundCredits(n, node);
             return total;
         }
 
         /// <summary>
-        /// Refunds one node and every owned node that needs it (RefundSet; saved at once, raises Changed). Returns the
-        /// credits given back, 0 when the node was not owned.
+        /// Refunds ONE level of the node; at level 1 the node goes back to 0 and every owned node that needs it goes with
+        /// it, all its levels (RefundSet; saved at once, raises Changed). Returns the credits given back, 0 when the node
+        /// was not owned.
         /// </summary>
         public static int Refund(SkillNode node)
         {
             List<SkillNode> set = RefundSet(node);
             if (set.Count == 0) return 0;
             int total = 0;
-            for (int k = 0; k < set.Count; k++)
-            {
-                owned.Remove(set[k].Id);
-                total += set[k].Cost;
-            }
+            for (int k = 0; k < set.Count; k++) total += RefundCredits(set[k], node);
+            Dictionary<string, int> map = Levels();
+            int left = LevelOf(node) - 1;
+            if (left > 0) map[node.Id] = left;
+            else map.Remove(node.Id);
+            for (int k = 1; k < set.Count; k++) map.Remove(set[k].Id);
             Commit();
             return total;
         }
 
-        /// <summary>The highest owned level of a skill (a SkillIds constant), 0 when not unlocked.</summary>
-        public static int LevelOf(string skill) => SkillTree.LevelOf(skill, Owned());
+        /// <summary>The human's skills in a round played with the tree: SkillTree.Resolve of the levels (a new instance).</summary>
+        public static PlayerSkills HumanSkills() => SkillTree.Resolve(Levels());
 
-        /// <summary>The human's skills in a round played with the tree: SkillTree.Resolve of the owned nodes (a new instance).</summary>
-        public static PlayerSkills HumanSkills() => SkillTree.Resolve(Owned());
-
-        private static HashSet<string> Owned()
+        /// <summary>
+        /// The levels, loaded on first use. Each comma separated entry is "nodeId:level" (the format of rule v2.13) or, in
+        /// a save of the old format, a node id of rule v2.12: the old ids are converted together (SkillTree.ConvertOldIds,
+        /// with the credits the human can spend, so a save that fitted them still fits) and the result is saved back in the
+        /// new format at once, under a test key always, under the player's own key only while the game plays and
+        /// SaveData.MemoryOnly is off (an EditMode test never rewrites the player's save; until it is rewritten the old
+        /// save converts again at each load). Unknown ids are dropped, a level above the safety stop counts as the stop.
+        /// </summary>
+        private static Dictionary<string, int> Levels()
         {
-            if (owned != null) return owned;
-            owned = new HashSet<string>();
+            if (levels != null) return levels;
+            levels = new Dictionary<string, int>(StringComparer.Ordinal);
             string stored = null;
             try { stored = PlayerPrefs.GetString(storageKey, ""); }
             catch (Exception e) { Debug.LogWarning("[PainterIO] Skill progress load failed: " + e.Message); }
+            var oldIds = new List<string>();
             if (!string.IsNullOrEmpty(stored))
             {
-                string[] ids = stored.Split(',');
-                for (int k = 0; k < ids.Length; k++)
+                string[] entries = stored.Split(',');
+                for (int k = 0; k < entries.Length; k++)
                 {
-                    if (SkillTree.Find(ids[k]) != null) owned.Add(ids[k]);
+                    string entry = entries[k].Trim();
+                    if (entry.Length == 0) continue;
+                    int colon = entry.IndexOf(':');
+                    if (colon < 0)
+                    {
+                        oldIds.Add(entry);
+                        continue;
+                    }
+                    SkillNode node = SkillTree.Find(entry.Substring(0, colon));
+                    if (node == null || !int.TryParse(entry.Substring(colon + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int level)
+                        || level <= 0) continue;
+                    levels[node.Id] = Math.Min(node.MaxLevel, Math.Max(level, LevelOf(node)));
+                }
+            }
+            bool converted = oldIds.Count > 0;
+            if (converted)
+            {
+                // A save that fitted the credits still fits after the conversion (the bonus levels 2 and 3 cost 2 credits
+                // more than before: ConvertOldIds lowers them when needed); a save that did not fit (the campaign was
+                // reset) converts as it is and Sanitize drops everything, as before.
+                int budget = AffordableTotal - SkillTree.CostOf(levels);
+                Dictionary<string, int> fromOld = SkillTree.OldCostOf(oldIds) <= budget ? SkillTree.ConvertOldIds(oldIds, budget) : SkillTree.ConvertOldIds(oldIds);
+                foreach (KeyValuePair<string, int> kv in fromOld)
+                {
+                    levels.TryGetValue(kv.Key, out int have);
+                    levels[kv.Key] = Math.Max(have, kv.Value);
                 }
             }
             Sanitize();
-            return owned;
+            // The player's own key is rewritten only by the game itself (playing, not memory-only): an EditMode test or a
+            // probe that reads the real save never writes it. A test key is always rewritten (the tests check the format).
+            bool persist = storageKey != PrefsKey || (Application.isPlaying && !SaveData.MemoryOnly);
+            if (converted && persist)
+            {
+                Save();
+                Debug.Log("[PainterIO] Skill progress converted to levels: " + string.Join(",", oldIds) + " -> " + Serialize(levels));
+            }
+            return levels;
         }
 
         /// <summary>
-        /// Drops nodes whose prerequisites are missing, then everything when the nodes cost more than every credit the human
-        /// can spend (AffordableTotal: conquests, ad bonus credits, bonus level credits).
+        /// Drops (to level 0) the nodes whose prerequisites are missing, then every level when they cost more than every
+        /// credit the human can spend (AffordableTotal: conquests, ad bonus credits, bonus level credits).
         /// </summary>
         private static bool Sanitize()
         {
@@ -282,17 +356,17 @@ namespace PainterIO.Runtime
                 IReadOnlyList<SkillNode> nodes = SkillTree.Nodes;
                 for (int k = 0; k < nodes.Count; k++)
                 {
-                    if (owned.Contains(nodes[k].Id) && !SkillTree.PrerequisitesMet(nodes[k], owned))
+                    if (levels.ContainsKey(nodes[k].Id) && !SkillTree.PrerequisitesMet(nodes[k], levels))
                     {
-                        owned.Remove(nodes[k].Id);
+                        levels.Remove(nodes[k].Id);
                         removed = true;
                         changed = true;
                     }
                 }
             }
-            if (SkillTree.CostOf(owned) > AffordableTotal && owned.Count > 0)
+            if (SkillTree.CostOf(levels) > AffordableTotal && levels.Count > 0)
             {
-                owned.Clear();
+                levels.Clear();
                 changed = true;
             }
             return changed;
@@ -322,7 +396,7 @@ namespace PainterIO.Runtime
         {
             if (bonus == null) return;
             var entries = new List<string>();
-            foreach (KeyValuePair<string, int> kv in bonus) entries.Add(kv.Key + ":" + kv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            foreach (KeyValuePair<string, int> kv in bonus) entries.Add(kv.Key + ":" + kv.Value.ToString(CultureInfo.InvariantCulture));
             entries.Sort(string.CompareOrdinal);
             try
             {
@@ -339,15 +413,15 @@ namespace PainterIO.Runtime
         {
             // Nothing to do for the bonus credits: only the countries still conquered count (BonusCredits), so a campaign
             // reset takes them back and winning such a country again gives its bonus back.
-            if (owned != null && Sanitize()) Save();
+            if (levels != null && Sanitize()) Save();
             Changed?.Invoke();
         }
 
         private static void OnBonusLevelChanged()
         {
             // A credit bought with coins adds one; BonusLevelProgress.Reset (or a campaign back to 0 wins, which clears the
-            // bought credits) can take some back, so the owned nodes are checked again before the screens refresh.
-            if (owned != null && Sanitize()) Save();
+            // bought credits) can take some back, so the levels are checked again before the screens refresh.
+            if (levels != null && Sanitize()) Save();
             Changed?.Invoke();
         }
 
@@ -357,14 +431,27 @@ namespace PainterIO.Runtime
             Changed?.Invoke();
         }
 
+        /// <summary>The saved text of some levels: "nodeId:level" entries, sorted by id, comma separated.</summary>
+        public static string Serialize(IReadOnlyDictionary<string, int> nodeLevels)
+        {
+            var entries = new List<string>();
+            if (nodeLevels != null)
+            {
+                foreach (KeyValuePair<string, int> kv in nodeLevels)
+                {
+                    if (kv.Value > 0) entries.Add(kv.Key + ":" + kv.Value.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            entries.Sort(string.CompareOrdinal);
+            return string.Join(",", entries);
+        }
+
         private static void Save()
         {
-            if (owned == null) return;
-            var ids = new List<string>(owned);
-            ids.Sort(string.CompareOrdinal);
+            if (levels == null) return;
             try
             {
-                PlayerPrefs.SetString(storageKey, string.Join(",", ids));
+                PlayerPrefs.SetString(storageKey, Serialize(levels));
                 PlayerPrefs.Save();
             }
             catch (Exception e)

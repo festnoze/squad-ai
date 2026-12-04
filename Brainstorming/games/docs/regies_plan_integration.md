@@ -56,8 +56,9 @@ pour MAX restent vrais (meilleurs prix sur les pubs plein écran, annonceurs App
 |---|---|---|
 | Identifiant Android | `com.outofsight.game` | `com.painterio.game` |
 | Couche pub dans le jeu | Complète, avec une fausse pub de développement | Complète, avec une fausse pub de développement |
-| SDK publicitaire installé | Aucun | Aucun |
-| Adaptateur AdMob | **À écrire** | Écrit, jamais compilé (`Assets/Scripts/Adapters/AdMobAdProvider.cs`) |
+| SDK publicitaire installé | Aucun | Google Mobile Ads 11.7.0, installé le 2026-12-04 et chargé par Unity |
+| Adaptateur AdMob | **À écrire** | Écrit et compilé par Unity (`Assets/Scripts/Adapters/AdMobAdProvider.cs`), jamais exécuté sur un téléphone |
+| Bascule simulé / test / réel | Non (`provider` + `forceSimulated`) | Oui : clé `mode` de `ads.json` (`simulated`, `test`, `real`), réglée sur `test` |
 | Adaptateur AppLovin MAX | Écrit, jamais compilé (`Assets/Scripts/Adapters/ApplovinMaxAdProvider.cs`) | Interdit pour ce jeu |
 | Interstitiel | Fin de niveau, à partir du niveau 4, 1 fin sur 2, 120 s entre deux pubs | Sortie de l'écran de résultats, à partir de la 4e manche, 1 sur 2, 150 s |
 | Rewarded | Le code sait en afficher, aucun bouton ne l'utilise | Deux boutons : +1 crédit après une victoire, adversaires plus faciles après une défaite |

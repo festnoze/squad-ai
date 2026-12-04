@@ -1,9 +1,17 @@
-# Skill tree contract (rule v2.1)
+# Skill tree contract (rule v2.1, evolving skills since rule v2.13)
 
 Audience: the agents that implement the skill tree. This file and the code it names are binding; where an older document
 disagrees (docs/europe/skill-tree.json, ArtHandoff/SkillTree/HANDOFF.md, docs/powers_api.md), this one wins.
 
 ## 1. What the designer decided (2026-12-01)
+
+Rule v2.13 (2026-12-04, [EVOLVING_SKILLS.md](EVOLVING_SKILLS.md)) replaced the one node per level lines with EVOLVING
+nodes bought again and again: the node ids, costs and values quoted in this section and in sections 2.1 to 2.9 are those
+of their time (the old ids convert on load, section 2). Sections 2, 3, 5 and 6 describe the model as it is now; section
+2.10 the layout of the 19 node tree and section 7 the screen as it is now (the level badge, the crown of the evolving
+nodes, the picture by level, the line "current -> next", the card's separate refund button). In this section, read
+"node" as "level of a node" where it speaks of buying (a purchase buys one level) and "the refund button" as the card's
+refund of one level.
 
 - "Powers" are renamed "skills" ("compétences" in French) in every text the player sees. Code identifiers keep their
   names (`PowerSettings`, `PowerIds`, ...): no mass rename of classes.
@@ -23,7 +31,7 @@ disagrees (docs/europe/skill-tree.json, ArtHandoff/SkillTree/HANDOFF.md, docs/po
   spent on them (`SkillProgress.BotCredits`). In the runtime, every participant's `PlayerSkills` carries the human's four
   bonus values (`SkillTree.CopyShared`, or `BotSkillDraw.Skills(seed, index, SkillProgress.BotCredits, humanSkills)`), so
   the per-player simulation rule ("only a player that has the bonus picks it up") makes it a bonus for all. For a bot, a
-  prerequisite that is a shared node counts as met (KillShield behind `shield-1` stays reachable).
+  prerequisite that is a shared node counts as met (KillShield behind `shield-1` stayed reachable; since rule v2.10 no node outside the Bonus branch needs a shared node).
 - AUTOMATIC DIFFICULTY (rule v2.2, designer request): while the skill tree is on, the bot difficulty is not the page's
   percentage but follows the campaign: `SkillProgress.AutoDifficulty` = conquered countries / (countries - 1), so 0 % on
   the first country and 100 % on the last (about 2.2 % per conquest). `PowerSettings.BotDifficulty()` returns it
@@ -81,32 +89,65 @@ disagrees (docs/europe/skill-tree.json, ArtHandoff/SkillTree/HANDOFF.md, docs/po
 
 ## 2. The tree (source of truth: `Assets/Scripts/Core/Skills/SkillTree.cs`)
 
-41 nodes, 194 credits, six branches (rule v2.8; 34 nodes, 157 credits before). The 46 countries give 138 credits, so the tree cannot be completed with the wins alone (bonus credits: one per rewarded ad after a victory; the bonus levels of docs/BONUS_LEVEL_PLAN.md are meant to add more). A node needs every node of `Requires`. Eleven nodes are purchasable from the start (the roots: conduction-1, bomb-1, awayspeed-1, propagation-1, spark-1, arc-1, borderride-1, shield-1, coalescence-1, selfcross-1, bridge-1).
+Rule v2.13 (evolving skills, the full specification is [EVOLVING_SKILLS.md](EVOLVING_SKILLS.md)): 19 nodes, seven
+branches. 15 EVOLVING nodes have a level from 0 (not bought) upward: each purchase raises the level by one for the same
+cost (the cost of its first level), and each value the node sets follows a law of the level. Designer decision
+2026-12-04: no safety stop unless the simulation imposes one; six evolving nodes have a stop ("MAX"), the nine others
+`SkillTree.NoStop` (999, a technical ceiling no campaign reaches; `SkillNode.HasStop` is false for them). 4 UNIQUE nodes
+are bought once. A prerequisite is met when the required node has level 1 or more. There is no total cost of the tree
+any more. The 46 countries give 138 credits (bonus credits: one per rewarded ad after a victory, and the credits bought
+with the coins of the bonus levels). Eleven nodes are purchasable from the start (conduction, awayspeed, propagation,
+spark, arc, borderride, bonus, killshield, coalescence, selfcross-1, bridge).
 
-| Branch | Skill (`SkillIds`) | Nodes: effect (cost) | Requires |
-|---|---|---|---|
-| Mobility | Conduction | conduction-1 x1.15 (3), -2 x1.30 (4), -3 x1.50 (6) | start |
-| Mobility | BoostBonus | boost-1 every 30 s for 3 s (3); boost-duration-2 5 s (3), -3 8 s (5); boost-rate-2 every 20 s (3) | conduction-1 |
-| Mobility | BombBonus (section 9) | bomb-1 every 30 s, radius 3 u (4); bomb-power-2 4.5 u (4), -3 6 u (6); bomb-rate-2 every 20 s (3) | start |
-| Mobility | AwaySpeed ("Vitesse hors domaine", rule v2.8) | awayspeed-1 x1.2 outside one's domain (3), -2 x1.5 (5), -3 x1.8 (8) | start |
-| Expansion | Propagation | propagation-1 1 ring / 10 s (5), -2 / 7 s (5), -3 / 5 s (6), propagation-rings-2 2 rings (9) | start (since 2026-12-03; it was coalescence-1) |
-| Expansion | Spark ("Étincelle", rule v2.8) | spark-1 the spark runs at x4 its owner's speed (2), -2 x3 (4), -3 x2 (6), -4 x1.5 (9) | start |
-| Clash | ArcReach | arc-1 x1.2 (3), -2 x1.5 (4), -3 x2.0 (6) | start |
-| Clash | KillInheritance | inheritance-1 100 % (7) | arc-1 |
-| Clash | KillSpeedBoost ("Élan") | killspeed-1 +10 % per kill, +30 % at most (4) | inheritance-1 |
-| Clash | BorderRide | borderride-1 x1.5 along the border (3), -2 x2.0 (5), -3 x3.0 (8) | start |
-| Protection | ShieldBonus | shield-1 every 30 s for 3 s (3); shield-duration-2 5 s (4), -3 7 s (5); shield-rate-2 every 20 s (3) | start |
-| Protection | KillShield ("Sang-froid") | killshield-1 3 s (4), -2 5 s (5) | shield-1 and inheritance-1 |
-| Consolidation | Coalescence | coalescence-1 holes under 8 u2 (3) | start |
-| Tactics | SelfCross | selfcross-1 (3) | start |
-| Tactics | Lasso | lasso-1 (7) | selfcross-1 |
-| Tactics | BridgeBand ("Pont élargi") | bridge-1 half width 1 u (4) | start |
-| Tactics | SeveredTerritory ("Conquête du terrain coupé"; constant `SkillIds.SeveredDomain`, id string kept for saved data) | severed-1 (7) | bridge-1 |
+| Branch | Node id | Skill (`SkillIds`) | Law of level n (n = 1, 2, 3, 4) | Cost per level | Stop | Requires |
+|---|---|---|---|---|---|---|
+| Mobility | `conduction` | Conduction ("Vitesse interne") | x(1 + 0.2 n): x1.2, x1.4, x1.6, x1.8 | 3 | 10 (x3) | start |
+| Mobility | `awayspeed` | AwaySpeed ("Vitesse externe") | x(1 + 0.2 n) outside one's domain | 3 | 10 (x3) | start |
+| Expansion | `propagation` | Propagation | one wave every 10 / (1 + 0.4 (n - 1)) s: 10, 7.1, 5.6, 4.5 s; one ring | 5 | none | start |
+| Expansion | `propagation-rings` | Propagation (same name and icon) | 1 + n rings per wave: 2, 3, 4, 5 | 9 | 20 (21 rings, technical) | propagation |
+| Expansion | `spark` | Spark ("Étincelle") | the spark runs at x(1 + 3 / n) its owner's speed: x4, x2.5, x2, x1.75 | 2 | none | start |
+| Clash | `arc` | ArcReach | x(1 + 0.25 n): x1.25, x1.5, x1.75, x2 | 3 | none | start |
+| Clash | `inheritance-1` (unique) | KillInheritance | 100 % | 7 | 1 | arc |
+| Clash | `killspeed` | KillSpeedBoost ("Élan") | +10 % per kill, ceiling +30 n %: +30, +60, +90, +120 % | 4 | 5 (+150 %) | inheritance-1 |
+| Clash | `borderride` | BorderRide | x(1 + 0.5 n) along the border: x1.5, x2, x2.5, x3 | 3 | 8 (x5) | start |
+| Bonus | `bonus` | FieldBonus ("Bonus") | level 1: the three bonuses appear (speed 3 s, shield 3 s, bomb radius 3 u); every bonus every 30 / (1 + 0.5 (n - 1)) s: 30, 20, 15, 12 s | 6 | none | start |
+| Bonus | `boost-duration` | BoostBonus ("Bonus de vitesse") | 3 + 2 n s: 5, 7, 9, 11 s | 3 | none | bonus |
+| Bonus | `shield-duration` | ShieldBonus ("Bonus bouclier") | 3 + 2 n s | 4 | none | bonus |
+| Bonus | `bomb-power` | BombBonus ("Bonus bombe", section 9) | radius 3 + 1.5 n u: 4.5, 6, 7.5, 9 u | 4 | none | bonus |
+| Protection | `killshield` | KillShield ("Sang-froid") | 1 + 2 n s: 3, 5, 7, 9 s | 4 | none | start |
+| Consolidation | `coalescence` | Coalescence | holes under 8 n u2: 8, 16, 24, 32 u2 | 3 | none | start |
+| Tactics | `selfcross-1` (unique) | SelfCross | on | 3 | 1 | start |
+| Tactics | `lasso-1` (unique) | Lasso | on | 7 | 1 | selfcross-1 |
+| Tactics | `bridge` | BridgeBand ("Pont élargi") | half width 0.5 + 0.5 n u: 1, 1.5, 2, 2.5 u | 4 | 20 (10.5 u, technical) | start |
+| Tactics | `severed-1` (unique) | SeveredTerritory ("Conquête du terrain coupé"; constant `SkillIds.SeveredDomain`) | on | 7 | 1 | bridge |
 
-Credits per branch: Mobility 60, Expansion 46, Clash 40, Protection 24, Consolidation 3, Tactics 21.
+The laws are a closed set, data of the table (`SkillLawKind`: Constant, Linear a + b n, Interval a / (1 + b (n - 1)),
+Approach a + b / n). The stops that remain are the ones the simulation imposes (EVOLVING_SKILLS section 4): the speed
+guard (conduction, awayspeed, killspeed: x3 x (1 + 1.5) x 1.3 (Boost) = 9.75 stays under `PowerSettings.MaxSpeedProduct`
+(9.8) and the Simulation's HeadGrace check, one more level of any of them would not), the border ride (lowered per player
+by `ResolvedPowers.CapSpeedFor` on top of that product, so a level beyond x5 would buy nothing), and two TECHNICAL stops
+on the cost of one tick (`SkillTree.PropagationRingsStop` 20: the cost of a growth grows with the rings; `SkillTree
+.BridgeStop` 20: the cost of a band grows with the square of its half width). The nine other evolving nodes have no stop
+(`SkillTree.NoStop`): checked up to it, nothing loops, floods or fails validation.
+
+- Buying (`SkillProgress.Buy`): prerequisites met, level under the stop, one level's cost within the credits; the level
+  goes up by one. Credits spent = the sum over the nodes of level x cost (`SkillTree.CostOf`).
+- Refund from a node (`SkillProgress.Refund(node)`): ONE level back, same cost back. Taking a node back to level 0 also
+  refunds every owned node that needs it, all its levels (`RefundSet`, `RefundCredits`, `RefundValue`). The global refund
+  (`SkillProgress.Refund()`) is unchanged.
+- Save: PlayerPrefs key `pio.skills.owned` (unchanged), entries `nodeId:level` sorted and comma separated
+  (`SkillProgress.Serialize`). A save of the old format (the owned node ids of rule v2.12) is converted on load by
+  `SkillTree.ConvertOldIds` (EVOLVING_SKILLS section 5: each node gets the highest owned level of its old ids; the older
+  ids `boost-1`, `shield-1`, `bomb-1`, `boost-rate-2`, `shield-rate-2`, `bomb-rate-2` map to `bonus-1` / `bonus-rate-2`
+  first) and written back in the new format (under the player's key only while the game plays and
+  `SaveData.MemoryOnly` is off; under a test key always). Every line spends less than before except the bonus: its old
+  level 2 cost 4 and a level of `bonus` costs 6, so when a save that fitted the credits no longer fits, the bonus levels
+  that cost more are lowered one at a time until it fits (`ConvertOldIds(ids, credits)`); a save that did not fit (the
+  campaign was reset) is dropped by the sanitizing as before.
 
 Branch colors (`SkillTreeArt.BranchColor`): Mobility blue #42C9FF, Expansion green #44E7AE, Clash gold #FFC64B,
-Protection violet #7F8CFF, Consolidation red #FF5468, Tactics orchid #E879F9.
+Protection violet #7F8CFF, Consolidation red #FF5468, Tactics orchid #E879F9, Bonus lime #B8F23A. Placement: sections
+2.4 and 2.5 (the order around the core is `SkillTreeLayout.Around`).
 
 ### 2.1 The compact tree (designer request 2026-12-03)
 
@@ -159,24 +200,239 @@ Protection violet #7F8CFF, Consolidation red #FF5468, Tactics orchid #E879F9.
   toward the side with fewer nodes (`CoreShift`; the left holds 26 nodes, the right 15) and its height is retried up to
   8 % higher or lower. Default scale on 1080 x 1920: 0.93 (1.0 before rule v2.8); 1080 x 2400: 1.0. The search result
   is cached per tree area for the session (`SkillTreeScreen.FitTree`).
-- Art: none yet for the seven new nodes. Expected files in `ArtHandoff/SkillTree/Icons/` then
-  `Assets/Resources/SkillTree/Icons/`: spark-1 to spark-4, away-speed-1 to away-speed-3 (`SkillTreeArt.NodeIconFile`;
-  `spark.png` and `away-speed.png` as skill icons are optional). Meanwhile the spark shows the drawing of the page's
-  spark speed and the away speed a drawn placeholder (`SkillTreeArt.AwaySpeedSprite`).
+- Art (delivered on 2026-12-03): one picture per level in `Assets/Resources/SkillTree/Icons/`, spark-1 to spark-4,
+  away-speed-1 to away-speed-3 and, for the inner speed (conduction-1 to -3), inner-speed-1 to inner-speed-3
+  (`SkillTreeArt.NodeIconFile`). They are made from `ArtHandoff/SkillTree/Icons/` spark-level-N.png,
+  external-speed-N.png and internal-speed-N.png: trimmed to the drawing (alpha above 40), centred in a square the
+  drawing fills to 86 % (80 % for the spark) and resized to 512 px. `spark.png` and `away-speed.png` as skill icons
+  stay optional. A missing file falls back to the drawing of the page's spark speed, to a drawn placeholder
+  (`SkillTreeArt.AwaySpeedSprite`) or, for the inner speed, to conduction.png.
 - Node cards: no demo clip exists for the two skills (`PowerDemos/Spark`, `PowerDemos/AwaySpeed`); the card shows none
   until one is captured.
 
+### 2.3 Violet and red swapped, the drag fixed (designer requests 2026-12-03, after testing on Windows)
+
+- Placement: Protection (violet) is now the side branch straight to the RIGHT of the core (shield-1 FirstRing from the
+  core; its three children in a column at the second ring; beyond it the line above the horizontal line goes on upward,
+  the one below downward, so the branch stays narrow), and Consolidation (red, Coalescence alone) takes the lower right
+  corner. Colours, node ids, costs and requirements are unchanged. The core starts centred and moves right only when
+  the crowded left side needs it (`SkillTreeLayout.LeftShares`: 0.5, then 0.58).
+- Measured: on 1080 x 1920 the core sits at 0.58 of the width (0.647 before) and the default scale is 0.90 (0.93
+  before); on 1080 x 2400 the core is centred (0.50) at 1.00 (unchanged); a 16:9 desktop window needs 0.78, so
+  `SkillTreeScreen.MinFit` is 0.75. Root connectors that graze another node: 2 on both phones (bomb-1 brushes
+  selfcross-1, arc-1 brushes borderride-1 on 1920; conduction-1 / awayspeed-1 and arc-1 / borderride-1 on 2400).
+- Drag (bug: a drag moved nothing on Windows): the left AND the right mouse button drag the tree, at every zoom; the
+  pan has a soft limit, the tree's bounds keep covering `SkillTreeView.KeepShare` (40 %) of the view on each axis, with no
+  snap back; the default view is the whole tree, centred (`SkillTreeView.CoverPan`). A right drag or right click never
+  selects; a left click (or a left press that moves less than the drag threshold) still opens the node's card. The
+  mouse wheel is the UI scroll event (`IScrollHandler` on the tree area, reached over a node too).
+- Cursors (Windows, `UiCursor`): the tree area carries a `UiCursorHint` (Pan on hover, PanGrab while pressed); a node is
+  a Button (the pointing hand); the header, the card and the popups are outside the hint.
+
+### 2.4 The tree is a tree (designer request 2026-12-03: much more spread out, rounded, inspired by nature)
+
+This section replaces the placement and the fit-to-screen rules of 2.1 to 2.3 (`LeftDrop`, `LeftShares`, `MinFit`,
+quadrants, "the whole tree on screen"). Node ids, costs, requirements, colours, the gestures and the cursors are
+unchanged.
+
+- Shape (`SkillTreeLayout`): the core emblem is the heart of a tree seen from the front. The branches (six then, seven
+  since section 2.5) follow each other around it, counter-clockwise from the foot (`SkillTreeLayout.Around`):
+  Consolidation (red) down right, Protection (violet) right, Expansion (green) up right, Mobility (blue) at the top,
+  Tactics (orchid) left, Clash (yellow) down left. The foot of the tree, straight under the core, stays free (`FootClear`).
+- Rings: a node's ring is its depth below the core in its branch; rings are `RingStep` (270) apart, the first one
+  `FirstRing` (340) from the core; every other node that hangs from the core starts half a ring further out with its
+  subtree (`Stagger`), so the first crown is two interleaved circles. (`Beside`, a node drawn next to its parent on
+  the same ring, is empty since rule v2.10.)
+- Angles: subtrees are packed side by side in polar coordinates, `Spacing` (235) apart at least between any two nodes,
+  a parent in the middle of its children; a node linked to another branch sits on the side that faces it. The tree
+  grows (every ring further out) until one turn holds it. Then the limbs bend upward (`Lift`), and every node sways
+  and wobbles a little from a hash of its id (`Sway`, `Wobble`): the picture is organic and always the same.
+- Measured outside Unity (the real `SkillTreeLayout` run in a console harness): content 2382 x 2365 units, growth
+  1.15, closest pair of nodes 216 (`MinSpacing` 205 is guaranteed; it was 150), nearest node 381 from the core (it was
+  215), first crown 560, no limb of the first crown through another node, 11 ms.
+- Connectors (`SkillTreeLimbs`, painted by `SkillTreeLiquid`): a limb leans outward and upward, is wider near the core
+  (`Width`: 1.45, 1.2, 1, 0.88 by ring) and thinner along its length (`SkillTreeCurve.Taper`); the limbs of one branch
+  leave the ring of the emblem from one point. The only link between two branches (kill shield from inheritance) hangs
+  around the core as a vine, through the foot of the tree (`Vine`). The trunk in pale wood this section first had
+  was removed (section 2.7).
+- View (`SkillTreeScreen.FitTree`, `OpeningScale`): the tree no longer depends on the screen and is larger than it.
+  The screen opens centred on the core emblem, at full size when the first crown fits the width of the tree area, else
+  smaller, never below `OpeningMin` (0.8): 0.84 on a 1080 wide phone. The player drags to the rest and zooms out to the
+  whole tree (0.45 on 1080 x 1920) or in to the close-up (2).
+- Cost to watch: the picture of the connectors is as large as the content (capped at 2048 pixels a side, about 4.2
+  million pixels, twice the compact tree); it is painted on a worker thread (1.3 s in a debug build on a desktop PC).
+
+### 2.5 The Bonus branch, inner and outer speed (rule v2.10, designer requests 2026-12-03)
+
+Designer requests: every field bonus is called a bonus ("bonus de vitesse", "bonus bouclier", "bonus bombe"), the
+bonuses have a sub-tree of their own, and their spawn rate is common. "The first milestone is the bonuses appearing;
+then it splits." The bomb is in the same lineage as the two other bonuses (second request, the same day: it first had
+an unlock node of its own, `bomb-1`).
+
+- Names on screen. In the tree: Conduction is "Vitesse interne" (EN "Inner speed"), AwaySpeed "Vitesse externe"
+  ("Outer speed") (`skilltree.skill.<Id>.name` in `SkillTreeTexts`; the skills page keeps "Conduction", the name of
+  the biome power). Everywhere (the rows of the skills page, so the tree too): "Bonus de vitesse" / "Speed bonus",
+  "Bonus bouclier" / "Shield bonus", "Bonus bombe" / "Bomb bonus"; the pickup toast says "Bonus de vitesse ! 3 s".
+  The ids (`SkillIds`, `PowerIds`, node ids) do not change.
+- A seventh branch, `SkillBranch.Bonus` (value 6, appended; `SkillTree.BranchCount` 7), lime #B8F23A. Its first node
+  `bonus-1` (skill `SkillIds.FieldBonus`, 6 credits, no prerequisite) makes the three bonuses appear for everyone: the
+  speed bonus and the shield bonus, 3 s each, the bomb bonus, radius 3 u, one of each every 30 s. Four lines of two
+  nodes fork from it: `boost-duration-2`, `-3` (a longer speed bonus), `shield-duration-2`, `-3` (a longer shield
+  bonus), `bomb-power-2`, `-3` (a wider explosion), `bonus-rate-2`, `-3` (every bonus every 20 s, then 15 s).
+- The common rate: `SkillParam.BonusSpawnInterval` (appended, value 22) sets `BoostSpawnInterval`,
+  `ShieldSpawnInterval` and `BombSpawnInterval` of `PlayerSkills` at once (no new field, the simulation is untouched).
+  `BoostSpawnInterval`, `ShieldSpawnInterval` and `BombSpawnInterval` stay in `SkillParam` but no node sets them alone.
+- Removed nodes: `boost-1`, `shield-1`, `bomb-1` (now `bonus-1`), `boost-rate-2`, `shield-rate-2`, `bomb-rate-2` (now
+  `bonus-rate-2`). `SkillProgress` maps a saved purchase of them when it loads; its usual sanitizing then applies.
+  Costs: the branch costs 43 (the three old lines cost 46), so the tree costs 191.
+- Shared nodes: `SkillTree.IsShared` is true for the four skills of the branch, and for them only. A bot never buys
+  them. The bots draw the same 29 nodes as before.
+- The kill shield is apart from the bonuses (third request of the day: the Bonus branch holds what appears on the
+  field, nothing else): `killshield-1` only needs `inheritance-1` (it needed the shield bonus too until then) and no
+  node outside the Bonus branch needs a bonus. Its branch, Protection (violet), grows from the core like any other:
+  the first node of a branch gets a limb from the core even when its only prerequisite is in another branch
+  (`SkillTreeScreen.AddLinks`), and the vine to the inheritance shows what it needs.
+- Mobility keeps the two speeds (29 credits), Protection the kill shield (9 credits).
+- Layout: `SkillTreeLayout.Around` is Consolidation, Protection, Bonus, Expansion, Mobility, Tactics, Clash (the Bonus
+  branch on the right, above Protection). Measured outside Unity: content
+  2192 x 2536 units, growth 1.09, closest pair of nodes 218, nearest node 358 from the core, first crown 531, opening
+  scale 0.88 on a 1080 wide phone, 42 curves.
+- Art: no picture yet for the first node and the rate nodes ("bonus.png" is expected; a drawn placeholder shows,
+  `SkillTreeArt.BonusSprite`). A rate node shows its picture twice once the file exists (`NodeIconCopies`). The bomb
+  alone ("bomb.png") is no longer the picture of a node: the two radius nodes show the blasts.
+
+### 2.6 Showing or hiding the locked nodes (designer request 2026-12-03)
+
+A button in the first row of the header, right of the title (`SkillTreeScreen.LockedButton`), shows or hides the
+locked nodes; its text says what a tap does ("Cacher les nœuds verrouillés" / "Montrer les nœuds verrouillés"). The
+choice is saved (`SaveData.SkillTreeShowLocked`, default: shown). Hidden, a node is drawn only when it is owned or when
+its prerequisites are owned (`SkillTreeScreen.NodeShown`): each line shows as far as its first node for sale, with its
+connectors and rims; the layout does not change, so nothing moves when a node appears.
+
+### 2.7 No trunk, only branches (designer request 2026-12-03)
+
+The trunk and its two roots of section 2.4 are gone: on screen they read as a branch linked to nothing. The tree is the
+core emblem and its branches. Nothing moves: the nodes keep their places and the foot of the tree stays free
+(`SkillTreeLayout.FootClear`, the former `TrunkClear`), where the vine between two branches hangs.
+
+### 2.8 Violet before red, a larger medallion (designer request 2026-12-03)
+
+- Order: `SkillTreeLayout.Around` is now Protection, Consolidation, Bonus, Expansion, Mobility, Tactics, Clash. The
+  violet branch (the kill shield) and the yellow one (Clash) sit on each side of the foot, so the vine from
+  inheritance-1 to killshield-1 hangs under the core and crosses no branch (it crossed the red branch while that one
+  sat between them). This replaces the order given in sections 2.4 and 2.5. Measured outside Unity: content
+  2139 x 2417 units, growth 1.049, closest pair of nodes 219.5 (selfcross-1 / bridge-1), nearest node 342.5 from the
+  core, first crown 512, opening scale 0.906 on a 1080 wide screen, no stem crossing.
+- Medallion (2026-12-04): the picture of the core breathes between 1.15 and 1.4 times `SkillTreeScreen.CoreSize`
+  (`CoreArtScaleMin`, `CoreArtScaleMax`: 258 to 314 units; its rectangle is the middle, `CoreArtScale` = 1.275; it was a
+  fixed 1.5 on 2026-12-03). It overflows the ring of the core (radius 122) and covers the start of the limbs; the
+  nodes are drawn over it. `CoreSize`, the ring and the layout are unchanged.
+- The view opens centred on the core and does not show the whole tree: this is intended (the player pans and zooms).
+  Superseded by rule v2.13 (section 2.10): the 19 node tree fits a portrait phone, the screen opens on all of it.
+- Breath: the medallion picture zooms in and out like a breath (`SkillTreeScreen.Breath`, `CoreArtScaleAt`): from 1.15
+  to 1.4 (`BreathAmount`, about 10 % each way around the middle; 5 % around 1.5 before 2026-12-04), one breath every
+  4.2 s (`BreathSeconds`), a shorter inhale (42 %) than exhale, eased at both ends; the glow of the core swells with
+  it. The ring and the connectors stay still.
+- Hover (2026-12-04): the node under the pointer, or the one whose card is open, grows by 14 %
+  (`SkillTreeNodeView.HoverZoom`), eased over 0.22 s both ways (`SkillTreeScreen.HighlightedNode`). The tooltip eases
+  in over `TooltipFade` = 0.24 s (0.1 s and linear before): a smooth step on its opacity, while it grows from 88 % of
+  its size and rises 12 units into place (`TooltipEase`, `TooltipStartScale`, `TooltipRise`); the 0.5 s delay is unchanged.
+- Tooltip look (2026-12-04): a framed plaque instead of a pill: a soft shadow, a frame in the colour of the node's
+  branch (grey for a locked node), a dark body with a thin inner line, and a pointer toward the node. Two lines: the
+  name of the skill, then the node's state and, while it is not owned, its price (`SkillTreeScreen.TooltipDetail`:
+  "Disponible · 4 crédits"). It sits above the node, below it when there is no room or when it would cover the branch
+  being revealed.
+- Locked nodes (2026-12-04): hidden by default (`SaveData.SkillTreeShowLocked` defaults to false; a value the player
+  already saved is kept). The button reads "Montrer tous" / "Show all" and "Cacher verrouillés" / "Hide locked".
+- Reveal (2026-12-04): while the locked nodes are hidden, resting the pointer 0.15 s on a node for sale (state
+  Available), or opening its card (a tap on a phone), shows the locked nodes that follow it in its branch, with their
+  connectors (`SkillTreeScreen.RevealAnchor`, `RevealedNodes`); they grow into place (`SkillTreeNodeView.Appear`). They
+  stay while the pointer is on that node or on one of them (their tooltip and card work), and 0.45 s after it left
+  (`RevealDelay`, `RevealLinger`). Links to another branch are not followed.
+
+### 2.9 A portrait tree, a style per branch (2026-12-04, designer requests)
+
+These points override the sections above where they disagree.
+
+- No link between two branches: `killshield-1` needs nothing any more (it needed `inheritance-1`; the link was of no use
+  to the rule: the kill shield does not depend on the inheritance). Eleven nodes can be bought from the start. No vine
+  is drawn (`SkillTreeLimbs.Vine` stays for a future link).
+- Shape: a portrait rectangle for a phone held upright. `SkillTreeLayout.Around` = Bonus, Protection, Consolidation,
+  Expansion, Mobility, Tactics, Clash; the tree is turned so that the branches of `RightSide` (Protection,
+  Consolidation) and of `LeftSide` (Tactics) face each other, level with the core. The bonuses hang down right, Clash
+  down left, Expansion and Mobility grow up. The limbs bend toward the vertical in both halves (`Lift`) and a node is
+  further from the core the nearer it is to the vertical (`Tall` = 0.1). Measured outside Unity: content 1847 x 2891
+  units (2139 x 2417 before), growth 1.113, closest pair of nodes 220.4, nearest node 348 from the core, opening scale
+  0.856 on a 1080 wide screen, no stem crossing. Rule v2.13 changed the order, the side groups, `Tall` and the opening
+  view for the 19 node tree: section 2.10.
+- No pearl on the limbs any more.
+- A style per branch (`SkillTreeLimbStyle`, `SkillTreeLimbs.StyleOf`), drawn by `SkillTreeLiquid` along the middle of each
+  limb (it fades into a plain tube where the limb meets a node): Mobility Sleek (thins to a point, a thin streak
+  beside it), Expansion Vine (a winding stem with leaves), Clash Thorn (a zigzag blade with thorns), Tactics Braid (two
+  twisted strands), Protection Plates (a tube cut by grooves), Bonus Rails (two rails joined by rungs), Consolidation
+  Drop (thick in its middle). A locked limb keeps its style, in grey.
+- Weight of a branch: the limb that leaves the core is `SkillTreeLimbs.TrunkScale(skills)` times the usual width, from
+  0.8 for a single skill to 1.84 for the nine of the Bonus limb (`SkillTreeScreen.SkillsFrom`). Rule v2.13: a limb
+  carries 1 to 4 nodes, `TrunkPerSkill` is 0.22 (it was 0.13): 0.8, 1.02, 1.24, 1.46.
+- Order of appearance: a node that appears (a revealed branch, "Montrer tous", a node that becomes available) waits for
+  the picture that holds its connector, then grows in: the limbs first, then the icons (`SkillTreeScreen.SetShown`,
+  `AppearsAfterLinks`). Hiding is unchanged: the icons go at once, the limbs with the next picture. Painting the
+  picture took about 0.8 to 1.3 s in the off-Unity harness: that is the delay before a revealed branch shows.
+- Hover zoom: 30 % (`SkillTreeNodeView.HoverZoom`; 14 % for a few hours).
+- Art of 2026-12-04: `bonus-1`, `bonus-rate-2`, `bonus-rate-3` (from bonus-apparition.png, bonus-frequence-1.png and
+  bonus-frequence-2.png, trimmed and resized to 512 px like the others). The two rate nodes show one picture (they
+  showed the bonus picture twice); the Bonus skill's own icon is `bonus-1`.
+
 Without `selfcross-1` a participant that crosses its own exposed trail is eliminated (the classic rule of the genre).
+
+### 2.10 The 19 node tree on screen (rule v2.13, 2026-12-04)
+
+These points override sections 2.4 to 2.9 where they disagree. The portrait rules of 2.9 hold again on 19 nodes: taller
+than wide, few branches sideways, the large branches up and down, the bonuses toward the bottom right, the coalescence
+and the kill shield on the right side, a style per branch, the base limb thicker the more nodes it carries.
+
+- Order and sides (`SkillTreeLayout.Around`, `RightSide`, `LeftSide`): Bonus, Protection, Consolidation, Expansion,
+  Tactics, Mobility, Clash, counter-clockwise from the foot. Tactics has 4 nodes now (two lines of two) and grows up
+  left; Mobility (its two speeds, two roots) is the small branch of the LEFT side (it was Tactics). So: Mobility on the
+  left, Protection and Consolidation on the right, Expansion up right, Tactics up left, Clash down left, Bonus down
+  right. `Direction`: Mobility (-1, 0) and a side branch, Tactics (-1, 1).
+- Within a branch above or under the core, the larger trees go nearer the vertical (`SkillTreeLayout.Toward`: the arc
+  line nearer than the border ride, the Propagation line nearer than the spark), so the deep lines grow up or down.
+- `Tall` = 0.05 and it only stretches (a node straight above or under the core sits 1.05 times its ring's radius away,
+  a node level with the core at its ring): a side node never comes nearer the core than its ring.
+- Of the two ways of staggering the first crown, the one whose nodes fit the smaller box of `PortraitAspect` (0.65)
+  wins (it was the smaller radius).
+- Measured outside Unity (the real `SkillTreeLayout`, `SkillTreeLimbs` and `SkillTreeLiquid`): content 1264 x 1992 units
+  (width over height 0.63; 1514 x 1485 on 19 nodes with the rules of 2.9), growth 1.094, closest pair of nodes 231
+  (propagation / spark), nearest node 371 from the core, no stem crossing, no crossing limb, 37.6 units at the closest
+  between two footprints (the crown lines of propagation and spark), 15.4 between two crown glows.
+- Opening view (`SkillTreeScreen.OpeningScale(viewWidth, viewHeight, content, zoom)`): the scale at which the whole tree
+  fits the tree area, never above 1, never below `OpeningMin` (0.8): 0.835 on 1080 x 1920 (tree area 1080 x 1664), 0.855
+  on 1080 x 2400. The whole tree is in view and centred when the screen opens; the player zooms in (up to 2) and pans.
+  The first crown rule (`CrownMargin`) is gone.
 
 ## 3. Core data (written, compiled)
 
 - `Core/Skills/PlayerSkills.cs`: the skills of one participant (`None`, `FromGlobal(config)`, `Has*` helpers).
-- `Core/Skills/SkillTree.cs`: `Nodes`, `Find`, `PrerequisitesMet`, `CostOf`, `Resolve(owned) -> PlayerSkills`, `LevelOf`,
-  `CreditsPerWin`, `BranchCount` (6), `SkillNode.BotUsable`.
-- `Core/Skills/BotSkillDraw.cs`: `Draw(roundSeed, playerIndex, humanCreditsEarned)`, `Skills(...)`, `FavouriteBranch(...)`,
-  `Weight(node, favourite)` (Consolidation and Tactics count as Expansion);
+- `Core/Skills/SkillTree.cs` (rule v2.13): the state of a participant is a level per node id,
+  `IReadOnlyDictionary<string, int>` (a missing id is level 0). `Nodes`, `Find`, `LevelOf(node | id, levels)` (clamped to
+  0 .. `MaxLevel`), `PrerequisitesMet(node, levels)`, `CanRaise(node, levels)` (prerequisites met and under the stop),
+  `CostOf(levels)`, `SharedCostOf(levels)`, `Resolve(levels) -> PlayerSkills`, `IsShared(skill)`, `CopyShared`,
+  `TryMapOldId`, `OldCostOf`, `ConvertOldIds(oldIds[, credits])`, `CreditsPerWin`, `BranchCount` (7), `NoStop` (999: the
+  `MaxLevel` of an evolving node without a safety stop, finite so `MaxLevel + n` and `MaxLevel x Cost` never overflow),
+  `PropagationRingsStop` (20) and `BridgeStop` (20), the two technical stops.
+  `SkillNode`: `Id`, `Branch`, `Skill`, `Kind` (`SkillNodeKind.Unique` / `Evolving`), `Cost` (per level), `MaxLevel` (the
+  safety stop, 1 for a unique node, `NoStop` for an evolving node without a stop), `HasStop` (`MaxLevel < NoStop`),
+  `Requires`, `Laws` (`SkillLawEffect`: a `SkillParam` and a `SkillLaw`), `BotUsable`,
+  `EffectsAt(level)`, `ShownValueAt(level)` with `ShownKind` (`SkillValueKind`: Factor, Seconds, Interval, Count,
+  Distance, Area, Percent, None), `ShownParam`, `ShownBase` (the value at level 0), `IsAtStop(level)`,
+  `CostOfLevels(levels)`. `SkillBranch` and `SkillParam` values are never renumbered.
+- `Core/Skills/BotSkillDraw.cs`: `Draw(roundSeed, playerIndex, humanCreditsEarned)` (levels), `Skills(...)`,
+  `FavouriteBranch(...)`, `Weight(node, favourite)` (Consolidation and Tactics count as Expansion), `BotMayBuy(node)`;
   with a bot difficulty (real rounds): `BudgetShare(seed, index, d)`, `Budget(seed, index, botCredits, d)`,
-  `PurchaseOrder(seed, index)`, `Draw(seed, index, botCredits, d)`, `Skills(seed, index, botCredits, human, d)`.
+  `PurchaseOrder(seed, index[, credits])` (one entry per purchase, an evolving node's id repeats once per level; it ends
+  at the first purchase beyond `credits`, `PurchaseOrderCredits` = 184 by default),
+  `Draw(seed, index, botCredits, d)` (levels), `Skills(seed, index, botCredits, human, d)`.
 - `SimConfig.Skills` (`PlayerSkills[]`, null by default), `SkillsOf(i)`, `ContactRadiusOf(i)`, `HomeSpeedFactorOf(i)`;
   `Clone()` deep-copies it.
 
@@ -217,13 +473,30 @@ and stay sane. Every bot reads ITS OWN skills from `view.Config.Skills[myIndex]`
 speed, reach, kill rewards, lasso, self-crossing and bonus pickups (never chase a bonus it cannot pick up), and each
 ENEMY's own values when it estimates a threat (`Config.ContactRadiusOf(enemy)`, the enemy's home speed, its shield).
 A bot without `SelfCross` must never cross its own exposed trail. The agent decides, by reading the AI, which nodes a bot
-cannot exploit and marks them with `HumanOnly(...)` in `SkillTree.cs` (the only edit allowed outside its files).
+cannot exploit and marks them `BotUsable = false` in `SkillTree.cs` (the only edit allowed outside its files; every node
+is bot usable today).
+
+Rule v2.13 (EVOLVING_SKILLS section 6): the draw keeps its budget rule and its weights. It spends the budget ONE PURCHASE
+at a time among what the bot can buy now: a unique node it does not own or the next level of an evolving node under its
+safety stop (`BotMayBuy`: never a shared node; a shared prerequisite counts as met), the cost of one level within what is
+left, a purchase of the favourite branch 4 times more likely. The result is a level per node id. `PurchaseOrder` is the
+sequence of purchases; its draws do not depend on the budget, so a higher difficulty never gives a lower level of any
+node. Deterministic for a seed and an index. Since 2026-12-04 (most stops removed) the whole sequence would hold about
+5000 purchases, so it ends where its credits end (`PurchaseOrder(seed, index, credits)`; the real round's draw passes its
+budget, the overload without credits covers `PurchaseOrderCredits` = 184, every campaign budget): the order for fewer
+credits is a prefix of the order for more. Up to the first purchase that brings a node to a stop it had before, the order
+is the one of before; after it the node stays a candidate, so the following draws differ (measured, 1200 bots of real
+rounds: all own exactly the levels of before up to 15 conquests, 94 % at 30 conquests, 65 % and 62 % at 45 and 46).
 
 ## 6. Runtime (agent runtime-game)
 
-- `Runtime/Game/SkillProgress.cs` (written): `TreeOn`, `BiomeMixOn`, `CreditsEarned`, `CreditsSpent`, `Credits`, `Owns`,
-  `StateOf`, `CanBuy`, `Buy`, `Refund`, `LevelOf`, `HumanSkills()`, `OwnedIds`, `Changed`. Credits are derived from the
-  campaign (3 x conquered countries), nothing to award.
+- `Runtime/Game/SkillProgress.cs` (rule v2.13, levels): `TreeOn`, `BiomeMixOn`, `CreditsEarned`, `CreditsSpent` (sum of
+  level x cost), `Credits`, `BotCredits`, `NodeLevels` (the levels, read only), `LevelOf(node | id)`, `Owns(id)` (level
+  1 or more), `IsAtStop(node)`, `StateOf` (Locked: a prerequisite missing; Available: level 0; Owned: level 1 or more),
+  `CanBuy` (prerequisites met, under the stop, one level affordable: an owned evolving node can be bought again), `Buy`
+  (one level), `Refund()` (everything), `Refund(node)` (one level; at level 1 the dependents too), `RefundSet`,
+  `RefundCredits(member, refunded)`, `RefundValue`, `HumanSkills()`, `Serialize`, `StorageKey` (tests), `Changed`.
+  Credits are derived from the campaign (3 x conquered countries), nothing to award. Save format and conversion: section 2.
 - Tree mode on: `GameSession.RoundConfig` / `CreateRound` build `config.Skills` (human: `SkillProgress.HumanSkills()`;
   each bot: `BotSkillDraw.Skills(seed, index, SkillProgress.BotCredits, humanSkills)`, which also copies the human's
   shared bonus values; in the attract match every player is drawn this way), `config.Traits` carries no skill trait and
@@ -235,38 +508,83 @@ cannot exploit and marks them with `HumanOnly(...)` in `SkillTree.cs` (the only 
   and English, name and description texts of `KillSpeedBoost` ("Élan" / "Momentum") and `KillShield` ("Sang-froid" /
   "Cold blood") under the keys `power.<Id>.name` and `power.<Id>.desc`.
 - Biome mix: `GameSession` exposes the character biome of each player (the round's biome for the human and when the
-  option is off; a seeded draw among the three biomes for each bot when on); `PearlView` uses it for the portrait, the
+  option is off; a seeded draw among the five biomes for each bot when on; three until Air and Virus were
+  added on 2026-12-03); `PearlView` uses it for the portrait, the
   face and the recolor rules.
 
 ## 7. Screen (agent ui-tree)
 
-- A full screen `SkillTreeScreen`, opened from a new home screen button and after every counted victory (before going back
+Rule v2.13 (evolving skills, EVOLVING_SKILLS section 7), as implemented on 2026-12-04. The layout: section 2.10.
+
+- A full screen `SkillTreeScreen`, opened from the home screen button and after every counted victory (before going back
   to the country screen), responsive (portrait phones first, any aspect), built in code like the other screens (`UiKit`).
-- The core emblem in the centre, six colored branches (four toward the corners, Consolidation to the right, Tactics to the left), one round
-  node per `SkillNode` laid out from the tree structure (not from fixed pixel positions), connectors between a node and
-  its prerequisites, the credits available always visible. Pan and zoom: section 2.1.
-- Node states: owned (bright, branch color), available (normal; highlighted when affordable), locked (greyed). Every node
-  can be tapped in every state.
-- A tap opens a card: the skill name, its description in the current language, the level's values, the demo video of
-  that skill when one exists (as the info button of the skills page does), a Buy button with the cost (enabled only when
-  `SkillProgress.CanBuy(node)`) and a Close button. Buying updates credits, nodes and connectors at once.
-- The "Refund all" button ("Tout rembourser", with a confirmation) calls `SkillProgress.Refund()`.
-- Tooltip (2026-12-02): when the pointer stays 0.5 s on a node (a mouse hovering it, or a finger held on it; `UiHover`
-  on the node's tap area), a pill above the node shows the name of its skill only (`SkillTreeFormat.SkillName`, the same
-  name for every level of a skill). It goes below the node when there is no room above, stays inside the safe area,
-  leaves with the pointer, and never shows while the card or a confirmation is open.
-- Refund of ONE node (2026-12-02): on the card of an owned node the Buy button is a Refund button showing the node's
-  cost. `SkillProgress.RefundSet(node)` is the node plus every owned node that needs it, directly or through other
-  owned nodes (prerequisites of another branch included). When the set is the node alone it is refunded at once and the
-  card closes; otherwise `SkillTreeRefundDialog` opens over the card, lists the set with each cost, and offers Cancel
-  (back to the card) and Refund with the total (`SkillProgress.Refund(node)`, then the dialog and the card both close).
-- Art: copy what is used from `ArtHandoff/SkillTree/` into `Assets/Resources/SkillTree/` (icons trimmed to their drawing
-  and resized to 512 px squares, imported with the settings of the other icons' `.meta`). A missing icon must fall back
-  to a drawn placeholder, never to an exception. A node may show a picture of its own instead of its skill's
-  (`SkillTreeArt.NodeIconFile`, 2026-12-03): borderride-1/2/3 `border-speed-1/2/3`; bomb-1 `bomb`; bomb-power-2
-  `bomb-blast-2`; bomb-power-3 `bomb-blast-3`; bomb-rate-2 `bomb` drawn twice ("more bombs", `NodeIconCopies`).
-  Skill icons: SeveredTerritory `severed-capture` (severed-1), BridgeBand `bridge-band` (bridge-1). `bomb-blast-1` is
-  shipped but not used by a node yet.
+  Header: Back, the title, "Montrer tous" / "Cacher verrouillés", the credits and coins, CONVERTIR, "Tout rembourser"
+  (with a confirmation, `SkillProgress.Refund()`).
+- The core emblem (the breathing medallion) and the 19 nodes laid out from the tree structure (`SkillTreeLayout`, not
+  from fixed pixel positions), the limbs painted in one picture (`SkillTreeLiquid`, a style per branch). The screen
+  opens on the whole tree (0.835 on 1080 x 1920); pan and zoom: sections 2.1 and 2.3.
+- Two looks of node (`SkillTreeNodeView`): a UNIQUE node (selfcross-1, lasso-1, severed-1, inheritance-1) is a ring of
+  `BigSize` (132) in the branch colour; an EVOLVING node is `EvolvingScale` (1.12) times larger and wears a scalloped
+  gold CROWN that is its level gauge (design B5, `SkillTreeCrown`): a closed wavy line at 1.22 x the node radius,
+  undulation 0.055 x the radius, 15 scallops (the first starting at the top, clockwise), divided into 5 equal parts of 3
+  scallops. Level 1 lights the first fifth, level 2 two fifths, ... level 5 the whole crown; beyond level 5 it stays full
+  (the badge carries the exact level); at the node's safety stop it is full whatever the stop (a rule for a stop under
+  level 5, which no node has since 2026-12-04). Unlit (designer request 2026-12-04: clearly visible on the dark tree): a
+  pale champagne metal line (`UnlitColor` #CDC6B4, `UnlitWidth` 0.06 x the radius, about 3.7 px at the opening scale)
+  over a thin dark under-stroke (`UnlitStroke` #16100A at 70 %, `UnlitStrokeWidth` 0.095 x the radius) so it also reads
+  over a bright limb, no glow; it was a thin dim bronze line (#7E6234, 0.05). Lit: saturated gold (#FFC846, `GoldWidth`
+  0.1 x the radius, it was 0.07) with a soft gold glow (an alpha gradient in the mesh, 0.11 + 0.13 x the radius) and a
+  pale highlight (#FFF0AA, 0.03 x the radius) along its middle. Empty and filled differ by hue (pale metal against gold),
+  width (0.06 against 0.1) and glow (none against a halo). The colours are the same on every branch. The crown is one
+  mesh generated in code (no texture), rebuilt only when the lit share or the tint changes; it scales with the node
+  (hover zoom, appear animation), hides with it, and is dimmed on a locked node. Footprint: the crown's line reaches
+  1.325 x the node radius (98 units), its glow 1.46 (108).
+- States: owned (bright ring, glow), available (normal; pulsing glow and saffron price when affordable), locked (grey
+  ring, dimmed icon, padlock). An owned UNIQUE node shows a check mark at the lower right. An evolving node of level 1 or
+  more shows a LEVEL BADGE in place of the check mark, on its crown at the lower right (`BadgeText`: the level, "MAX" at
+  its safety stop; a navy edged pill in the lightened branch colour, font 34, about 28 px at the opening scale). An
+  owned evolving node whose next level is affordable keeps its owned look and shows the affordable language too (the
+  pulsing glow and the saffron price of a level, on the bottom of its crown, just under the badge). Every node can be
+  tapped in every state; the badge and the crown never take a tap.
+- Picture by level (`SkillTreeArt.NodeIconFile(node, level)`, `LevelPictures`): level 0 and 1 the first picture of its
+  line, level 2 the second, the last one from its level on: conduction `inner-speed-1/2/3`, awayspeed
+  `away-speed-1/2/3`, borderride `border-speed-1/2/3`, spark `spark-1/2/3/4`, bomb-power `bomb-blast-1/2/3`, bonus
+  `bonus-1`, `bonus-rate-2`, `bonus-rate-3`; every other node its skill's single picture (SeveredTerritory
+  `severed-capture`, BridgeBand `bridge-band`, ...). A level bought or refunded swaps the texture of the node's icon:
+  nothing is rebuilt. A missing file falls back to the skill's picture, then to a drawn placeholder, never to an
+  exception.
+- Names: `SkillTreeFormat.NodeName` (`skilltree.node.<id>.name`, else the skill's name): the rings node is "Anneaux de
+  propagation" / "Propagation rings", so the two Propagation nodes read apart. Never "boost" in a player text.
+- Tooltip (0.5 s on a node, a framed plaque in the branch colour, section 2.8): the node's name, then
+  (`SkillTreeFormat.Detail`) for an evolving node "Niveau 2 · ×1,4 › ×1,6 · 3 crédits" ("Disponible · ×1 › ×1,2 · 3
+  crédits" at level 0, "Verrouillée · ..." when locked, "Niveau 10 · ×3 · MAX" at its stop), for a unique node its state
+  and its price while not owned ("Disponible · 3 crédits", "Acquise"). The UI font (Nunito) has no arrow glyph: the
+  texts use "›" (`skilltree.fmt.next`), the card draws an arrow (`SkillTreeArt.ArrowSprite`).
+- Values by kind (`SkillTreeFormat.ShownValue`, from `SkillNode.ShownKind`): Factor "×1,4", Interval "20 s" (its label
+  says "every"), Seconds "5 s", Count "3", Distance "4,5 u", Area "16 u²", Percent "+30 %"; French decimal comma. At
+  level 0 a factor or an interval of 0 (no spark, no propagation, no field bonus yet) shows the next value alone ("×4").
+  The high levels (no stop since 2026-12-04) keep two significant digits where the usual decimals would lose the value
+  (`SkillTreeFormat.DecimalsFor`): an interval under a second ("0,27 s", "0,025 s", never "0 s"), a spark close to x1
+  ("×1,033", never "×1"); every value of 0.1 or more (or a factor at least 0.1 away from x1) is written as before.
+- Card of an EVOLVING node (`SkillTreeCard`): its picture (of its level, with its crown), its name, "Branche · Niveau n"
+  (its state at level 0), the demo video when one exists, the description, a panel with the label of the shown value and
+  the line "current -> next" (current in light ink, a drawn arrow, the next in the branch colour; at the safety stop the
+  current value and a "MAX" pill), the node's other values in rows, the shared note of the bonuses, why it cannot be
+  bought. Buttons: the main button "Acheter" at level 0, "Améliorer" afterwards (EN "Buy", "Upgrade"), with the price of
+  one level and the credit token, the disabled look while it cannot be bought, hidden at the safety stop; under it
+  "Fermer" and, from level 1, a SEPARATE "Rembourser" button with the credits it gives back
+  (`SkillProgress.RefundValue`). The card stays open after a level bought or refunded at once.
+- Card of a UNIQUE node: as before rule v2.13: the values in rows, "Fermer" and one action button, "Acheter" while not
+  owned, "Rembourser" once owned; the card closes after either.
+- Refund of one level (`SkillProgress.RefundSet`): when it takes nothing else with it, it is done at once; when it takes
+  the node to level 0 and owned nodes need it, `SkillTreeRefundDialog` opens over the card, lists every node with the
+  credits each gives back (one level of the node, every level of the others) and offers Cancel (back to the card) and
+  Refund with the total (then the dialog and the card both close).
+- Locked nodes hidden by default ("Montrer tous" / "Cacher verrouillés"), the reveal of a lineage on hover or on the open
+  card, the limbs painted before the icons appear, the hover zoom (30 %): section 2.8 and 2.9, unchanged.
+- Art: what is used is copied from `ArtHandoff/SkillTree/` into `Assets/Resources/SkillTree/` (icons trimmed to their
+  drawing, 512 px squares). `ArtHandoff/SkillTree/skill-tree-layout.json` (schema 6) maps the 19 nodes: positions, kind,
+  cost, safety stop, requirements, pictures; the game never reads it.
 
 ## 8. Rules for every agent
 
@@ -282,6 +600,8 @@ from the bomb, every rival inside it is eliminated and the disc joins the picker
 
 ### 9.1 Tree and data (written, compiled: do not change the names)
 
+(Rule v2.13: the bomb radius is the evolving node `bomb-power`, section 2; the node ids below are history.)
+
 - `BonusType.Bomb = 2`, `BonusTypes.Count = 3`. `SimConfig.BombBonus` (`BonusSpec`: `Enabled`, `SpawnInterval`; `Duration`
   unused), `SimConfig.BombRadius` (default `TraitDefaults.BombRadius` = 3 u), `SimConfig.BonusOf(Bomb)`,
   `BonusesEnabled` counts it. Disabled by default: every earlier simulation is bit-identical (the Bomb slot is hashed
@@ -295,9 +615,15 @@ from the bomb, every rival inside it is eliminated and the disc joins the picker
   `EliminationCause.Bomb` (`Other` = the picker).
 - Tree: skill `SkillIds.BombBonus` ("BombBonus"), a SHARED skill like Boost and Shield (`SkillTree.IsShared`,
   `CopyShared`): what the human owns puts bombs on the field for everyone, with the same radius for whoever picks one
-  up; a bot never buys the nodes. Mobility branch, a root of its own beside the Boost (the quadrant where the tree still fits a phone screen with it; drawn at 1.0 since the compact tree of section 2.1): `bomb-1` (4 credits: one bomb every 30 s, radius 3 u),
-  `bomb-power-2` (4: radius 4.5 u), `bomb-power-3` (6: radius 6 u), `bomb-rate-2` (3: every 20 s). The tree is now
-  34 nodes, 157 credits. `SkillParam.BombRadius`, `SkillParam.BombSpawnInterval`.
+  up; a bot never buys the nodes. `SkillParam.BombRadius`, `SkillParam.BombSpawnInterval` (no node sets the latter
+  alone: the common `SkillParam.BonusSpawnInterval` does).
+- In the tree now (rule v2.13, section 2): level 1 of the evolving node `bonus` (Bonus branch, 6 credits a level) makes
+  the bomb appear with the two other field bonuses, radius 3 u, one every 30 s, and its next levels make every bonus
+  appear more often (30 / (1 + 0.5 (n - 1)) s, no stop since 2026-12-04); the evolving node `bomb-power` behind it widens
+  the radius, 3 + 1.5 n u (4.5, 6, 7.5, 9 u; 4 credits a level, no stop: the disc is clamped to the grid), and shows
+  `bomb-blast-1/2/3` by level. History: the bomb
+  first had an unlock node of its own in Mobility (`bomb-1`, `bomb-power-2`, `bomb-power-3`, `bomb-rate-2`, rule v2.5),
+  moved into the Bonus branch by rule v2.10 (`bonus-1`, `bomb-power-2/-3`, `bonus-rate-2`); those ids convert on load.
 
 ### 9.2 Simulation (agent core-sim)
 

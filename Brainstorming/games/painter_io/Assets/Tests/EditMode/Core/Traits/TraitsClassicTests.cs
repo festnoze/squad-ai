@@ -16,16 +16,18 @@ namespace PainterIO.Tests
         /// domain Neutral). Rule v1.5 changed every row whose round contains a split (all but seed 2). Rule v1.8 (contract
         /// 31): both older columns are read with SimConfig.SingleDomain = Off (bit-identical), and the last column is the
         /// default (single domain in every round type); it changed every row whose round contains a closure that would have
-        /// left a domain in pieces.
+        /// left a domain in pieces. Rule v2.14 (contract 7 step 4, 2026-12-04): the two older columns are also read with
+        /// SimConfig.EnteredHole = Off (bit-identical); the last column changed in the rows whose round has a return
+        /// through a hole of the returner's domain: seeds 2 (was 11D28CDBDE3CA24B) and 6 (was FF7592A9D3BA6EA5).
         /// </summary>
         private static readonly object[] Baselines =
         {
             new object[] { 1UL, 60, true, -1, 0x8CB763231AC73608UL, 0xC042710F17995DCBUL, 0x474509F44E0715B8UL },
-            new object[] { 2UL, 60, true, -1, 0x2D4E3923E8FC07DCUL, 0x2D4E3923E8FC07DCUL, 0x11D28CDBDE3CA24BUL },
+            new object[] { 2UL, 60, true, -1, 0x2D4E3923E8FC07DCUL, 0x2D4E3923E8FC07DCUL, 0x31500B2DD6B03108UL },
             new object[] { 3UL, 60, false, -1, 0x20109E29FF4E9FECUL, 0x48ED63A5F94CC15CUL, 0x55B09630D101DAF4UL },
             new object[] { 4UL, 60, true, 0, 0x99AEBACD711C7E8FUL, 0x972BDEB73EEDCAAFUL, 0x691C5A62A5A5EE35UL },
             new object[] { 5UL, 30, true, -1, 0xB7018354A8617813UL, 0x150EEF5F7D86D93EUL, 0x0728918E2CA26105UL },
-            new object[] { 6UL, 144, true, -1, 0x22707E7EDD9ED472UL, 0xEF0A76462F9F1006UL, 0xFF7592A9D3BA6EA5UL },
+            new object[] { 6UL, 144, true, -1, 0x22707E7EDD9ED472UL, 0xEF0A76462F9F1006UL, 0x4488CF636CAC2F1FUL },
             new object[] { 7UL, 60, false, 0, 0xE109EA10426D1F29UL, 0x3299BD126EBC01ACUL, 0x23FEE35F8C2E5E0DUL },
         };
 
@@ -39,7 +41,7 @@ namespace PainterIO.Tests
         internal const ulong ClassicSeed1V18 = 0x474509F44E0715B8UL;
 
         private static ulong Rolling(ulong seed, int rate, bool lasso, int human, RuleTraits traits,
-                                     SeveredDomainRule? severed = null, SingleDomainRule? domain = null)
+                                     SeveredDomainRule? severed = null, SingleDomainRule? domain = null, EnteredHoleRule? hole = null)
         {
             BotStyle[] styles = TraitTestKit.Lineup;
             var controllers = new IController[4];
@@ -49,6 +51,7 @@ namespace PainterIO.Tests
             if (traits != null) config.Traits = traits;
             if (severed.HasValue) config.SeveredDomain = severed.Value;
             if (domain.HasValue) config.SingleDomain = domain.Value;
+            if (hole.HasValue) config.EnteredHole = hole.Value;
             var sim = new Simulation(config, controllers, new SimSetup { HumanIndex = human });
             return TraitTestKit.RollingRoundHash(sim, 30, false);
         }
@@ -62,10 +65,10 @@ namespace PainterIO.Tests
             if (seed > 2UL) return;
 #endif
             Assert.AreEqual(preV15.ToString("X16"),
-                            Rolling(seed, rate, lasso, human, null, SeveredDomainRule.Off, SingleDomainRule.Off).ToString("X16"),
-                            "SeveredDomain = Off and SingleDomain = Off must reproduce the pre-trait (pre-v1.5) hash exactly");
-            Assert.AreEqual(v15.ToString("X16"), Rolling(seed, rate, lasso, human, null, null, SingleDomainRule.Off).ToString("X16"),
-                            "SingleDomain = Off must reproduce the rule v1.5 hash exactly");
+                            Rolling(seed, rate, lasso, human, null, SeveredDomainRule.Off, SingleDomainRule.Off, EnteredHoleRule.Off).ToString("X16"),
+                            "SeveredDomain = Off, SingleDomain = Off and EnteredHole = Off must reproduce the pre-trait (pre-v1.5) hash exactly");
+            Assert.AreEqual(v15.ToString("X16"), Rolling(seed, rate, lasso, human, null, null, SingleDomainRule.Off, EnteredHoleRule.Off).ToString("X16"),
+                            "SingleDomain = Off and EnteredHole = Off must reproduce the rule v1.5 hash exactly");
             Assert.AreEqual(expected.ToString("X16"), Rolling(seed, rate, lasso, human, null).ToString("X16"),
                             "default SimConfig (Traits = Classic, SeveredDomain = Neutral, SingleDomain = On)");
             Assert.AreEqual(expected.ToString("X16"), Rolling(seed, rate, lasso, human, RuleTraits.Parse("classic")).ToString("X16"),
@@ -83,10 +86,10 @@ namespace PainterIO.Tests
             Assert.AreEqual("", allOff.ToKey());
             Assert.AreEqual(ClassicSeed1V18.ToString("X16"), Rolling(1UL, 60, true, -1, allOff).ToString("X16"),
                             "a set whose traits are all disabled is bit-identical to classic");
-            Assert.AreEqual(ClassicSeed1.ToString("X16"), Rolling(1UL, 60, true, -1, allOff, null, SingleDomainRule.Off).ToString("X16"),
+            Assert.AreEqual(ClassicSeed1.ToString("X16"), Rolling(1UL, 60, true, -1, allOff, null, SingleDomainRule.Off, EnteredHoleRule.Off).ToString("X16"),
                             "and to the rule v1.5 round with SingleDomain = Off");
             Assert.AreEqual(0x8CB763231AC73608UL.ToString("X16"),
-                            Rolling(1UL, 60, true, -1, allOff, SeveredDomainRule.Off, SingleDomainRule.Off).ToString("X16"),
+                            Rolling(1UL, 60, true, -1, allOff, SeveredDomainRule.Off, SingleDomainRule.Off, EnteredHoleRule.Off).ToString("X16"),
                             "and to the pre-trait round with SeveredDomain = Off and SingleDomain = Off");
         }
 

@@ -327,17 +327,18 @@ namespace PainterIO.Tests
         [Test]
         public void V24_TreeNodesOfTheBridgeAndTheSeveredCapture()
         {
-            Assert.AreEqual(41, SkillTree.Nodes.Count, "rule v2.8 (SKILLS_CONTRACT 2): the bomb, spark and away speed nodes");
-            Assert.AreEqual(194, SkillTree.TotalCost);
-            SkillNode bridge = SkillTree.Find("bridge-1"), severed = SkillTree.Find("severed-1");
-            Assert.AreEqual(4, bridge.Cost);
+            Assert.AreEqual(19, SkillTree.Nodes.Count, "rule v2.13 (EVOLVING_SKILLS): one node per line");
+            SkillNode bridge = SkillTree.Find("bridge"), severed = SkillTree.Find("severed-1");
+            Assert.AreEqual(4, bridge.Cost, "per level");
+            Assert.IsTrue(bridge.IsEvolving);
             Assert.AreEqual(7, severed.Cost);
+            Assert.IsFalse(severed.IsEvolving);
             Assert.AreEqual(SkillIds.BridgeBand, bridge.Skill);
             Assert.AreEqual(SkillIds.SeveredDomain, severed.Skill);
-            PlayerSkills none = SkillTree.Resolve(new HashSet<string>());
+            PlayerSkills none = SkillTree.Resolve(new Dictionary<string, int>());
             Assert.IsFalse(none.SeveredCapture);
             Assert.AreEqual(0.0, none.BridgeHalfWidth);
-            PlayerSkills s = SkillTree.Resolve(new HashSet<string> { "bridge-1", "severed-1" });
+            PlayerSkills s = SkillTree.Resolve(new Dictionary<string, int> { { "bridge", 1 }, { "severed-1", 1 } });
             Assert.IsTrue(s.SeveredCapture);
             Assert.AreEqual(1.0, s.BridgeHalfWidth);
             Assert.IsNull(s.Validate());

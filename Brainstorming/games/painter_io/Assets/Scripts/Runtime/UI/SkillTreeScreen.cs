@@ -8,15 +8,22 @@
 // core for a node without any): bright when the node is owned (so both ends are), medium when it is available, faint
 // when it is locked. A tap on a node, whatever its state, opens its card (SkillTreeCard), where it is bought.
 //
-// Screen sizes: the layout is recomputed whenever the tree area changes, and the view is reset then (and each time the
-// screen opens): the whole tree, as large as fits (FitTree). Nodes never shrink below MinFit: when the area is still too
-// small the content becomes larger than the area. On screens where the canvas scale makes a node physically too small to
-// tap (a phone held in landscape), the whole tree is enlarged (TreeZoom).
+// The tree is a real tree (designer request 2026-12-03: much more spread out, rounded, inspired by nature): a round
+// crown of limbs around the core emblem, without a trunk (SkillTreeLayout, SkillTreeLimbs). Rule v2.13 (19 nodes, a
+// portrait tree of 1264 x 1992 units): the screen opens zoomed out on the whole tree when it fits the tree area at
+// OpeningMin or more (a 1080 x 1920 phone: 0.835), else at OpeningMin centred on the core (FitTree, OpeningScale); the
+// player zooms in and drags. The view is reset whenever the tree area changes and each time the screen opens. On screens
+// where the canvas scale makes a node physically too small to tap (a phone held in landscape), the whole tree is
+// enlarged (TreeZoom).
 //
-// Pan and zoom (designer request 2026-12-03, SkillTreeGestures / SkillTreeView): one finger or the left mouse button
-// drags the tree, a pinch or the mouse wheel zooms it (toward the fingers' middle or the cursor), between the scale where
-// the whole tree fits and a close-up; the pan is clamped so the tree never leaves the screen. A tap on a node still opens
-// its card. The header, the card, the tooltip and the popups are outside the tree's content: they never pan or zoom, and
+// Rule v2.13 (evolving skills, EVOLVING_SKILLS section 7): the nodes show their level badge and the picture of their
+// level (SkillTreeNodeView), the tooltip's second line reads "Niveau 2 · ×1,4 › ×1,6 · 3 crédits"
+// (SkillTreeFormat.Detail), and the card of an evolving node stays open after a level bought or refunded at once.
+//
+// Pan and zoom (designer request 2026-12-03, SkillTreeGestures / SkillTreeView): one finger or the left or right mouse
+// button drags the tree at every zoom, a pinch or the mouse wheel zooms it (toward the fingers' middle or the cursor),
+// between the scale where the whole tree fits and a close-up; the pan is free as long as the tree's bounds still cover
+// SkillTreeView.KeepShare of the view on each axis (no snap back). A tap or a left click on a node still opens its card. The header, the card, the tooltip and the popups are outside the tree's content: they never pan or zoom, and
 // no gesture acts while a popup or the card is open.
 //
 // Everything is redrawn at once on SkillProgress.Changed (purchase, refund, campaign change).
@@ -42,40 +49,60 @@ namespace PainterIO.Runtime
         public const float BottomMargin = 16f;
         /// <summary>Displayed size of the core emblem (the character inside the ring).</summary>
         public const float CoreSize = 224f;
+        /// <summary>
+        /// Designer request of 2026-12-04: the medallion picture breathes between CoreArtScaleMin and CoreArtScaleMax times
+        /// CoreSize (1.15 and 1.4; it was a fixed 1.5 with a breath of 5 %). It overflows its ring; the nodes and their
+        /// labels are drawn over it.
+        /// </summary>
+        public const float CoreArtScaleMin = 1.15f, CoreArtScaleMax = 1.4f;
+        /// <summary>The size of the medallion picture at the middle of a breath, in CoreSize (the size its rectangle is given).</summary>
+        public const float CoreArtScale = 0.5f * (CoreArtScaleMin + CoreArtScaleMax);
+        /// <summary>
+        /// The medallion breathes (designer request of 2026-12-03, a zoom in and out "like a breath"): its picture grows and
+        /// shrinks by BreathAmount around CoreArtScale (so from CoreArtScaleMin to CoreArtScaleMax), one breath every
+        /// BreathSeconds, the inhale taking BreathInhale of it.
+        /// </summary>
+        public const float BreathAmount = (CoreArtScaleMax - CoreArtScaleMin) / (CoreArtScaleMax + CoreArtScaleMin);
+        public const float BreathSeconds = 4.2f, BreathInhale = 0.42f;
         /// <summary>The ring around the core emblem: radius of the middle of its tube and half its width.</summary>
         public const float RingRadius = 122f, RingHalfWidth = 8f;
         /// <summary>Width of a connector along its middle part, by state, and how many times wider it is where it reaches a node.</summary>
         public const float LinkBright = 17f, LinkMedium = 15f, LinkFaint = 12f, LinkFlare = 1.7f;
         /// <summary>The rim of paint around a node: how far inside the node's edge its middle runs, and half its width.</summary>
         public const float RimInset = 2f, RimHalfWidth = 5f;
-        /// <summary>
-        /// Shape of a connector: how much it leans toward its branch's corner when it leaves and when it arrives (0: a
-        /// straight line), and the length of its Bezier handles as a share of the distance between its two ends.
-        /// </summary>
-        public const float LinkBend = 1.1f, LinkHandle = 0.42f;
-        /// <summary>Every connector is also a slight S: its two ends are turned by this angle (degrees), mirrored left and right.</summary>
-        public const float LinkWave = 13f;
         /// <summary>Extra length hidden at the end of a connector that reaches its node from below (the cost label hangs there).</summary>
         public const float CostTrim = 16f;
         /// <summary>A tap area is enlarged up to this many inches when the canvas scale makes it smaller, at most MaxZoom times.</summary>
         public const float MinTapInches = 0.3f;
         public const float MaxZoom = 2.5f;
         /// <summary>
-        /// A tree too large for the screen is drawn smaller, down to MinFit times its size, before it keeps that size and
-        /// gets larger than the screen (the player then zooms out or pans). The largest fitting size is searched by steps
-        /// of FitCoarseStep, then refined by steps of FitStep. The compact tree of 2026-12-03 fits portrait phones at 1;
-        /// MinFit stays 0.8 because a 16:9 desktop window (tree area 1920 x 824) needs exactly that.
+        /// The screen opens on as much of the tree as it can show (rule v2.13): at the scale where the whole tree fits the
+        /// tree area, never above full size and never below OpeningMin times it (OpeningScale). Before rule v2.13 it opened
+        /// on the first crown only (the 38 node tree could not fit).
         /// </summary>
-        public const float MinFit = 0.8f, FitStep = 0.01f, FitCoarseStep = 0.05f;
-        /// <summary>Attempts of SkillTreeLayout.Compute that only test a size (normal, then tight spacing).</summary>
-        public const int FitProbePasses = 2;
+        public const float OpeningMin = 0.8f;
         /// <summary>The background is drawn a little larger than the canvas, so it can be shifted under the core emblem.</summary>
         public const float BackgroundOverscan = 1.12f;
         /// <summary>
         /// The tooltip of a node (the name of its skill): shown once the pointer stayed this long on the node, its height,
-        /// its gap above the node's ring and its fade time.
+        /// its gap above the node's ring and its fade time. It eases in (designer request of 2026-12-04): its opacity
+        /// follows a smooth step of the fade, while it grows from TooltipStartScale to its size and rises TooltipRise
+        /// units into place.
         /// </summary>
-        public const float TooltipDelay = 0.5f, TooltipHeight = 64f, TooltipGap = 12f, TooltipFade = 0.1f;
+        public const float TooltipDelay = 0.5f, TooltipHeight = 104f, TooltipGap = 24f, TooltipFade = 0.24f;
+        public const float TooltipStartScale = 0.88f, TooltipRise = 12f;
+        /// <summary>
+        /// The tooltip is a framed plaque (designer request of 2026-12-04): corner radius, width of its frame (the colour
+        /// of the node's branch) and size of the pointer that sticks out toward the node. Under the name of the skill it
+        /// shows the node's state and, while it is not owned, its price.
+        /// </summary>
+        public const float TooltipRadius = 22f, TooltipFrameWidth = 4f, TooltipPointerSize = 30f;
+        /// <summary>
+        /// Designer request of 2026-12-04: while the locked nodes are hidden, resting the pointer RevealDelay on a node for
+        /// sale (or opening its card) shows the locked nodes that follow it in its branch; they stay while the pointer is on
+        /// that node or on one of them, and RevealLinger after it left.
+        /// </summary>
+        public const float RevealDelay = 0.15f, RevealLinger = 0.45f;
         /// <summary>
         /// Rule v2.7: the counters block of the header's second row (credits over coins): its centre below the safe top,
         /// its size (it ends exactly at HeaderHeight), its icon size and the font size of its two lines.
@@ -91,6 +118,8 @@ namespace PainterIO.Runtime
         public const float ShopDialogWidth = 1000f;
         public const float ShopWidth = 920f;
         public static readonly Vector2 ShopCloseSize = new Vector2(380f, 104f);
+        /// <summary>The button that shows or hides the locked nodes, in the first row of the header, right of the title.</summary>
+        public static readonly Vector2 LockedButtonSize = new Vector2(200f, 88f);
 
         private sealed class Link
         {
@@ -101,9 +130,9 @@ namespace PainterIO.Runtime
             public Color Color;
         }
 
-        private readonly Text title, backLabel, creditsText, refundLabel;
+        private readonly Text title, backLabel, creditsText, refundLabel, lockedLabel;
         private readonly RectTransform creditsPill;
-        private readonly Button refundButton;
+        private readonly Button refundButton, lockedButton;
         private readonly RawImage background;
         private readonly RectTransform viewport, content, core, emblem;
         private readonly Image coreGlow;
@@ -129,10 +158,20 @@ namespace PainterIO.Runtime
         private readonly Text refundTitle, refundWarning, refundConfirmLabel, refundCancelLabel;
         private readonly RectTransform tooltip;
         private readonly CanvasGroup tooltipGroup;
-        private readonly Text tooltipText;
+        private readonly Text tooltipText, tooltipDetail;
+        private readonly Image tooltipFrame, tooltipInner, tooltipPointerEdge;
+        private readonly RectTransform tooltipPointer;
+        // The locked nodes shown for a while: the rest of the branch of the node for sale under the pointer.
+        private readonly HashSet<string> revealed = new HashSet<string>(StringComparer.Ordinal);
+        private SkillNode revealAnchor;
+        private float revealLinger;
+        // Designer request of 2026-12-04: a node that appears waits for the picture that holds its connector (the limbs
+        // show first, then the icons). Hiding is unchanged: the node goes at once, its connector with the next picture.
+        private readonly HashSet<string> pendingAppear = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> paintingShown = new HashSet<string>(StringComparer.Ordinal);
         private SkillTreeNodeView hovered, tooltipNode;
         private float hoverTime, tooltipAlpha;
-        private int tooltipLanguage = -1;
+        private int tooltipLanguage = -1, tooltipStamp = -1;
 
         private SkillTreeLayoutResult layout;
         private Vector2 viewSeen = new Vector2(-1f, -1f);
@@ -183,6 +222,13 @@ namespace PainterIO.Runtime
             title.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             title.rectTransform.offsetMin = new Vector2(240f, -135f);
             title.rectTransform.offsetMax = new Vector2(-240f, -25f);
+            // Designer request 2026-12-03: show or hide the locked nodes (the mirror of Back, right of the title). Hidden,
+            // only the owned nodes and the nodes that can be bought next show, with their connectors.
+            lockedButton = UiKit.Btn(Safe, "Locked", LockedButtonSize, UiKit.PanelNavy, 40f, 26, UiKit.Light, ToggleLocked, out lockedLabel);
+            UiKit.Place((RectTransform)lockedButton.transform, UiKit.TopRight, new Vector2(-(24f + LockedButtonSize.x * 0.5f), -80f), LockedButtonSize);
+            SkillTreeCard.Fit(lockedLabel, 18, 26);
+            lockedLabel.rectTransform.offsetMin = new Vector2(12f, 6f);
+            lockedLabel.rectTransform.offsetMax = new Vector2(-12f, -6f);
 
             // Second row: the counters block (the credits available, always visible, and under them the coin wallet of
             // rule v2.7), CONVERTIR, and Refund. The two currencies keep their own icon and are named on screen
@@ -248,6 +294,12 @@ namespace PainterIO.Runtime
             UiKit.Place(content, UiKit.Center, Vector2.zero, new Vector2(UiKit.RefWidth, UiKit.RefHeight - HeaderHeight));
             gestures = hit.gameObject.AddComponent<SkillTreeGestures>();
             gestures.Initialize(viewport, () => GesturesBlocked, PanBy, OnGestureZoom, OnTreeTap, OnFling);
+            // Windows cursor (UiCursor): the open hand over the tree outside the nodes (a node is a Button: the pointing
+            // hand), the closed hand while it is dragged. The hint sits on the tree area only: the header, the card, the
+            // tooltip and the popups are outside it.
+            UiCursorHint cursorHint = hit.gameObject.AddComponent<UiCursorHint>();
+            cursorHint.Kind = UiCursorKind.Pan;
+            cursorHint.PressedKind = UiCursorKind.PanGrab;
 
             // The glow of the core first, then the paint (the connectors, the rims of the nodes and the ring of the core:
             // one picture, SkillTreeLiquid), then the emblem, then the nodes.
@@ -286,14 +338,40 @@ namespace PainterIO.Runtime
             tooltipGroup.alpha = 0f;
             tooltipGroup.blocksRaycasts = false;
             tooltipGroup.interactable = false;
-            Image tooltipEdge = UiKit.Rounded(tooltip, "Edge", UiKit.WithAlpha(UiKit.Light, 0.55f), TooltipHeight * 0.5f + 3f);
-            UiKit.Stretch(tooltipEdge.rectTransform);
-            tooltipEdge.rectTransform.offsetMin = new Vector2(-3f, -3f);
-            tooltipEdge.rectTransform.offsetMax = new Vector2(3f, 3f);
-            Image tooltipBg = UiKit.Rounded(tooltip, "Background", UiKit.Navy, TooltipHeight * 0.5f);
+            // A framed plaque (designer request of 2026-12-04): a soft shadow, a frame in the colour of the node's branch,
+            // a dark body with a thin inner line, and a pointer toward the node. Drawn back to front.
+            Image tooltipShadow = UiKit.Rounded(tooltip, "Shadow", new Color(0f, 0f, 0f, 0.4f), TooltipRadius + 8f);
+            UiKit.Stretch(tooltipShadow.rectTransform);
+            tooltipShadow.rectTransform.offsetMin = new Vector2(-7f, -14f);
+            tooltipShadow.rectTransform.offsetMax = new Vector2(7f, -2f);
+            tooltipFrame = UiKit.Rounded(tooltip, "Frame", UiKit.Light, TooltipRadius + TooltipFrameWidth);
+            UiKit.Stretch(tooltipFrame.rectTransform);
+            tooltipFrame.rectTransform.offsetMin = new Vector2(-TooltipFrameWidth, -TooltipFrameWidth);
+            tooltipFrame.rectTransform.offsetMax = new Vector2(TooltipFrameWidth, TooltipFrameWidth);
+            tooltipPointer = UiKit.Rect("Pointer", tooltip);
+            UiKit.Place(tooltipPointer, UiKit.Center, Vector2.zero, new Vector2(TooltipPointerSize, TooltipPointerSize));
+            tooltipPointer.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            tooltipPointerEdge = UiKit.Rounded(tooltipPointer, "Edge", UiKit.Light, 4f);
+            UiKit.Stretch(tooltipPointerEdge.rectTransform);
+            Image pointerFill = UiKit.Rounded(tooltipPointer, "Fill", UiKit.Navy, 3f);
+            UiKit.Stretch(pointerFill.rectTransform);
+            pointerFill.rectTransform.offsetMin = new Vector2(TooltipFrameWidth, TooltipFrameWidth);
+            pointerFill.rectTransform.offsetMax = new Vector2(-TooltipFrameWidth, -TooltipFrameWidth);
+            Image tooltipBg = UiKit.Rounded(tooltip, "Background", UiKit.Navy, TooltipRadius);
             UiKit.Stretch(tooltipBg.rectTransform);
-            tooltipText = UiKit.Label(tooltip, "Name", 38, UiKit.Light, TextAnchor.MiddleCenter, false);
-            UiKit.Stretch(tooltipText.rectTransform);
+            tooltipInner = UiKit.Rounded(tooltip, "Inner line", UiKit.WithAlpha(UiKit.Light, 0.3f), TooltipRadius - 5f);
+            UiKit.Stretch(tooltipInner.rectTransform);
+            tooltipInner.rectTransform.offsetMin = new Vector2(5f, 5f);
+            tooltipInner.rectTransform.offsetMax = new Vector2(-5f, -5f);
+            Image tooltipBody = UiKit.Rounded(tooltip, "Body", UiKit.PanelNavy, TooltipRadius - 7f);
+            UiKit.Stretch(tooltipBody.rectTransform);
+            tooltipBody.rectTransform.offsetMin = new Vector2(7f, 7f);
+            tooltipBody.rectTransform.offsetMax = new Vector2(-7f, -7f);
+            tooltipText = UiKit.Label(tooltip, "Name", 38, UiKit.Light, TextAnchor.MiddleCenter, true, true);
+            UiKit.Place(tooltipText.rectTransform, UiKit.Center, new Vector2(0f, 17f), new Vector2(600f, 50f));
+            tooltipDetail = UiKit.Label(tooltip, "Detail", 25, UiKit.Light, TextAnchor.MiddleCenter, false);
+            UiKit.Place(tooltipDetail.rectTransform, UiKit.Center, new Vector2(0f, -24f), new Vector2(600f, 34f));
+            foreach (Graphic g in tooltip.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
 
             card = new SkillTreeCard(Safe, OnBuy, OnRefundNode);
             nodeRefund = new SkillTreeRefundDialog(Safe, ConfirmNodeRefund);
@@ -413,6 +491,17 @@ namespace PainterIO.Runtime
         /// <summary>The name shown by the tooltip of the node under the pointer, null while no tooltip is shown.</summary>
         public string TooltipText => tooltipNode != null && tooltipAlpha > 0f ? tooltipText.text : null;
 
+        /// <summary>The node enlarged by the hover zoom (under the pointer, or its card open), null when none (tests).</summary>
+        public SkillTreeNodeView HighlightedNode
+        {
+            get
+            {
+                for (int k = 0; k < nodes.Count; k++)
+                    if (nodes[k].Highlighted) return nodes[k];
+                return null;
+            }
+        }
+
         /// <summary>The node views, in table order (tests, probes).</summary>
         public IReadOnlyList<SkillTreeNodeView> Nodes => nodes;
 
@@ -457,14 +546,17 @@ namespace PainterIO.Runtime
             ApplyView();
         }
 
-        /// <summary>Back to the default view: the default scale, centred on the core emblem as far as the clamp allows.</summary>
+        /// <summary>
+        /// Back to the default view: the default scale, centred on the core emblem as far as the whole tree stays in view
+        /// (SkillTreeView.CoverPan: a tree that fits the area is simply centred).
+        /// </summary>
         public void ResetView()
         {
             if (layout == null) return;
             viewScale = targetScale = defaultScale;
             flingVelocity = Vector2.zero;
             Vector2 coreFromCentre = (layout.Core - layout.ContentSize * 0.5f) * viewScale;
-            pan = -coreFromCentre;
+            pan = SkillTreeView.CoverPan(-coreFromCentre, layout.ContentSize, viewScale, viewport.rect.size);
             ApplyView();
         }
 
@@ -628,6 +720,7 @@ namespace PainterIO.Runtime
             title.text = Strings.Get("skilltree.title");
             backLabel.text = Strings.Get("skilltree.back");
             refundLabel.text = Strings.Get("skilltree.refund");
+            lockedLabel.text = Strings.Get(ShowLocked ? "skilltree.locked.hide" : "skilltree.locked.show");
             refundTitle.text = Strings.Get("skilltree.refund.title");
             refundWarning.text = Strings.Get("skilltree.refund.warning");
             refundConfirmLabel.text = Strings.Get("skilltree.refund.confirm");
@@ -705,9 +798,10 @@ namespace PainterIO.Runtime
             if (walletPulse > 0f) walletPulse = Mathf.Max(0f, walletPulse - dt / 0.4f);
             float ws = 1f + 0.14f * Mathf.Sin(walletPulse * Mathf.PI);
             walletPill.localScale = new Vector3(ws, ws, 1f);
-            float breath = 1f + 0.02f * Mathf.Sin(clock * 1.7f);
+            float breathing = Breath(clock);
+            float breath = CoreArtScaleAt(clock) / CoreArtScale;   // the picture's rectangle is CoreArtScale: 1.15 to 1.4 on screen
             emblem.localScale = new Vector3(breath, breath, 1f);   // the ring stays still: the connectors end on it
-            coreGlow.color = new Color(0.62f, 0.86f, 1f, 0.26f + 0.08f * Mathf.Sin(clock * 1.7f));
+            coreGlow.color = new Color(0.62f, 0.86f, 1f, 0.26f + 0.08f * breathing);   // the glow swells with the inhale
             TickTooltip(dt, safe);
         }
 
@@ -730,17 +824,34 @@ namespace PainterIO.Runtime
                 hoverTime = 0f;
             }
             else if (over != null) hoverTime += dt;
+            TickReveal(dt);
+            // The node under the pointer, or the one whose card is open, is enlarged smoothly (SkillTreeNodeView.HoverZoom).
+            SkillNode picked = CardOpen ? card.Node : null;
+            for (int k = 0; k < nodes.Count; k++) nodes[k].Highlighted = nodes[k] == hovered || (picked != null && nodes[k].Node == picked);
 
             bool show = hovered != null && hoverTime >= TooltipDelay;
-            if (show && (tooltipNode != hovered || tooltipLanguage != Strings.Language))
+            // Rule v2.13: the second line follows the node's level and state (a level bought under the pointer).
+            int stamp = hovered != null ? SkillProgress.LevelOf(hovered.Node) * 4 + (int)hovered.State : -1;
+            if (show && (tooltipNode != hovered || tooltipLanguage != Strings.Language || tooltipStamp != stamp))
             {
                 tooltipNode = hovered;
                 tooltipLanguage = Strings.Language;
-                tooltipText.text = SkillTreeFormat.SkillName(hovered.Node.Skill);
-                tooltip.sizeDelta = new Vector2(Mathf.Max(140f, tooltipText.preferredWidth + 60f), TooltipHeight);
+                tooltipStamp = stamp;
+                tooltipText.text = SkillTreeFormat.NodeName(hovered.Node);
+                tooltipDetail.text = TooltipDetail(hovered.Node, hovered.State);
+                Color tint = hovered.State == SkillState.Locked
+                    ? UiKit.Lighten(SkillTreeArt.LockedColor, 0.25f) : UiKit.Lighten(SkillTreeArt.BranchColor(hovered.Node.Branch), 0.18f);
+                tooltipFrame.color = tint;
+                tooltipPointerEdge.color = tint;
+                tooltipInner.color = UiKit.WithAlpha(tint, 0.42f);
+                tooltipDetail.color = UiKit.Lighten(tint, 0.25f);
+                tooltip.sizeDelta = new Vector2(Mathf.Max(220f, Mathf.Max(tooltipText.preferredWidth, tooltipDetail.preferredWidth) + 76f), TooltipHeight);
             }
             tooltipAlpha = Mathf.MoveTowards(tooltipAlpha, show ? 1f : 0f, dt / TooltipFade);
-            tooltipGroup.alpha = tooltipAlpha;
+            float eased = TooltipEase(tooltipAlpha);
+            tooltipGroup.alpha = eased;
+            float grow = Mathf.Lerp(TooltipStartScale, 1f, eased);
+            tooltip.localScale = new Vector3(grow, grow, 1f);
             if (tooltipAlpha <= 0f) tooltipNode = null;
             if (!show || tooltipNode == null) return;
 
@@ -748,17 +859,187 @@ namespace PainterIO.Runtime
             Vector2 at = Safe.InverseTransformPoint(tooltipNode.Root.position);
             float reach = tooltipNode.Radius * content.localScale.x + TooltipGap + TooltipHeight * 0.5f;
             float halfWidth = tooltip.sizeDelta.x * 0.5f + 12f;
-            float y = at.y + reach;
-            if (y + TooltipHeight * 0.5f + 8f > safe.yMax) y = at.y - reach - SkillTreeNodeView.CostHeight * content.localScale.x;
             float x = safe.width > 2f * halfWidth ? Mathf.Clamp(at.x, safe.xMin + halfWidth, safe.xMax - halfWidth) : safe.center.x;
-            tooltip.anchoredPosition = new Vector2(x, y) - safe.center;
+            float y = at.y + reach;
+            // Below the node when there is no room above, or when it would cover a node of the branch just revealed.
+            if (y + TooltipHeight * 0.5f + 8f > safe.yMax || CoversRevealed(x, y, halfWidth, at.y))
+                y = at.y - reach - SkillTreeNodeView.CostHeight * content.localScale.x;
+            // It rises into place while it fades in (toward the node's side it sits on).
+            bool above = y >= at.y;
+            float rise = (1f - eased) * TooltipRise * (above ? -1f : 1f);
+            tooltip.anchoredPosition = new Vector2(x, y + rise) - safe.center;
+            // The pointer sits on the edge that faces the node, under (or over) the node's centre when the plaque was
+            // pushed aside by the edge of the screen.
+            float span = Mathf.Max(0f, tooltip.sizeDelta.x * 0.5f - TooltipRadius - TooltipPointerSize * 0.5f);
+            tooltipPointer.anchoredPosition = new Vector2(Mathf.Clamp(at.x - x, -span, span), (above ? -1f : 1f) * TooltipHeight * 0.5f);
+        }
+
+        /// <summary>
+        /// True when a tooltip centred there (safe area space), above a node at height nodeY, would lie over one of the
+        /// revealed nodes, its price label or the connector that climbs to it: a revealed node above the hovered one, in
+        /// the tooltip's column, whose price label starts below the tooltip's top.
+        /// </summary>
+        private bool CoversRevealed(float x, float y, float halfWidth, float nodeY)
+        {
+            if (revealed.Count == 0) return false;
+            float scale = content.localScale.x;
+            for (int k = 0; k < nodes.Count; k++)
+            {
+                if (!revealed.Contains(nodes[k].Node.Id)) continue;
+                Vector2 p = Safe.InverseTransformPoint(nodes[k].Root.position);
+                float r = nodes[k].Radius * scale;
+                float bottom = p.y - r - SkillTreeNodeView.CostHeight * scale;
+                if (Mathf.Abs(p.x - x) < halfWidth + r && p.y > nodeY && bottom < y + TooltipHeight * 0.5f + 8f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The second line of the tooltip at the human's level of the node (rule v2.13, SkillTreeFormat.Detail): an
+        /// evolving node "Niveau 2 · ×1,4 › ×1,6 · 3 crédits" ("Disponible · ..." at level 0, "Verrouillée · ..." when
+        /// locked, "Niveau 10 · ×3 · MAX" at its stop); a unique node its state, and its price while it is not owned
+        /// ("Disponible · 4 crédits").
+        /// </summary>
+        public static string TooltipDetail(SkillNode node, SkillState state)
+        {
+            return SkillTreeFormat.Detail(node, state, SkillProgress.LevelOf(node));
+        }
+
+        /// <summary>The second line of the tooltip shown now, null while no tooltip is shown (tests).</summary>
+        public string TooltipDetailText => tooltipNode != null && tooltipAlpha > 0f ? tooltipDetail.text : null;
+
+        // ------------------------------------------------------------------------------------------------------------
+        // The rest of a branch, shown while the pointer rests on its node for sale.
+
+        /// <summary>The node whose following locked nodes are shown now, null when none (tests).</summary>
+        public SkillNode RevealAnchor => revealAnchor;
+
+        /// <summary>The ids of the locked nodes shown for the reveal (tests).</summary>
+        public IReadOnlyCollection<string> RevealedNodes => revealed;
+
+        /// <summary>True when that node is drawn now: NodeShown for its state, or revealed with the branch under the pointer.</summary>
+        private bool Shown(SkillNode node, SkillState state)
+        {
+            return NodeShown(state, ShowLocked) || (node != null && revealed.Contains(node.Id));
+        }
+
+        private void TickReveal(float dt)
+        {
+            if (ShowLocked)
+            {
+                if (revealAnchor != null) EndReveal();
+                return;
+            }
+            // What the player looks at: the node under the pointer, else the node of the open card (a tap on a phone).
+            SkillNode focus = hovered != null ? hovered.Node : (CardOpen ? card.Node : null);
+            if (revealAnchor != null && focus != null && (focus == revealAnchor || revealed.Contains(focus.Id)))
+            {
+                revealLinger = RevealLinger;
+                return;
+            }
+            bool rested = hovered == null || hoverTime >= RevealDelay;
+            if (focus != null && rested && focus != revealAnchor && SkillProgress.StateOf(focus) == SkillState.Available && BeginReveal(focus)) return;
+            if (revealAnchor == null) return;
+            revealLinger -= dt;
+            if (revealLinger <= 0f) EndReveal();
+        }
+
+        /// <summary>Shows the locked nodes that follow that node in its branch; false (and nothing changes) when it has none.</summary>
+        private bool BeginReveal(SkillNode anchor)
+        {
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            var open = new List<string> { anchor.Id };
+            for (int q = 0; q < open.Count; q++)
+            {
+                for (int k = 0; k < links.Count; k++)
+                {
+                    Link link = links[k];
+                    if (link.ParentId != open[q] || link.Child.Branch != anchor.Branch) continue;
+                    if (SkillProgress.StateOf(link.Child) != SkillState.Locked || !found.Add(link.Child.Id)) continue;
+                    open.Add(link.Child.Id);
+                }
+            }
+            if (found.Count == 0) return false;
+            revealed.Clear();
+            foreach (string id in found) revealed.Add(id);
+            revealAnchor = anchor;
+            revealLinger = RevealLinger;
+            ApplyShown(true);
+            return true;
+        }
+
+        private void EndReveal()
+        {
+            revealed.Clear();
+            revealAnchor = null;
+            ApplyShown(false);
+            if (card.IsOpen && !Shown(card.Node, SkillProgress.StateOf(card.Node))) card.Close();
+            if (hovered != null && !hovered.Root.gameObject.activeSelf) ClearHover();
+        }
+
+        /// <summary>Shows and hides the nodes for the current reveal and toggle; the connectors are painted again.</summary>
+        private void ApplyShown(bool animate)
+        {
+            for (int k = 0; k < nodes.Count; k++) SetShown(nodes[k], Shown(nodes[k].Node, nodes[k].State), animate);
+            linksDirty = true;
+        }
+
+        /// <summary>
+        /// Shows or hides one node. A node that is hidden goes at once. A node that appears while the tree is on screen
+        /// waits for the next picture of the connectors that holds its own (ShowPaintedLinks then shows it, growing in):
+        /// the limbs first, then the icons. Before the first picture, or while the screen is hidden, it shows at once.
+        /// </summary>
+        private void SetShown(SkillTreeNodeView view, bool shown, bool animate)
+        {
+            GameObject node = view.Root.gameObject;
+            if (!shown)
+            {
+                pendingAppear.Remove(view.Node.Id);
+                if (node.activeSelf) node.SetActive(false);
+                return;
+            }
+            if (node.activeSelf) return;
+            if (Visible && linkTexture != null)
+            {
+                pendingAppear.Add(view.Node.Id);
+                linksDirty = true;
+                return;
+            }
+            node.SetActive(true);
+            if (animate) view.Appear();
+        }
+
+        /// <summary>True while that node waits for its connector to be painted before it shows (tests).</summary>
+        public bool AppearsAfterLinks(string nodeId) => nodeId != null && pendingAppear.Contains(nodeId);
+
+        /// <summary>The eased share of the tooltip's fade (a smooth step of its linear progress, 0 to 1).</summary>
+        public static float TooltipEase(float progress)
+        {
+            float p = Mathf.Clamp01(progress);
+            return p * p * (3f - 2f * p);
+        }
+
+        /// <summary>The size of the medallion picture at that time of the screen's clock, in CoreSize: CoreArtScaleMin to CoreArtScaleMax.</summary>
+        public static float CoreArtScaleAt(float time)
+        {
+            return Mathf.Lerp(CoreArtScaleMin, CoreArtScaleMax, 0.5f * (Breath(time) + 1f));
         }
 
         /// <summary>Forgets the pointer (the screen opens or closes: a hidden canvas never gets the exit event).</summary>
         private void ClearHover()
         {
             for (int k = 0; k < nodes.Count; k++)
+            {
                 if (nodes[k].Hover != null) nodes[k].Hover.Clear();
+                nodes[k].Highlighted = false;
+            }
+            if (revealAnchor != null)
+            {
+                // The reveal ends with the pointer; RefreshState hides its nodes again.
+                revealed.Clear();
+                revealAnchor = null;
+                stateDirty = true;
+            }
             hovered = null;
             tooltipNode = null;
             hoverTime = 0f;
@@ -772,12 +1053,26 @@ namespace PainterIO.Runtime
         /// <summary>The lightened color of the branch that grows toward that corner (the ring takes it on that side).</summary>
         private static Color RingColor(float x, float y)
         {
-            foreach (SkillBranch branch in new[] { SkillBranch.Mobility, SkillBranch.Expansion, SkillBranch.Clash, SkillBranch.Protection })
+            // The four branches that grow toward a corner (rule v2.13: Tactics up left, Mobility is a side branch now).
+            foreach (SkillBranch branch in new[] { SkillBranch.Tactics, SkillBranch.Expansion, SkillBranch.Clash, SkillBranch.Bonus })
             {
                 Vector2 d = SkillTreeLayout.Direction(branch);
                 if (d.x * x > 0f && d.y * y > 0f) return UiKit.Lighten(SkillTreeArt.BranchColor(branch), 0.12f);
             }
             return UiKit.Light;
+        }
+
+        /// <summary>
+        /// The breath of the medallion at a time in seconds, from -1 (breathed out) to 1 (breathed in): a shorter inhale
+        /// (BreathInhale of the cycle) then a longer exhale, each eased at both ends so the picture rests a moment full and
+        /// a moment empty, as a chest does.
+        /// </summary>
+        public static float Breath(float time)
+        {
+            if (float.IsNaN(time) || float.IsInfinity(time)) return 0f;
+            float phase = Mathf.Repeat(time / BreathSeconds, 1f);
+            float t = phase < BreathInhale ? phase / BreathInhale : 1f - (phase - BreathInhale) / (1f - BreathInhale);
+            return Mathf.SmoothStep(-1f, 1f, t);
         }
 
         /// <summary>The emblem in the middle: central-medallion-conquest.png, else a drawn disc with one dot per branch.</summary>
@@ -787,8 +1082,10 @@ namespace PainterIO.Runtime
             Texture2D texture = SkillTreeArt.Core;
             if (texture != null)
             {
+                // Only the picture is enlarged (CoreArtScale), centred in the holder: its size, not a scale, so the
+                // breathing of the holder multiplies it; the core, its ring and the connectors keep CoreSize.
                 RectTransform rt = UiKit.Rect("Emblem", core);
-                UiKit.Stretch(rt);
+                UiKit.Place(rt, UiKit.Center, Vector2.zero, new Vector2(CoreSize * CoreArtScale, CoreSize * CoreArtScale));
                 var raw = rt.gameObject.AddComponent<RawImage>();
                 raw.texture = texture;
                 raw.raycastTarget = false;
@@ -810,18 +1107,23 @@ namespace PainterIO.Runtime
             }
         }
 
-        /// <summary>One connector per prerequisite of the node, or one to the core when it has none.</summary>
+        /// <summary>
+        /// One connector per prerequisite of the node, and one to the core when none of them is in its own branch: the
+        /// first node of a branch always hangs from the core, also when it needs a node of another branch (the kill
+        /// shield needs the inheritance: its branch grows from the core and a vine joins it to the other one).
+        /// </summary>
         private void AddLinks(RectTransform layer, SkillNode node)
         {
-            int made = 0;
+            bool inBranch = false;
             for (int r = 0; node.Requires != null && r < node.Requires.Count; r++)
             {
                 string parentId = node.Requires[r];
-                if (parentId == null || SkillTree.Find(parentId) == null) continue;
+                SkillNode parent = parentId != null ? SkillTree.Find(parentId) : null;
+                if (parent == null) continue;
                 AddLink(layer, node, parentId);
-                made++;
+                if (parent.Branch == node.Branch) inBranch = true;
             }
-            if (made == 0) AddLink(layer, node, null);
+            if (!inBranch) AddLink(layer, node, null);
         }
 
         private void AddLink(RectTransform layer, SkillNode node, string parentId)
@@ -833,24 +1135,23 @@ namespace PainterIO.Runtime
         // Layout.
 
         /// <summary>
-        /// The layout of the tree for an area of that size, and its default scale in 'zoom'. When the tree does not fit
-        /// at its normal size it is drawn smaller, down to MinFit (a node stays easy to tap), and 'zoom' is lowered to
-        /// match: the largest fitting size is found by steps of FitCoarseStep, then refined by steps of FitStep (each try
-        /// only tests that size, FitProbePasses). Only when even MinFit is not enough does the tree keep its size and get
-        /// larger than the area (the player zooms out or pans). A tree already enlarged for a small screen (zoom above 1)
-        /// is never shrunk.
+        /// The layout of the tree for an area of that size, and the scale the screen opens with in 'zoom' (given the
+        /// enlargement of TreeZoom, it comes back multiplied by OpeningScale). The tree itself does not depend on the
+        /// area: it is larger than a phone screen at full size, and the screen opens zoomed out on as much of it as
+        /// OpeningMin allows (all of it on a portrait phone since rule v2.13).
         /// </summary>
         public static SkillTreeLayoutResult FitTree(float viewWidth, float viewHeight, ref float zoom)
         {
-            // The search costs a few dozen milliseconds on a phone (rule v2.8: 41 nodes, six branches): its result is kept
-            // for the session, per tree area and starting zoom (the tree itself never changes while the game runs).
+            // The layout costs a few milliseconds: its result is kept for the session, per tree area and starting zoom
+            // (the tree itself never changes while the game runs).
             var key = new Vector3Int(Mathf.RoundToInt(viewWidth), Mathf.RoundToInt(viewHeight), Mathf.RoundToInt(zoom * 1000f));
             if (fitCache.TryGetValue(key, out KeyValuePair<float, SkillTreeLayoutResult> cached))
             {
                 zoom = cached.Key;
                 return cached.Value;
             }
-            SkillTreeLayoutResult result = SearchFit(viewWidth, viewHeight, ref zoom);
+            SkillTreeLayoutResult result = SkillTreeLayout.Compute(SkillTree.Nodes, viewWidth / zoom, viewHeight / zoom);
+            zoom *= OpeningScale(viewWidth / zoom, viewHeight / zoom, result.ContentSize, zoom);
             if (fitCache.Count > 16) fitCache.Clear();
             fitCache[key] = new KeyValuePair<float, SkillTreeLayoutResult>(zoom, result);
             return result;
@@ -859,47 +1160,17 @@ namespace PainterIO.Runtime
         private static readonly Dictionary<Vector3Int, KeyValuePair<float, SkillTreeLayoutResult>> fitCache =
             new Dictionary<Vector3Int, KeyValuePair<float, SkillTreeLayoutResult>>();
 
-        private static SkillTreeLayoutResult SearchFit(float viewWidth, float viewHeight, ref float zoom)
+        /// <summary>
+        /// How much smaller than its full size the tree is drawn when the screen opens, for a tree area of that size
+        /// (reference units, already divided by 'zoom') and a content of that size (rule v2.13): the scale at which the
+        /// whole tree fits the area (SkillTreeView.FitScale), never above 1, never below OpeningMin (a tree that does not
+        /// fit at OpeningMin opens at it, centred on the core). A tree already enlarged for a small screen (zoom above 1)
+        /// is never shrunk.
+        /// </summary>
+        public static float OpeningScale(float viewWidth, float viewHeight, Vector2 content, float zoom)
         {
-            IReadOnlyList<SkillNode> all = SkillTree.Nodes;
-            SkillTreeLayoutResult result = SkillTreeLayout.Compute(all, viewWidth / zoom, viewHeight / zoom, FitProbePasses);
-            if (result.Fits) return result;
-            if (zoom > 1.001f) return SkillTreeLayout.Compute(all, viewWidth / zoom, viewHeight / zoom);
-            float found = -1f;
-            SkillTreeLayoutResult best = null;
-            for (float fit = 1f - FitCoarseStep; fit >= MinFit - 1e-4f; fit -= FitCoarseStep)
-            {
-                SkillTreeLayoutResult smaller = SkillTreeLayout.Compute(all, viewWidth / (zoom * fit), viewHeight / (zoom * fit), FitProbePasses);
-                if (!smaller.Fits) continue;
-                found = fit;
-                best = smaller;
-                break;
-            }
-            if (best == null)
-            {
-                // MinFit itself when the coarse steps jumped over it.
-                float last = 1f - FitCoarseStep * Mathf.Floor((1f - MinFit) / FitCoarseStep + 1e-3f);
-                if (last > MinFit + 1e-4f)
-                {
-                    SkillTreeLayoutResult atMin = SkillTreeLayout.Compute(all, viewWidth / (zoom * MinFit), viewHeight / (zoom * MinFit), FitProbePasses);
-                    if (atMin.Fits)
-                    {
-                        zoom *= MinFit;
-                        return atMin;
-                    }
-                }
-                return SkillTreeLayout.Compute(all, viewWidth / zoom, viewHeight / zoom);
-            }
-            for (float fit = found + FitCoarseStep - FitStep; fit > found + 1e-4f; fit -= FitStep)
-            {
-                SkillTreeLayoutResult larger = SkillTreeLayout.Compute(all, viewWidth / (zoom * fit), viewHeight / (zoom * fit), FitProbePasses);
-                if (!larger.Fits) continue;
-                found = fit;
-                best = larger;
-                break;
-            }
-            zoom *= found;
-            return best;
+            if (zoom > 1.001f || !(viewWidth > 1f) || !(viewHeight > 1f) || !(content.x > 1f) || !(content.y > 1f)) return 1f;
+            return Mathf.Clamp(SkillTreeView.FitScale(content, new Vector2(viewWidth, viewHeight)), OpeningMin, 1f);
         }
 
         /// <summary>Lays the tree out again when the tree area, the canvas or the zoom changed.</summary>
@@ -927,33 +1198,18 @@ namespace PainterIO.Runtime
             }
             linksDirty = true;
 
-            // The view starts over: the default scale, centred on the core as far as the clamp allows; the zoom goes
-            // from the whole tree to a close-up.
+            // The view starts over: the opening scale, centred on the core emblem; the zoom goes from the whole tree to
+            // a close-up.
             defaultScale = zoom;
             SkillTreeView.ScaleRange(defaultScale, layout.ContentSize, view.size, out minScale, out maxScale);
             gestures.ResetPointers();
             ResetView();
         }
 
-        /// <summary>
-        /// The direction of a connector's end: its chord leaning toward the corner of the branch. The lean fades when
-        /// the chord runs against that corner (a link between two branches), so it never makes a loop.
-        /// </summary>
-        private static Vector2 Lean(Vector2 chord, Vector2 corner)
-        {
-            float along = Mathf.Clamp01(Vector2.Dot(chord, corner));
-            return (chord + corner * (LinkBend * Mathf.Lerp(0.35f, 1f, along))).normalized;
-        }
-
-        private static Vector2 Turn(Vector2 v, float degrees)
-        {
-            float a = degrees * Mathf.Deg2Rad, c = Mathf.Cos(a), s = Mathf.Sin(a);
-            return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
-        }
-
         private static float NodeRadius(SkillNode node)
         {
-            return (node != null && node.UnlocksSkill ? SkillTreeNodeView.BigSize : SkillTreeNodeView.SmallSize) * 0.5f;
+            // Rule v2.13: every node is big; design B5: an evolving node is EvolvingScale times larger.
+            return (node != null ? SkillTreeNodeView.SizeOf(node) : SkillTreeNodeView.SmallSize) * 0.5f;
         }
 
         /// <summary>The paint of a branch for a node of that state: its color, the strength of its halo and of its shine, and the width of its connector.</summary>
@@ -985,11 +1241,12 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Paints the picture of the connectors again (SkillTreeLiquid) from the layout and the state of each node. A
-        /// connector is a Bezier curve that leaves its parent and reaches its node leaning toward the corner of their
-        /// branch (so a branch reads as a bundle of S shaped tubes). A node without prerequisite hangs from the ring of
-        /// the core emblem: the root connectors of one branch leave the ring from the same point, as one trunk that
-        /// forks. Every node also gets a rim of paint its connectors melt into.
+        /// Paints the picture of the connectors again (SkillTreeLiquid) from the layout and the state of each node. The
+        /// shapes come from SkillTreeLimbs: a connector is a limb that leaves its parent and reaches its node leaning
+        /// outward and upward, wide near the core and thinner at each ring; a node without prerequisite hangs from the
+        /// ring of the core emblem, and the limbs of one branch leave the ring from the same point, as one bough that
+        /// forks; a link between two branches hangs around the core as a vine. No trunk: only branches (designer
+        /// request 2026-12-03). Every node also gets a rim of paint its connectors melt into.
         /// </summary>
         private void PaintLinks()
         {
@@ -1012,61 +1269,67 @@ namespace PainterIO.Runtime
             {
                 Link link = links[k];
                 if (!layout.Positions.TryGetValue(link.Child.Id, out Vector2 end)) continue;
-                Vector2 leanEnd = SkillTreeLayout.Direction(link.Child.Branch).normalized;
-                Vector2 start, leave;
-                float trimStart;
-                if (link.ParentId == null || !layout.Positions.TryGetValue(link.ParentId, out start))
+                if (!Shown(link.Child, SkillProgress.StateOf(link.Child))) continue;   // a hidden node has no connector
+                Vector2 start, p1, p2;
+                float trimStart, width = 1f;
+                bool fromCore = link.ParentId == null || !layout.Positions.TryGetValue(link.ParentId, out start);
+                if (fromCore)
                 {
-                    Vector2 trunk = trunks.TryGetValue(link.Child.Branch, out Vector2 sum) && sum.sqrMagnitude > 1e-4f ? sum.normalized : leanEnd;
-                    start = layout.Core + trunk * RingRadius;
-                    leave = trunk;
+                    Vector2 bough = trunks.TryGetValue(link.Child.Branch, out Vector2 sum) && sum.sqrMagnitude > 1e-4f
+                        ? sum.normalized : SkillTreeLimbs.Outward(layout.Core, end);
+                    start = layout.Core + bough * RingRadius;
+                    if (!SkillTreeLimbs.FromCore(layout.Core, start, bough, end, out p1, out p2)) continue;
                     trimStart = RingHalfWidth;
+                    // Designer request of 2026-12-04: the limb that leaves the core is the thicker the more skills
+                    // hang from it, so the weight of a branch reads at a glance.
+                    width = SkillTreeLimbs.Width(1) * SkillTreeLimbs.TrunkScale(SkillsFrom(link.Child));
                 }
                 else
                 {
                     SkillNode parent = SkillTree.Find(link.ParentId);
-                    Vector2 leanStart = parent != null ? SkillTreeLayout.Direction(parent.Branch).normalized : leanEnd;
-                    Vector2 chord = end - start;
-                    leave = chord.sqrMagnitude > 1e-4f ? Lean(chord.normalized, leanStart) : leanStart;
+                    start = layout.Positions[link.ParentId];
                     trimStart = NodeRadius(parent);
-                    if (start.y - end.y > chord.magnitude * 0.3f) trimStart += CostTrim;
+                    if (parent != null && parent.Branch != link.Child.Branch && SkillTreeLimbs.Vine(layout.Core, start, end, out p1, out p2))
+                    {
+                        width = SkillTreeLimbs.VineWidth;
+                    }
+                    else
+                    {
+                        if (!SkillTreeLimbs.Between(layout.Core, start, end, out p1, out p2)) continue;
+                        width = SkillTreeLimbs.Width(layout.Rings.TryGetValue(link.Child.Id, out int ring) ? ring : 3);
+                    }
+                    if (start.y - end.y > (end - start).magnitude * 0.3f) trimStart += CostTrim;
                 }
-                Vector2 delta = end - start;
-                float distance = delta.magnitude;
-                if (!(distance > 1f)) continue;
-                Vector2 arrive = Lean(delta / distance, leanEnd);
                 float trimEnd = NodeRadius(link.Child);
-                if (end.y - start.y > distance * 0.3f) trimEnd += CostTrim;
-                // The same turn at both ends makes an S; mirrored between the left and the right half of the tree.
-                float wave = LinkWave * (leanEnd.x * leanEnd.y > 0f ? 1f : -1f);
-                if (link.ParentId != null) leave = Turn(leave, wave);
-                arrive = Turn(arrive, wave);
-                float handle = distance * LinkHandle;
+                if (end.y - start.y > (end - start).magnitude * 0.3f) trimEnd += CostTrim;
                 curves.Add(new SkillTreeCurve
                 {
                     P0 = start,
-                    P1 = start + leave * handle,
-                    P2 = end - arrive * handle,
+                    P1 = p1,
+                    P2 = p2,
                     P3 = end,
-                    HalfWidth = link.Thickness * 0.5f,
+                    HalfWidth = link.Thickness * 0.5f * width,
                     EndFlare = LinkFlare,
+                    Taper = SkillTreeLimbs.Taper,
                     TrimStart = trimStart,
                     TrimEnd = trimEnd,
                     Color = link.Color,
                     Glow = link.Glow,
                     Gloss = link.Gloss,
-                    // The root connectors of a branch fork at the ring: one pearl each, away from the fork.
-                    SingleBead = link.ParentId == null,
-                    BeadShift = link.ParentId == null ? 0.16f : 0f,
+                    // Each branch has its own style of limb (designer request of 2026-12-04).
+                    Style = SkillTreeLimbs.StyleOf(link.Child.Branch),
                 });
             }
 
             // The rims: one around every node, in the paint of its state, and the ring of the core emblem.
             rims.Clear();
+            paintingShown.Clear();
             for (int k = 0; k < nodes.Count; k++)
             {
                 SkillNode node = nodes[k].Node;
                 if (!layout.Positions.TryGetValue(node.Id, out Vector2 at)) continue;
+                if (!Shown(node, SkillProgress.StateOf(node))) continue;
+                paintingShown.Add(node.Id);
                 Paint(node.Branch, SkillProgress.StateOf(node), out Color color, out float glow, out float gloss, out _);
                 rims.Add(new SkillTreeRim { Centre = at, Radius = NodeRadius(node) - RimInset, HalfWidth = RimHalfWidth, Color = color, Glow = glow, Gloss = gloss });
             }
@@ -1082,6 +1345,23 @@ namespace PainterIO.Runtime
             SkillTreeCurve[] curveCopy = curves.ToArray();
             SkillTreeRim[] rimCopy = rims.ToArray();
             paintJob = System.Threading.Tasks.Task.Run(() => SkillTreeLiquid.Paint(size, curveCopy, rimCopy));
+        }
+
+        /// <summary>How many skills hang from that node, itself included: the node and every node reached from it through the links.</summary>
+        public int SkillsFrom(SkillNode root)
+        {
+            if (root == null) return 0;
+            var seen = new HashSet<string>(StringComparer.Ordinal) { root.Id };
+            var open = new List<string> { root.Id };
+            for (int q = 0; q < open.Count; q++)
+            {
+                for (int k = 0; k < links.Count; k++)
+                {
+                    if (links[k].ParentId != open[q] || !seen.Add(links[k].Child.Id)) continue;
+                    open.Add(links[k].Child.Id);
+                }
+            }
+            return seen.Count;
         }
 
         /// <summary>True when the picture of the connectors shows the current layout and states (probes, tests).</summary>
@@ -1103,6 +1383,17 @@ namespace PainterIO.Runtime
             linkTexture = painted;
             linkImage.texture = painted;
             linkImage.enabled = true;
+            // The nodes that waited for this picture (their connector is in it) now show, growing in.
+            if (pendingAppear.Count == 0) return;
+            for (int k = 0; k < nodes.Count; k++)
+            {
+                string id = nodes[k].Node.Id;
+                if (!pendingAppear.Contains(id) || !paintingShown.Contains(id)) continue;
+                pendingAppear.Remove(id);
+                if (!Shown(nodes[k].Node, nodes[k].State) || nodes[k].Root.gameObject.activeSelf) continue;
+                nodes[k].Root.gameObject.SetActive(true);
+                nodes[k].Appear();
+            }
         }
         /// <summary>
         /// The background covers the canvas whatever its aspect (cropped, never stretched) and is shifted so its bright
@@ -1170,7 +1461,12 @@ namespace PainterIO.Runtime
             refundButton.interactable = anyOwned;
             refundLabel.color = UiKit.WithAlpha(UiKit.Light, anyOwned ? 1f : 0.45f);
 
-            for (int k = 0; k < nodes.Count; k++) nodes[k].Refresh();
+            for (int k = 0; k < nodes.Count; k++)
+            {
+                nodes[k].Refresh();
+                SetShown(nodes[k], Shown(nodes[k].Node, nodes[k].State), true);
+            }
+            if (hovered != null && !hovered.Root.gameObject.activeSelf) ClearHover();
             for (int k = 0; k < links.Count; k++)
             {
                 Link link = links[k];
@@ -1183,23 +1479,50 @@ namespace PainterIO.Runtime
         // ------------------------------------------------------------------------------------------------------------
         // Actions.
 
+        /// <summary>True when the locked nodes show (SaveData.SkillTreeShowLocked, the button right of the title).</summary>
+        public bool ShowLocked => SaveData.SkillTreeShowLocked;
+
+        /// <summary>The button that shows or hides the locked nodes.</summary>
+        public Button LockedButton => lockedButton;
+
+        /// <summary>
+        /// True when a node in that state is drawn: always when the locked nodes show; else only an owned node or a node
+        /// whose prerequisites are owned (the next ones to buy), so each line shows as far as its first node for sale.
+        /// </summary>
+        public static bool NodeShown(SkillState state, bool showLocked) => showLocked || state != SkillState.Locked;
+
+        private void ToggleLocked()
+        {
+            SaveData.SkillTreeShowLocked = !SaveData.SkillTreeShowLocked;
+            lockedLabel.text = Strings.Get(ShowLocked ? "skilltree.locked.hide" : "skilltree.locked.show");
+            if (card.IsOpen && !Shown(card.Node, SkillProgress.StateOf(card.Node))) card.Close();
+            RefreshState();
+        }
+
         private void OnBack()
         {
             if (HandleBack()) return;
             if (Root != null) Root.CloseSkillTree();
         }
 
-        /// <summary>The Buy button of the card: buys the node; SkillProgress.Changed redraws everything.</summary>
+        /// <summary>
+        /// The Buy / Upgrade button of the card: buys one level; SkillProgress.Changed redraws everything. The card of a
+        /// unique node closes; the card of an evolving node stays open on its new level (rule v2.13), so the line
+        /// "current -> next" moves and the next level can be bought at once.
+        /// </summary>
         private void OnBuy(SkillNode node)
         {
             if (node == null || !SkillProgress.Buy(node)) return;
-            card.Close();
+            if (!node.IsEvolving) card.Close();
+            else if (card.IsOpen) card.Refresh();
             if (nodeById.TryGetValue(node.Id, out SkillTreeNodeView view)) view.Pop();
         }
 
         /// <summary>
-        /// The Refund button of the card of an owned node. A node no other owned node needs is refunded at once and its
-        /// card closes; else the confirmation lists everything that goes with it, over the card.
+        /// The Refund button of the card (the action button of an owned unique node, the Refund one level button of an
+        /// evolving node). A level no other owned node loses its prerequisite with is refunded at once: the card of a
+        /// unique node closes, the card of an evolving node stays open on its new level (rule v2.13). Else the
+        /// confirmation lists everything that goes with it, over the card.
         /// </summary>
         private void OnRefundNode(SkillNode node)
         {
@@ -1211,7 +1534,8 @@ namespace PainterIO.Runtime
                 return;
             }
             SkillProgress.Refund(node);
-            card.Close();
+            if (!node.IsEvolving) card.Close();
+            else if (card.IsOpen) card.Refresh();
         }
 
         /// <summary>The Refund button of that confirmation: refunds the node and its dependents, closes it and the card.</summary>

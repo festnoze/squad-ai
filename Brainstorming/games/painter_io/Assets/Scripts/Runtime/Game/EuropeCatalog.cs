@@ -49,6 +49,64 @@ namespace PainterIO.Runtime
             public Point[] level;
             public Point label, levelCenter;
 
+            // Rule v2.12 (docs/COUNTRY_SIZE.md): cached areas, computed on first use (not serialized).
+            [NonSerialized] private bool areasComputed;
+            [NonSerialized] private double levelArea, mapArea;
+
+            /// <summary>
+            /// Rule v2.12: the normalised area of the level outline (shoelace on 'level', the polygon Configure scales by
+            /// ArenaHalfSize - 1.2). Cached.
+            /// </summary>
+            public double LevelArea
+            {
+                get
+                {
+                    ComputeAreas();
+                    return levelArea;
+                }
+            }
+
+            /// <summary>
+            /// Rule v2.12: the real area of the country on the map (sum of the outer rings of 'parts' minus their holes,
+            /// close to km2), which ranks the countries for the country size. Cached.
+            /// </summary>
+            public double MapArea
+            {
+                get
+                {
+                    ComputeAreas();
+                    return mapArea;
+                }
+            }
+
+            private void ComputeAreas()
+            {
+                if (areasComputed) return;
+                levelArea = CountrySizing.PolygonArea(ToVec(level));
+                double sum = 0.0;
+                if (parts != null)
+                {
+                    foreach (Part part in parts)
+                    {
+                        if (part == null) continue;
+                        sum += CountrySizing.PolygonArea(ToVec(part.outer));
+                        if (part.holes == null) continue;
+                        foreach (Ring hole in part.holes)
+                        {
+                            if (hole != null) sum -= CountrySizing.PolygonArea(ToVec(hole.points));
+                        }
+                    }
+                }
+                mapArea = Math.Max(0.0, sum);
+                areasComputed = true;
+            }
+
+            private static Vec2d[] ToVec(Point[] points)
+            {
+                if (points == null) return new Vec2d[0];
+                return Array.ConvertAll(points, point => point.Scale(1.0));
+            }
+
             public string DisplayName
             {
                 get

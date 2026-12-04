@@ -119,6 +119,7 @@ namespace PainterIO.Tests
             public CollectibleSpec[] Collectibles;        // rule v2.6 (null = none)
             public double[] StartBoostSeconds;            // rule v2.6 (null = none)
             public double[] StartShieldSeconds;           // rule v2.6 (null = none)
+            public bool[] Revivable;                      // rule v2.9 (null = none)
             private readonly List<Vec2d> starts = new List<Vec2d>();
             private readonly List<double> headings = new List<double>();
             private readonly List<IController> controllers = new List<IController>();
@@ -176,6 +177,7 @@ namespace PainterIO.Tests
                     Collectibles = Collectibles,
                     StartBoostSeconds = StartBoostSeconds,
                     StartShieldSeconds = StartShieldSeconds,
+                    Revivable = Revivable,
                 };
                 return new Simulation(Config, controllers.ToArray(), setup);
             }

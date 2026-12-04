@@ -59,6 +59,12 @@ namespace PainterIO.Core
         // Time = the analytic contact instant, Player = the picker, Point = the item position, Other = (int)CollectibleKind,
         // Value = the item index (SimSetup.Collectibles / Simulation.Collectibles).
         CollectiblePicked,
+
+        // Rule v2.9 (continue after a rewarded ad, contract 38), appended at the END. Raised by Simulation.Revive (outside
+        // a Step, Time = the revive time): Player = the revived player, Point = its new head (the deepest cell of its
+        // restored domain), Cells = the restored cells (ascending). A ShieldStarted (Other = -1) follows when the revive
+        // gives a shield, then the usual DomainSevered / DomainStolen / Exit / Eliminated of the rivals it affects.
+        Revived,
     }
 
     /// <summary>One resolved event of a Step (section 6), raised in resolution order.</summary>

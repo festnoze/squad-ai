@@ -1,69 +1,52 @@
 {
-  "schemaVersion": 3,
-  "status": "generated 2026-12-03 (rule v2.8) from SkillTreeLayout.Compute (Assets/Scripts/Runtime/UI/SkillTreeLayout.cs) for the reference 1080 x 1920 portrait screen at its default scale 0.93. The game never reads this file: it lays the tree out at run time from Assets/Scripts/Core/Skills/SkillTree.cs (nodes, costs, requirements), which wins over this map.",
-  "coordinateSpace": "normalized portrait canvas 1080 x 1920, origin upper-left; the tree area starts below the 240 px header and ends 16 px above the bottom",
-  "root": { "id": "core", "asset": "central-medallion-conquest-hd.png", "x": 0.6476, "y": 0.5891, "radius": 0.0542 },
+  "schemaVersion": 6,
+  "status": "generated 2026-12-04 (rule v2.13, evolving skills: 19 nodes, 15 evolving and 4 unique; a portrait tree: the bonuses hang down right, the kill shield and the coalescence sit on the right side, Mobility on the left, Expansion and Tactics grow up, Clash down left; within a branch the larger lines grow nearer the vertical; an evolving node is 1.12 times a unique one and wears a scalloped gold crown that is its level gauge, design B5) from SkillTreeLayout.Compute (Assets/Scripts/Runtime/UI/SkillTreeLayout.cs). The layout does not depend on the screen; a portrait phone opens on the whole tree (0.835 on 1080 x 1920). The game never reads this file: it lays the tree out at run time from Assets/Scripts/Core/Skills/SkillTree.cs (nodes, costs, safety stops, requirements), which wins over this map.",
+  "coordinateSpace": "normalized content box, origin upper-left; the content is 1264 x 1992 reference units (1080 units = the width of a portrait screen)",
+  "contentSize": { "width": 1263.9, "height": 1991.9 },
+  "root": { "id": "core", "asset": "central-medallion-conquest-hd.png", "x": 0.4753, "y": 0.4742, "radius": 0.1241 },
   "branches": [
-    { "id": "mobility", "enum": "Mobility", "label": { "fr": "Mobilité", "en": "Mobility" }, "color": "#42C9FF", "grows": "up-left", "nodes": [
-      { "id": "conduction-1", "skill": "Conduction", "level": 1, "cost": 3, "requires": [], "icon": "conduction", "x": 0.583, "y": 0.3848 },
-      { "id": "conduction-2", "skill": "Conduction", "level": 2, "cost": 4, "requires": ["conduction-1"], "icon": "conduction", "x": 0.3992, "y": 0.3929 },
-      { "id": "conduction-3", "skill": "Conduction", "level": 3, "cost": 6, "requires": ["conduction-2"], "icon": "conduction", "x": 0.2985, "y": 0.3454 },
-      { "id": "boost-1", "skill": "BoostBonus", "level": 1, "cost": 3, "requires": ["conduction-1"], "icon": "boost", "x": 0.5653, "y": 0.2816 },
-      { "id": "boost-duration-2", "skill": "BoostBonus", "level": 2, "cost": 3, "requires": ["boost-1"], "icon": "boost", "x": 0.3816, "y": 0.2897 },
-      { "id": "boost-duration-3", "skill": "BoostBonus", "level": 3, "cost": 5, "requires": ["boost-duration-2"], "icon": "boost", "x": 0.4646, "y": 0.2341 },
-      { "id": "boost-rate-2", "skill": "BoostBonus", "level": 2, "cost": 3, "requires": ["boost-1"], "icon": "boost", "x": 0.5476, "y": 0.1784 },
-      { "id": "bomb-1", "skill": "BombBonus", "level": 1, "cost": 4, "requires": [], "icon": "bomb", "x": 0.2357, "y": 0.5528 },
-      { "id": "bomb-power-2", "skill": "BombBonus", "level": 2, "cost": 4, "requires": ["bomb-1"], "icon": "bomb-blast-2", "x": 0.1765, "y": 0.4775 },
-      { "id": "bomb-power-3", "skill": "BombBonus", "level": 3, "cost": 6, "requires": ["bomb-power-2"], "icon": "bomb-blast-3", "x": 0.0758, "y": 0.4299 },
-      { "id": "bomb-rate-2", "skill": "BombBonus", "level": 2, "cost": 3, "requires": ["bomb-1"], "icon": "bomb", "iconCopies": 2, "x": 0.0935, "y": 0.5331 },
-      { "id": "awayspeed-1", "skill": "AwaySpeed", "level": 1, "cost": 3, "requires": [], "icon": "away-speed-1", "iconPending": true, "x": 0.4919, "y": 0.5315 },
-      { "id": "awayspeed-2", "skill": "AwaySpeed", "level": 2, "cost": 5, "requires": ["awayspeed-1"], "icon": "away-speed-2", "iconPending": true, "x": 0.3912, "y": 0.484 },
-      { "id": "awayspeed-3", "skill": "AwaySpeed", "level": 3, "cost": 8, "requires": ["awayspeed-2"], "icon": "away-speed-3", "iconPending": true, "x": 0.2905, "y": 0.4364 }
+    { "id": "mobility", "enum": "Mobility", "label": { "fr": "Mobilité", "en": "Mobility" }, "color": "#42C9FF", "grows": "left of the core (a side branch: its two speeds)", "nodes": [
+      { "id": "conduction", "skill": "Conduction", "kind": "evolving", "cost": 3, "costPer": "level", "safetyStop": 10, "requires": [], "icons": ["inner-speed-1", "inner-speed-2", "inner-speed-3"], "iconRule": "level 0 and 1 the first, level 2 the second, the last from its level on", "x": 0.087, "y": 0.393 },
+      { "id": "awayspeed", "skill": "AwaySpeed", "kind": "evolving", "cost": 3, "costPer": "level", "safetyStop": 10, "requires": [], "icons": ["away-speed-1", "away-speed-2", "away-speed-3"], "iconRule": "level 0 and 1 the first, level 2 the second, the last from its level on", "x": 0.1852, "y": 0.5022 }
     ]},
-    { "id": "expansion", "enum": "Expansion", "label": { "fr": "Expansion", "en": "Expansion" }, "color": "#44E7AE", "grows": "up-right", "nodes": [
-      { "id": "propagation-1", "skill": "Propagation", "level": 1, "cost": 5, "requires": [], "icon": "propagation", "x": 0.8202, "y": 0.5074 },
-      { "id": "propagation-2", "skill": "Propagation", "level": 2, "cost": 5, "requires": ["propagation-1"], "icon": "propagation", "x": 0.8549, "y": 0.4346 },
-      { "id": "propagation-3", "skill": "Propagation", "level": 3, "cost": 6, "requires": ["propagation-2"], "icon": "propagation", "x": 0.8896, "y": 0.3618 },
-      { "id": "propagation-rings-2", "skill": "Propagation", "level": 4, "cost": 9, "requires": ["propagation-3"], "icon": "propagation", "x": 0.9242, "y": 0.2891 },
-      { "id": "spark-1", "skill": "Spark", "level": 1, "cost": 2, "requires": [], "icon": "spark-1", "iconPending": true, "x": 0.7121, "y": 0.4536 },
-      { "id": "spark-2", "skill": "Spark", "level": 2, "cost": 4, "requires": ["spark-1"], "icon": "spark-2", "iconPending": true, "x": 0.7468, "y": 0.3808 },
-      { "id": "spark-3", "skill": "Spark", "level": 3, "cost": 6, "requires": ["spark-2"], "icon": "spark-3", "iconPending": true, "x": 0.7815, "y": 0.3081 },
-      { "id": "spark-4", "skill": "Spark", "level": 4, "cost": 9, "requires": ["spark-3"], "icon": "spark-4", "iconPending": true, "x": 0.8161, "y": 0.2353 }
+    { "id": "expansion", "enum": "Expansion", "label": { "fr": "Expansion", "en": "Expansion" }, "color": "#44E7AE", "grows": "up, right of the vertical", "nodes": [
+      { "id": "propagation", "skill": "Propagation", "kind": "evolving", "cost": 5, "costPer": "level", "safetyStop": 11, "requires": [], "icon": "propagation", "x": 0.5586, "y": 0.2883 },
+      { "id": "propagation-rings", "skill": "Propagation", "kind": "evolving", "cost": 9, "costPer": "level", "safetyStop": 4, "requires": ["propagation"], "icon": "propagation", "x": 0.5806, "y": 0.1366 },
+      { "id": "spark", "skill": "Spark", "kind": "evolving", "cost": 2, "costPer": "level", "safetyStop": 12, "requires": [], "icons": ["spark-1", "spark-2", "spark-3", "spark-4"], "iconRule": "level 0 and 1 the first, level 2 the second, the last from its level on", "x": 0.739, "y": 0.2686 }
     ]},
     { "id": "clash", "enum": "Clash", "label": { "fr": "Affrontement", "en": "Clash" }, "color": "#FFC64B", "grows": "down-left", "nodes": [
-      { "id": "arc-1", "skill": "ArcReach", "level": 1, "cost": 3, "requires": [], "icon": "arc-reach", "x": 0.583, "y": 0.8065 },
-      { "id": "arc-2", "skill": "ArcReach", "level": 2, "cost": 4, "requires": ["arc-1"], "icon": "arc-reach", "x": 0.4368, "y": 0.8448 },
-      { "id": "arc-3", "skill": "ArcReach", "level": 3, "cost": 6, "requires": ["arc-2"], "icon": "arc-reach", "x": 0.2906, "y": 0.8832 },
-      { "id": "inheritance-1", "skill": "KillInheritance", "level": 1, "cost": 7, "requires": ["arc-1"], "icon": "inheritance", "x": 0.4914, "y": 0.9107 },
-      { "id": "killspeed-1", "skill": "KillSpeedBoost", "level": 1, "cost": 4, "requires": ["inheritance-1"], "icon": "killspeed", "x": 0.3452, "y": 0.949 },
-      { "id": "borderride-1", "skill": "BorderRide", "level": 1, "cost": 3, "requires": [], "icon": "border-speed-1", "x": 0.5617, "y": 0.7319 },
-      { "id": "borderride-2", "skill": "BorderRide", "level": 2, "cost": 5, "requires": ["borderride-1"], "icon": "border-speed-2", "x": 0.4155, "y": 0.7703 },
-      { "id": "borderride-3", "skill": "BorderRide", "level": 3, "cost": 8, "requires": ["borderride-2"], "icon": "border-speed-3", "x": 0.2693, "y": 0.8086 }
+      { "id": "arc", "skill": "ArcReach", "kind": "evolving", "cost": 3, "costPer": "level", "safetyStop": 12, "requires": [], "icon": "arc-reach", "x": 0.3449, "y": 0.6457 },
+      { "id": "inheritance-1", "skill": "KillInheritance", "kind": "unique", "cost": 7, "requires": ["arc"], "icon": "inheritance", "x": 0.2125, "y": 0.7799 },
+      { "id": "killspeed", "skill": "KillSpeedBoost", "kind": "evolving", "cost": 4, "costPer": "level", "safetyStop": 5, "requires": ["inheritance-1"], "icon": "killspeed", "x": 0.1773, "y": 0.9448 },
+      { "id": "borderride", "skill": "BorderRide", "kind": "evolving", "cost": 3, "costPer": "level", "safetyStop": 8, "requires": [], "icons": ["border-speed-1", "border-speed-2", "border-speed-3"], "iconRule": "level 0 and 1 the first, level 2 the second, the last from its level on", "x": 0.1601, "y": 0.6535 }
     ]},
-    { "id": "protection", "enum": "Protection", "label": { "fr": "Protection", "en": "Protection" }, "color": "#7F8CFF", "grows": "down-right", "nodes": [
-      { "id": "shield-1", "skill": "ShieldBonus", "level": 1, "cost": 3, "requires": [], "icon": "shield", "x": 0.7171, "y": 0.6923 },
-      { "id": "shield-duration-2", "skill": "ShieldBonus", "level": 2, "cost": 4, "requires": ["shield-1"], "icon": "shield", "x": 0.8207, "y": 0.7617 },
-      { "id": "shield-duration-3", "skill": "ShieldBonus", "level": 3, "cost": 5, "requires": ["shield-duration-2"], "icon": "shield", "x": 0.9242, "y": 0.8311 },
-      { "id": "shield-rate-2", "skill": "ShieldBonus", "level": 2, "cost": 3, "requires": ["shield-1"], "icon": "shield", "x": 0.9196, "y": 0.715 },
-      { "id": "killshield-1", "skill": "KillShield", "level": 1, "cost": 4, "requires": ["shield-1", "inheritance-1"], "icon": "killshield", "x": 0.7217, "y": 0.8084 },
-      { "id": "killshield-2", "skill": "KillShield", "level": 2, "cost": 5, "requires": ["killshield-1"], "icon": "killshield", "x": 0.8253, "y": 0.8778 }
+    { "id": "protection", "enum": "Protection", "label": { "fr": "Protection", "en": "Protection" }, "color": "#7F8CFF", "grows": "right of the core, under the red branch", "nodes": [
+      { "id": "killshield", "skill": "KillShield", "kind": "evolving", "cost": 4, "costPer": "level", "safetyStop": 7, "requires": [], "icon": "killshield", "x": 0.8641, "y": 0.5415 }
     ]},
-    { "id": "consolidation", "enum": "Consolidation", "label": { "fr": "Consolidation", "en": "Consolidation" }, "color": "#FF5468", "grows": "right", "nodes": [
-      { "id": "coalescence-1", "skill": "Coalescence", "level": 1, "cost": 3, "requires": [], "icon": "coalescence", "x": 0.8327, "y": 0.5891 }
+    { "id": "consolidation", "enum": "Consolidation", "label": { "fr": "Consolidation", "en": "Consolidation" }, "color": "#FF5468", "grows": "right of the core", "nodes": [
+      { "id": "coalescence", "skill": "Coalescence", "kind": "evolving", "cost": 3, "costPer": "level", "safetyStop": 10, "requires": [], "icon": "coalescence", "x": 0.7572, "y": 0.4159 }
     ]},
-    { "id": "tactics", "enum": "Tactics", "label": { "fr": "Tactique", "en": "Tactics" }, "color": "#E879F9", "grows": "left", "nodes": [
-      { "id": "selfcross-1", "skill": "SelfCross", "level": 1, "cost": 3, "requires": [], "icon": "selfcross", "x": 0.4624, "y": 0.6073 },
-      { "id": "lasso-1", "skill": "Lasso", "level": 1, "cost": 7, "requires": ["selfcross-1"], "icon": "lasso", "x": 0.3333, "y": 0.6073 },
-      { "id": "bridge-1", "skill": "BridgeBand", "level": 1, "cost": 4, "requires": [], "icon": "bridge-band", "x": 0.4624, "y": 0.68 },
-      { "id": "severed-1", "skill": "SeveredTerritory", "level": 1, "cost": 7, "requires": ["bridge-1"], "icon": "severed-capture", "x": 0.3333, "y": 0.68 }
+    { "id": "tactics", "enum": "Tactics", "label": { "fr": "Tactique", "en": "Tactics" }, "color": "#E879F9", "grows": "up, left of the vertical", "nodes": [
+      { "id": "selfcross-1", "skill": "SelfCross", "kind": "unique", "cost": 3, "requires": [], "icon": "selfcross", "x": 0.3384, "y": 0.2103 },
+      { "id": "lasso-1", "skill": "Lasso", "kind": "unique", "cost": 7, "requires": ["selfcross-1"], "icon": "lasso", "x": 0.3155, "y": 0.0552 },
+      { "id": "bridge", "skill": "BridgeBand", "kind": "evolving", "cost": 4, "costPer": "level", "safetyStop": 5, "requires": [], "icon": "bridge-band", "x": 0.2622, "y": 0.3299 },
+      { "id": "severed-1", "skill": "SeveredTerritory", "kind": "unique", "cost": 7, "requires": ["bridge"], "icon": "severed-capture", "x": 0.1478, "y": 0.2038 }
+    ]},
+    { "id": "bonus", "enum": "Bonus", "label": { "fr": "Bonus", "en": "Bonuses" }, "color": "#B8F23A", "grows": "down-right", "nodes": [
+      { "id": "bonus", "skill": "FieldBonus", "kind": "evolving", "cost": 6, "costPer": "level", "safetyStop": 11, "requires": [], "icons": ["bonus-1", "bonus-rate-2", "bonus-rate-3"], "iconRule": "level 0 and 1 the first, level 2 the second, the last from its level on", "x": 0.6372, "y": 0.6405 },
+      { "id": "boost-duration", "skill": "BoostBonus", "kind": "evolving", "cost": 3, "costPer": "level", "safetyStop": 8, "requires": ["bonus"], "icon": "boost", "x": 0.6054, "y": 0.8184 },
+      { "id": "shield-duration", "skill": "ShieldBonus", "kind": "evolving", "cost": 4, "costPer": "level", "safetyStop": 8, "requires": ["bonus"], "icon": "shield", "x": 0.7741, "y": 0.763 },
+      { "id": "bomb-power", "skill": "BombBonus", "kind": "evolving", "cost": 4, "costPer": "level", "safetyStop": 8, "requires": ["bonus"], "icons": ["bomb-blast-1", "bomb-blast-2", "bomb-blast-3"], "iconRule": "level 0 and 1 the first, level 2 the second, the last from its level on", "x": 0.913, "y": 0.6714 }
     ]}
   ],
-  "totals": { "nodes": 41, "credits": 194 },
+  "totals": { "nodes": 19, "evolving": 15, "unique": 4 },
   "nodeStyle": {
-    "diameter": { "unlock": 0.1137, "upgrade": 0.0964 },
-    "minSpacing": 0.1292,
-    "locked": { "ring": "#6B768E", "iconDim": 0.66, "padlock": true },
-    "available": { "ring": "branch color", "pulseWhenAffordable": true },
-    "owned": { "ring": "branch color, lightened", "glow": true, "check": true }
+    "diameter": { "unique": 0.1044, "evolving": 0.117 },
+    "minSpacing": 0.1622,
+    "crown": { "nodes": "evolving only", "radius": "1.22 x the node radius", "wave": "0.055 x the node radius", "scallops": 15, "parts": 5, "gauge": "one fifth lit per level from the top, clockwise; full from level 5 and at the safety stop", "unlit": "#7E6234 line, 0.05 x the radius", "lit": "#FFC846 line 0.07 x the radius, soft gold glow, #FFF0AA highlight", "tint": "never the branch colour" },
+    "badge": "evolving nodes of level 1 or more: the level (or MAX at the safety stop) on the crown at the lower right",
+    "locked": {"ring": "#6B768E", "iconDim": 0.66, "padlock": true, "crown": "dimmed"},
+    "available": {"ring": "branch color", "pulseWhenAffordable": true},
+    "owned": {"ring": "branch color, lightened", "glow": true, "check": "unique nodes", "pulseWhenNextLevelAffordable": true}
   }
 }

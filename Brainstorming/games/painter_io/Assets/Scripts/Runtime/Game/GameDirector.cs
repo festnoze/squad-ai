@@ -19,6 +19,11 @@
 // those results any other way (REJOUER, a skipped level) loses it, and so does leaving the level (pause MENU, app closed).
 // The level ends at time up only; its results add the coins to the wallet (BonusLevelProgress.AddHaul, LastBonusHaul; no
 // stats, no campaign, no ad round end) and show the post-level screen in the Results state.
+// Rule v2.9 (contract 38, continue after a rewarded ad): at the human's death in a real round that the simulation can undo
+// (GameSession.CanReviveHuman) and while a rewarded ad can show (AdDirector.ContinueAvailable), the round freezes at that
+// instant (Runner.Paused) and the defeat screen offers CONTINUER; the defeat's records (stats, campaign, ad round end) wait
+// (defeatCommitPending). Continue revives the human in the same session and goes back to Playing behind the ready gate;
+// DeclineContinue records the defeat and lets the background match play on.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -129,6 +134,27 @@ namespace PainterIO.Runtime
         /// <summary>Rule v2.7: a bonus level is due after the victory whose results are up (DueBonusLevelIndex &gt;= 0).</summary>
         public bool BonusLevelDue => DueBonusLevelIndex >= 0;
 
+        /// <summary>Rule v2.9: seconds of shield the human resumes with after CONTINUER (the field Shield semantics).</summary>
+        public const double ContinueShieldSeconds = Simulation.DefaultReviveShieldSeconds;
+
+        /// <summary>
+        /// Rule v2.9 (contract 38): CONTINUER is offered for the human's death behind the defeat screen (the beat or the
+        /// results): the round waits frozen at that instant and nothing of the defeat is recorded yet. Ends with Continue
+        /// (the round resumes) or DeclineContinue (the countdown ran out, the ad was not watched to the end, the results
+        /// were left): the defeat is then recorded as before and the background match goes on.
+        /// </summary>
+        public bool ContinueOffered => continueOffered && (State == GameState.Results || State == GameState.Playing) && Session != null
+                                       && !Session.IsClosed && !Session.IsAttract && !Session.HumanAlive;
+
+        /// <summary>
+        /// Rule v2.9: the session Continue() is re-binding the views to, set only while its SessionStarted is raised (null
+        /// otherwise). A view that keeps per-round state (the HUD's reward tally) keeps it for this session only.
+        /// </summary>
+        public GameSession ResumingSession { get; private set; }
+
+        /// <summary>Rule v2.9: Continue() would revive the human now (the offer stands and the simulation can undo the death).</summary>
+        public bool CanContinue => ContinueOffered && State == GameState.Results && Session.CanReviveHuman;
+
         private readonly List<Component> subsystems = new List<Component>();
 
         // Ready gate.
@@ -156,6 +182,10 @@ namespace PainterIO.Runtime
         private bool stockConsumed;
         // Rule v2.7: the bonus level index due after the current results (-1 = none); cleared by every SetSession.
         private int dueBonusLevel = -1;
+        // Rule v2.9 (contract 38): CONTINUER is offered for the human's last death (the round is frozen at that instant),
+        // and the records of that defeat (stats, campaign, ad round end) wait until the offer is gone without a revive.
+        private bool continueOffered;
+        private bool defeatCommitPending;
 
         // ------------------------------------------------------------------------------------------------------------
         // Lifecycle.
@@ -327,6 +357,8 @@ namespace PainterIO.Runtime
             // due bonus level after a victory); this is also the Escape / Android back path of SteeringInput.
             if (State == GameState.Results)
             {
+                // Rule v2.9: leaving the defeat screen gives up CONTINUER (the defeat is recorded first).
+                DeclineContinue();
                 UiRoot routing = UiRoot.Instance;
                 bool routed = false;
                 if (routing != null) Guard("ResultsLeave", () => routed = routing.InterceptResultsLeave());
@@ -356,7 +388,15 @@ namespace PainterIO.Runtime
         /// </summary>
         public bool StartBonusLevel(bool force = false, bool treeDueAfter = false) => StartBonusLevelAt(force, treeDueAfter, -1);
 
-        private bool StartBonusLevelAt(bool force, bool treeDueAfter, int levelIndex)
+        /// <summary>
+        /// Rule v2.11: plays a bonus level of that game now, whatever is due (the hidden list of the country screen,
+        /// BonusLevelListDialog). levelIndex chooses the field (its seed, and for BonusLevelMode.Field the coin structure);
+        /// below 0 = the index StartBonusLevel(true) would play. Only from Menu or Results; the level pays its coins like
+        /// any forced level.
+        /// </summary>
+        public bool StartBonusLevelOf(BonusLevelMode mode, int levelIndex = -1) => StartBonusLevelAt(true, false, levelIndex, mode);
+
+        private bool StartBonusLevelAt(bool force, bool treeDueAfter, int levelIndex, BonusLevelMode? mode = null)
         {
             if (State != GameState.Menu && State != GameState.Results) return false;
             try
@@ -366,12 +406,12 @@ namespace PainterIO.Runtime
                 int index = levelIndex >= 0 ? levelIndex
                     : due >= 0 ? due
                     : Math.Max(0, BonusLevelProgress.LevelIndexFor(EuropeProgress.Current.WonCount));
-                GameSession level = BonusLevelSession.Create(index);
+                GameSession level = mode.HasValue ? BonusLevelSession.Create(index, mode.Value) : BonusLevelSession.CreateForLevel(index);
                 if (level == null) return false;
                 SetSession(level, GameState.Playing);   // also drops the due level: it is being played now, never again
                 gateDelay = (float)BonusLevelRules.GateSeconds;
                 BonusTreeDue = treeDueAfter;
-                Debug.Log("[PainterIO] bonus level " + index + " started"
+                Debug.Log("[PainterIO] bonus level " + index + " (" + level.BonusMode + ") started"
                           + (force ? " (forced)" : "") + (treeDueAfter ? " (tree due after)" : ""));
                 return true;
             }
@@ -469,6 +509,25 @@ namespace PainterIO.Runtime
                 ShowBonusResults(s);
                 return;
             }
+            if (ContinueOffered)
+            {
+                // Rule v2.9: the defeat may still be undone (CONTINUER): nothing of it is recorded until the offer is gone
+                // without a revive (DeclineContinue), so a cancelled defeat never counts and a round counts once.
+                defeatCommitPending = true;
+                SetState(GameState.Results);
+                return;
+            }
+            RecordRoundResults(s);
+            SetState(GameState.Results);
+            SaveData.Flush();
+        }
+
+        /// <summary>
+        /// What the results of a real round record (contract 15.5 and the rules after it): the stats, the campaign results,
+        /// the bonus level due after a victory (rule v2.7) and the ad round end (the interstitial decision, the spent help).
+        /// </summary>
+        private void RecordRoundResults(GameSession s)
+        {
             Guard("RecordStats", () => RecordStats(s, LastOutcome));
             bool firstWin = false;
             Guard("EuropeProgress", () => firstWin = EuropeProgress.OnRoundResults(s, LastOutcome, selectedCountry));
@@ -478,8 +537,79 @@ namespace PainterIO.Runtime
             dueBonusLevel = due;
             if (due >= 0) Debug.Log("[PainterIO] bonus level " + due + " due after this victory");
             Guard("Ads", () => AdDirector.OnRoundEnded(s, LastOutcome));
-            SetState(GameState.Results);
+        }
+
+        /// <summary>
+        /// Rule v2.9 (contract 38): CONTINUER was tapped and its rewarded ad watched to the end. The SAME session goes on:
+        /// the human is revived in its restored domain (Simulation.Revive, ContinueShieldSeconds of shield counted in sim
+        /// time, so from the moment the ready gate opens), the defeat is cancelled (none of it was recorded), the state is
+        /// Playing again behind the ready gate (auto start after AutoStartDelay or at the first steering input), and the
+        /// views re-bind to the session (SessionStarted: camera on the pawn, HUD, sounds, music by the state). False (and
+        /// nothing) when CanContinue is false.
+        /// </summary>
+        public bool Continue()
+        {
+            GameSession s = Session;
+            if (!CanContinue) return false;
+            bool revived = false;
+            Guard("Revive", () => revived = s.ReviveHuman(ContinueShieldSeconds));
+            if (!revived) return false;
+            continueOffered = false;
+            defeatCommitPending = false;
+            resultsScheduled = resultsShown = resultsSkippable = false;
+            LastOutcome = null;
+            caughtAttacker = -1;
+            caughtDistance = -1;
+            slowActive = false;
+            s.Runner.TimeScale = 1f;
+            gateTimer = 0f;
+            gateDelay = AutoStartDelay;
+            ForceUnpause();
+            ResumingSession = s;
+            try
+            {
+                RaiseSessionStarted(s);
+            }
+            finally
+            {
+                ResumingSession = null;
+            }
+            SetState(GameState.Playing);
+            s.AwaitStart();
+            s.ForwardPendingEvents();
+            Debug.Log("[PainterIO] continue: the human is revived at t=" + s.Sim.Time.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            return true;
+        }
+
+        /// <summary>
+        /// Rule v2.9: CONTINUER is no longer offered for this death (its countdown ran out, the ad was closed early or
+        /// failed, no ad was ready, the results were left). The deferred defeat is recorded now, exactly as ShowResults
+        /// would have, and the round, frozen since the death, plays on behind the results as before. No-op otherwise.
+        /// </summary>
+        public void DeclineContinue()
+        {
+            if (!continueOffered && !defeatCommitPending) return;
+            continueOffered = false;
+            GameSession s = Session;
+            if (s != null && !s.IsClosed && !s.AwaitingStart) s.Runner.Paused = false;
+            CommitDefeat();
+        }
+
+        private void CommitDefeat()
+        {
+            if (!defeatCommitPending) return;
+            defeatCommitPending = false;
+            GameSession s = Session;
+            if (s == null || s.IsAttract) return;
+            RecordRoundResults(s);
             SaveData.Flush();
+        }
+
+        /// <summary>Rule v2.9: CONTINUER can be offered for the human's death in this session (the ad side is checked too).</summary>
+        private static bool ContinueEligible(GameSession s)
+        {
+            // CanReviveHuman needs the revivable flag, which only GameSession.CreateRound sets (the real rounds).
+            return s != null && !s.IsAttract && !s.IsBonusLevel && s.CanReviveHuman && AdDirector.ContinueAvailable(s);
         }
 
         /// <summary>
@@ -556,6 +686,10 @@ namespace PainterIO.Runtime
 
         private void SetSession(GameSession next, GameState state)
         {
+            // Rule v2.9: a defeat left with CONTINUER still offered is recorded before its session goes away.
+            if (continueOffered || defeatCommitPending) Guard("CommitDefeat", DeclineContinue);
+            continueOffered = false;
+            defeatCommitPending = false;
             GameSession old = Session;
             if (old != null)
             {
@@ -750,6 +884,9 @@ namespace PainterIO.Runtime
                 case SimEventType.Cut:
                     if (e.Player == h)
                     {
+                        // Rule v2.8: without the spark skill this cut kills the human at once: no cut slow motion (nor the
+                        // first-cut tutorial one), the death beat follows.
+                        if (s.Sim.View.DiesOnCut(h)) break;
                         if (!SaveData.TutCutDone && !firstCutSlowMoUsed)
                         {
                             firstCutSlowMoUsed = true;
@@ -779,6 +916,10 @@ namespace PainterIO.Runtime
                     if (e.Player == h && !resultsScheduled)
                     {
                         if (e.Cause != EliminationCause.Spark) caughtAttacker = e.Other;
+                        // Rule v2.9: when CONTINUER can undo this death, the round waits frozen at this instant (nothing
+                        // moves behind the defeat screen or under the ad) until the offer is taken or gone.
+                        continueOffered = ContinueEligible(s);
+                        if (continueOffered) s.Runner.Paused = true;
                         LastOutcome = BuildOutcome(s, true);
                         ScheduleResults(DeathBeatSeconds, true);
                     }

@@ -182,7 +182,10 @@ namespace PainterIO.Runtime
             // Every session start rebuilds the domain field (round start, REJOUER, menu return, attract restart), so
             // the shader clock restarting here is never seen, and it never reaches the wrap in practice.
             timeEpoch = Time.unscaledTimeAsDouble;
-            Guard("Country border", () => UpdateCountryBorder(s?.Sim.Arena));
+            // Rule v2.11: the outline of a walled bonus level (maze, runner track) is drawn by the BonusGround's own wall
+            // map, never by the composite: no country border texture is built for it.
+            bool walled = s != null && s.IsBonusLevel && s.LevelView != null && s.LevelView.Walls;
+            Guard("Country border", () => UpdateCountryBorder(walled ? null : s?.Sim.Arena));
             // Contract 34: the composite quad covers the round's arena (a bigger country grows it, the square keeps 40 u).
             Guard("DomainArea.FitArena", () => surface?.FitArena(s != null ? s.Sim.Arena.HalfSize : Tuning.ArenaHalfSize));
             // Rule v2.7: a bonus level is covered by the BonusGround (composite off), so its domain field stays unbound.

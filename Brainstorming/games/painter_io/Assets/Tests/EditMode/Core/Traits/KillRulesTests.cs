@@ -76,7 +76,8 @@ namespace PainterIO.Tests
             Assert.AreEqual(22, (int)SimEventType.BoostEnded);
             Assert.AreEqual(23, (int)SimEventType.BombExploded, "rule v2.5 (SKILLS_CONTRACT 9.1), appended last");
             Assert.AreEqual(24, (int)SimEventType.CollectiblePicked, "rule v2.6 (bonus level), appended last");
-            Assert.AreEqual(25, Enum.GetValues(typeof(SimEventType)).Length);
+            Assert.AreEqual(25, (int)SimEventType.Revived, "rule v2.9 (continue after a rewarded ad), appended last");
+            Assert.AreEqual(26, Enum.GetValues(typeof(SimEventType)).Length);
         }
 
         // ------------------------------------------------------------------------------------------------------------

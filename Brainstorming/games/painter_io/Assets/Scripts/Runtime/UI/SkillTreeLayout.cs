@@ -1,31 +1,48 @@
 // Skill tree screen (docs/skills/SKILLS_CONTRACT.md section 7): where each node sits. Pure geometry, no Unity object:
-// the positions are COMPUTED from the tree structure (branch, prerequisites) and from the rectangle available, never from
-// fixed pixel positions, so the same code lays the tree out on a 9:16 phone, a 9:21 phone, a tablet or a landscape window.
+// the positions are COMPUTED from the tree structure (branch, prerequisites), never from fixed pixel positions.
 //
-// The core emblem sits in the middle (lower than the middle on portrait screens when the two upper branches are deeper
-// than the two lower ones; a size that does not fit is retried with the core a little higher or lower). Four branches
-// grow toward one corner each: Mobility up left, Expansion up right, Clash down left, Protection down right. Two short
-// side branches leave the core sideways and are placed first, their roots FirstRing from the core: Consolidation
-// (2026-12-03) straight to the RIGHT, Tactics (rule v2.8, two lines of two nodes) to the LEFT, centred LeftDrop below the
-// horizontal line. The core moves toward the side with fewer nodes (CoreShift: since rule v2.8 the left holds 26 nodes,
-// the right 15) and the corner branches are laid out clear of the side branches.
+// Designer request 2026-12-03 ("much more spread out, rounded, inspired by nature, like a tree"): the tree is a real
+// tree seen from the front. The core emblem is its heart; the branches (seven since the Bonus branch of rule v2.10)
+// grow out of it all around, in a round crown, and bend upward as they go out, as limbs do toward the light. There is
+// no trunk (designer request 2026-12-03, after seeing one: "only branches, no trunk").
 //
-// Inside a corner branch the nodes form tidy trees side by side: a node's parent is its first prerequisite of the same
-// branch, its depth is its ring along the branch's direction and its lateral offset comes from the leaf order (a parent
-// sits in the middle of its children; a root with several children may also stand over its first or last child; the
-// deepest subtree takes the side where the quadrant is longest; a subtree linked to another branch faces it). Every
-// direction of the quadrant, a sideways slide and every order of the roots are tried; each ROOT (a node without a
-// prerequisite of its branch) takes the shortest stem the quadrant allows (the roots of a branch are not on one ring),
-// the branch one ring spacing, and the choice with the shortest longest stem wins (designer request 2026-12-03: the
-// upper branches start as close to the core as the lower ones); a choice where a root's connector runs through another
-// node costs StemCrossCost (a tree as crowded as rule v2.8's may keep one: SkillTreeLayoutResult.StemCrossings). Every
-// node stays inside its quadrant, away from the two middle lines, so two branches never overlap.
+// How it is laid out:
+// - the branches follow each other around the core, counter-clockwise from the foot of the tree (Around): the lime one
+//   (the bonuses) down right, the violet one and the red one on the right, the green one and the orchid one at the top,
+//   the blue one on the left, the yellow one down left. Designer request of 2026-12-04: the tree is shaped like a
+//   portrait rectangle (the small branches on the sides, the large ones up and down: RightSide, LeftSide, Tall). Rule
+//   v2.13 (19 nodes): Tactics (4 nodes now) grows up and Mobility (2 nodes) took its place on the left side; within a
+//   branch above or under the core the larger trees sit nearer the vertical (Toward), so the tree stays narrow;
+// - a node's parent is its first prerequisite of the same branch; its ring is its depth in that tree. A ring is
+//   RingStep further out than the previous one, the first one FirstRing from the core. Every other node that hangs
+//   from the core is pushed Stagger x RingStep further out with its whole subtree, so the first crown is not a circle
+//   of nodes but two interleaved ones (that is what lets the tree stay compact near the core);
+// - the angles are packed like a tidy tree, in polar coordinates: the subtrees of a node (and, at the top, the trees
+//   that hang from the core) are set side by side, each as close to the previous ones as Spacing allows between any two
+//   of their nodes (the exact chord, so two nodes on different rings may share an angle), and a parent sits in the
+//   middle of its children. A node linked to another branch is put on the side that faces it;
+// - when the whole turn is not enough the tree GROWS (every ring further out) until it fits; when there is room left
+//   the angles are spread to use the whole turn;
+// - then the nature of it: a ring further out is squeezed toward the vertical (Lift: the limbs bend upward in the upper
+//   half of the tree, downward in the lower one), a node is further from the core the nearer it is to the vertical
+//   (Tall; since rule v2.13 it only stretches, so a side node never comes nearer the core than its ring), every node
+//   sways a little to one side of its limb and then the other (Sway) and sits a little nearer or further than its ring
+//   (Wobble), from a hash of its id, so the same tree always gives the same picture;
+// - last, the tree grows again if two nodes ended closer than MinSpacing (they never are, the tests check it).
 //
-// A node of Beside (designer request 2026-12-03: the third Boost level) is not drawn one ring further out than its parent
-// but next to it, toward the vertical middle line (to the RIGHT of its parent in the upper left branch): level with it
-// when that spot is free, else turned up to BesideTurn degrees; the branch then needs one ring less.
-//// Node sizes never shrink: when the rectangle is too small for the minimum spacing the CONTENT grows (same aspect); the
-// screen then draws it smaller and lets the player pan and zoom (SkillTreeScreen.FitTree, SkillTreeGestures).
+// Measured outside Unity on the 19 nodes of rule v2.13: content 1264 x 1992 units (width over height 0.63), growth
+// 1.094, closest pair of nodes 231, nearest node 371 from the core, no stem crossing, no crossing limb. The whole tree
+// fits the tree area of a 1080 x 1920 screen at 0.835 (SkillTreeScreen.OpeningScale): the screen opens on all of it.
+//
+// A node of Beside is not drawn one ring further out than its parent but next to it, on the same ring (no node since
+// rule v2.10: the lines of the Bonus branch all grow the same way).
+//
+// The content is the box around the tree (EdgeMargin around the nodes), whatever the screen. It is larger than a phone
+// screen at full size; the screen opens zoomed out on the whole tree when it can and lets the player pan and zoom
+// (SkillTreeScreen.FitTree, SkillTreeGestures).
+//
+// SkillTreeLimbs (below) holds the shapes of the connectors, pure too: a limb leaves its parent and reaches its node
+// leaning outward and upward, thinner at each ring; a link between two branches hangs around the core like a vine.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -36,7 +53,7 @@ namespace PainterIO.Runtime
     /// <summary>The result of SkillTreeLayout.Compute. Positions are measured from the content's bottom left corner, y up.</summary>
     public sealed class SkillTreeLayoutResult
     {
-        /// <summary>Size of the laid out content: the rectangle asked for, or a larger one of the same aspect.</summary>
+        /// <summary>Size of the laid out content: the box around the tree, whatever the rectangle asked for.</summary>
         public Vector2 ContentSize;
 
         /// <summary>Centre of the core emblem.</summary>
@@ -45,197 +62,210 @@ namespace PainterIO.Runtime
         /// <summary>Centre of each node, by node id.</summary>
         public readonly Dictionary<string, Vector2> Positions = new Dictionary<string, Vector2>(StringComparer.Ordinal);
 
+        /// <summary>Ring of each node, by node id: 1 for a node that hangs from the core, 2 for its children, ...</summary>
+        public readonly Dictionary<string, int> Rings = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>How much the tree had to grow to hold its nodes Spacing apart (1: the rings at their designed radius).</summary>
+        public float Growth = 1f;
+
+        /// <summary>Distance from the core to the furthest node that hangs from it (the first crown), and to the furthest node.</summary>
+        public float CrownRadius, Radius;
+
         /// <summary>
         /// Root connectors (from the core to a node without a prerequisite of its branch) whose straight line passes
-        /// closer than SkillTreeLayout.StemClearance to another node (a tree that crowded may not avoid every one).
+        /// closer than SkillTreeLayout.StemClearance to another node.
         /// </summary>
         public int StemCrossings;
 
-        /// <summary>True when every node found its place (MinSpacing apart) in the rectangle asked for: nothing to grow.</summary>
+        /// <summary>True when the whole content fits the rectangle asked for (a phone screen never does: the player pans).</summary>
         public bool Fits;
     }
 
     public static class SkillTreeLayout
     {
-        /// <summary>Smallest distance between two node centres, and between two rings of a branch (reference units).</summary>
-        public const float MinSpacing = 150f;
-        /// <summary>Largest lateral distance between two neighbours of a ring, and the ring spacing wanted (roomy screens).</summary>
-        public const float LateralMax = 190f;
-        /// <summary>Smallest distance from the core centre to a node (the shortest stem).</summary>
-        public const float FirstRing = 215f;
+        /// <summary>Distance the layout keeps between two node centres when it packs the angles (reference units).</summary>
+        public const float Spacing = 235f;
+        /// <summary>Smallest distance between two node centres once the tree swayed (guaranteed: the tree grows otherwise).</summary>
+        public const float MinSpacing = 205f;
+        /// <summary>Radius of the first ring before the tree grows; a node is never closer to the core than this minus Wobble.</summary>
+        public const float FirstRing = 340f;
+        /// <summary>Distance between two rings before the tree grows.</summary>
+        public const float RingStep = 270f;
+        /// <summary>Every other node of the first crown starts this share of RingStep further out, with its subtree.</summary>
+        public const float Stagger = 0.5f;
         /// <summary>Margin kept between a node centre and the content's edge (the node radius, its glow and its cost label).</summary>
-        public const float EdgeMargin = 88f;
+        public const float EdgeMargin = 110f;
+        /// <summary>A node centre stays this far from the vertical line under the core (the vine between two branches hangs there).</summary>
+        public const float FootClear = 160f;
+        /// <summary>Extra angle between two nodes of different branches (degrees).</summary>
+        public const float BranchGap = 6f;
+        /// <summary>The limbs bend upward: a ring is squeezed toward the top by this share of its angle per ring.</summary>
+        public const float Lift = 0.06f;
+        /// <summary>A node sways to one side of its limb, then the other, by up to this angle (degrees).</summary>
+        public const float Sway = 3f;
+        /// <summary>A node sits up to this much nearer or further than its ring (reference units).</summary>
+        public const float Wobble = 14f;
+        /// <summary>Limits of the growth of the tree and steps of its search.</summary>
+        public const float MaxGrowth = 3f;
+        public const int GrowthSteps = 24;
         /// <summary>
-        /// Margin kept between a node centre and the two lines that separate its quadrant from its neighbours: half the
-        /// minimum spacing, so two nodes of different branches can never be closer than MinSpacing.
+        /// A root's connector (from the core's ring to the root) that passes closer than this to another node is counted
+        /// in SkillTreeLayoutResult.StemCrossings (a stem that runs through a node reads as a link to it).
         /// </summary>
-        public const float AxisMargin = MinSpacing * 0.5f;
-        /// <summary>Content growth per attempt when the tree does not fit.</summary>
-        public const float Growth = 1.06f;
-        public const int MaxPasses = 82;
-        /// <summary>Limits of the core's vertical position (share of the height above it) and of its horizontal one (share of the width left of it).</summary>
-        public const float CoreMinShare = 0.36f, CoreMaxShare = 0.66f;
-        /// <summary>How far the core moves sideways per unit of node imbalance between the left and the right side (share of the width).</summary>
-        public const float CoreShift = 0.55f;
-        /// <summary>
-        /// A root's connector (from the core's ring to the root) must keep this distance from every other node, else the
-        /// layout costs StemCrossCost (a stem that runs through a node reads as a link to it).
-        /// </summary>
-        public const float StemClearance = 70f, StemCrossCost = 2000f;
-        /// <summary>Directions a root may take inside its quadrant, in degrees from the horizontal line, and the step between two tries.</summary>
-        public const float AngleMin = 10f, AngleMax = 80f, AngleStep = 5f;
-        /// <summary>Cost of a root's direction per degree away from the corner diagonal, in units of stem length.</summary>
-        public const float AngleCost = 2f;
-        /// <summary>A corner branch may slide sideways by steps of ShiftStep lateral slots, up to MaxShift slots each way.</summary>
-        public const float ShiftStep = 0.5f, MaxShift = 2f;
-        /// <summary>Cost of a sideways slide per slot, and of each root order after the first, in units of stem length.</summary>
-        public const float ShiftCost = 20f, OrderCost = 5f;
-        /// <summary>
-        /// A root with several children may stand over its first or its last child instead of their middle (its tree then
-        /// fans out to one side, which shortens its stem): the cost of that choice, and how many roots of a branch may make it.
-        /// </summary>
-        public const float ForkCost = 15f;
-        public const int MaxForks = 3;
-        /// <summary>
-        /// A size that does not fit with the core at its usual height is tried again with the core ShareStep higher or
-        /// lower, up to ShareTries steps each way (within CoreMinShare and CoreMaxShare).
-        /// </summary>
-        public const float ShareStep = 0.02f;
-        public const int ShareTries = 4;
-        private const float Unfit = 1e6f;
-        /// <summary>
-        /// The left side branch (Tactics, rule v2.8) is centred this far BELOW the horizontal line through the core: the
-        /// crowded upper left branch (Mobility, 14 nodes) then has room for its roots close to the core.
-        /// </summary>
-        public const float LeftDrop = MinSpacing * 0.75f;
-        /// <summary>A Beside node turns at most this many degrees up from level with its anchor (else it keeps its ring place).</summary>
-        public const float BesideTurn = 40f;
-        /// <summary>Cost of a layout of a branch where a Beside node cannot stand beside its anchor, in units of stem length.</summary>
-        public const float BesideCost = 400f;
+        public const float StemClearance = 70f;
 
         /// <summary>
-        /// Nodes drawn next to their parent (level with it, toward the vertical middle line) instead of one ring further
-        /// out: the third Boost level sits to the right of the second.
+        /// Nodes drawn next to their parent, on the same ring, instead of one ring further out. Empty since rule v2.10
+        /// (it held the third level of the speed bonus while that line shared the Mobility branch).
         /// </summary>
-        public static readonly IReadOnlyList<string> Beside = new[] { "boost-duration-3" };
+        public static readonly IReadOnlyList<string> Beside = new string[0];
 
-        private const int Quadrants = 4;
-        /// <summary>The group indexes of the two side branches (straight to the right and to the left of the core).</summary>
-        private const int SideRight = Quadrants, SideLeft = Quadrants + 1, Groups = Quadrants + 2;
-        private const float Slack = 0.5f;
+        /// <summary>
+        /// The branches in the order they follow each other around the core, counter-clockwise from the foot of the
+        /// tree (designer request of 2026-12-04; rule v2.13 for the 19 node tree): the Bonus branch at the bottom right,
+        /// the two small branches of the right side (Protection, Consolidation), Expansion and Tactics at the top,
+        /// Mobility on the left and Clash at the bottom left. No link joins two branches (the kill shield needs nothing).
+        /// </summary>
+        public static readonly IReadOnlyList<SkillBranch> Around = new[]
+        {
+            SkillBranch.Bonus, SkillBranch.Protection, SkillBranch.Consolidation, SkillBranch.Expansion, SkillBranch.Tactics,
+            SkillBranch.Mobility, SkillBranch.Clash,
+        };
+
+        /// <summary>
+        /// Designer request of 2026-12-04 (a tree shaped like a portrait rectangle, for a phone held upright): the small
+        /// branches sit on the sides and the large ones grow up and down. The tree is turned so that the branches of
+        /// RightSide and those of LeftSide face each other across the vertical line through the core; the Bonus branch
+        /// then hangs at the bottom right, Clash at the bottom left, Expansion and Tactics at the top. Rule v2.13: on 19
+        /// nodes Mobility (its two speeds, both roots) is the small branch of the left side and Tactics (4 nodes, two
+        /// lines of two) one of the large ones.
+        /// </summary>
+        public static readonly IReadOnlyList<SkillBranch> RightSide = new[] { SkillBranch.Protection, SkillBranch.Consolidation };
+        public static readonly IReadOnlyList<SkillBranch> LeftSide = new[] { SkillBranch.Mobility };
+
+        /// <summary>
+        /// The tree is taller than wide: a node straight above or under the core sits 1 + Tall times its ring's radius
+        /// from it, a node level with the core at its ring's radius (rule v2.13: the stretch never brings a side node
+        /// nearer the core; it was 1 + Tall / 2 and 1 - Tall / 2 with Tall 0.1 before).
+        /// </summary>
+        public const float Tall = 0.05f;
+
+        /// <summary>
+        /// Width over height of the tree area of a portrait phone (1080 x 1664 units): of the two ways of staggering the
+        /// first crown, Compute keeps the one whose nodes fit the smaller box of this shape.
+        /// </summary>
+        public const float PortraitAspect = 0.65f;
+
         private const float Rad = (float)(Math.PI / 180.0);
 
         /// <summary>
-        /// The direction a branch grows toward: a corner (x -1 left or +1 right, y +1 up or -1 down), or (1, 0) and
-        /// (-1, 0) for the side branches that leave the core to the right (Consolidation) and to the left (Tactics).
+        /// The side a branch grows toward, as a sign per axis: a corner (x -1 left or +1 right, y +1 up or -1 down), or
+        /// (1, 0) and (-1, 0) for the branches that leave the core sideways (Protection and Consolidation to the right,
+        /// Mobility to the left since rule v2.13). The Bonus branch grows down right, Tactics up left (rule v2.13). The
+        /// drawn fallback of the core emblem and the colours of the core's ring use it; the real places of the branches
+        /// are the layout's (Around).
         /// </summary>
         public static Vector2 Direction(SkillBranch branch)
         {
-            int q = Quadrant(branch);
-            return q == SideRight ? new Vector2(1f, 0f) : q == SideLeft ? new Vector2(-1f, 0f) : QuadrantSign(q);
-        }
-
-        /// <summary>True for a branch that leaves the core sideways (to the right or to the left) instead of toward a corner.</summary>
-        public static bool IsSideBranch(SkillBranch branch) => Quadrant(branch) >= Quadrants;
-
-        private static int Quadrant(SkillBranch branch)
-        {
             switch (branch)
             {
-                case SkillBranch.Mobility: return 0;
-                case SkillBranch.Expansion: return 1;
-                case SkillBranch.Clash: return 2;
-                case SkillBranch.Protection: return 3;
-                case SkillBranch.Consolidation: return SideRight;
-                case SkillBranch.Tactics: return SideLeft;
-                default: return ((int)branch % Quadrants + Quadrants) % Quadrants;   // a future branch shares a corner
-            }
-        }
-
-        /// <summary>
-        /// +1 when quadrant b is the horizontal neighbour of a (same row, across the vertical line), -1 when it is the
-        /// vertical neighbour (same column), 0 for the same or the opposite corner and for the side branch.
-        /// </summary>
-        private static int Pull(int a, int b)
-        {
-            if (a >= Quadrants || b >= Quadrants) return 0;
-            Vector2 sa = QuadrantSign(a), sb = QuadrantSign(b);
-            bool sameRow = sa.y == sb.y, sameColumn = sa.x == sb.x;
-            if (sameRow && !sameColumn) return 1;
-            if (sameColumn && !sameRow) return -1;
-            return 0;
-        }
-
-
-        private static Vector2 QuadrantSign(int quadrant)
-        {
-            switch (quadrant)
-            {
-                case 0: return new Vector2(-1f, 1f);
-                case 1: return new Vector2(1f, 1f);
-                case 2: return new Vector2(-1f, -1f);
+                case SkillBranch.Mobility: return new Vector2(-1f, 0f);
+                case SkillBranch.Expansion: return new Vector2(1f, 1f);
+                case SkillBranch.Clash: return new Vector2(-1f, -1f);
+                case SkillBranch.Protection: return new Vector2(1f, 0f);
+                case SkillBranch.Consolidation: return new Vector2(1f, 0f);
+                case SkillBranch.Tactics: return new Vector2(-1f, 1f);
+                case SkillBranch.Bonus: return new Vector2(1f, -1f);
                 default: return new Vector2(1f, -1f);
             }
         }
 
+        /// <summary>True for a branch that leaves the core sideways (to the right or to the left) instead of toward a corner.</summary>
+        public static bool IsSideBranch(SkillBranch branch) => branch == SkillBranch.Protection || branch == SkillBranch.Consolidation || branch == SkillBranch.Mobility;
+
         /// <summary>
-        /// Lays the nodes out for a rectangle of viewWidth x viewHeight reference units, growing the content until the
-        /// tree fits in it. Never throws on odd data: an unknown prerequisite is ignored and a prerequisite cycle is cut.
+        /// Rule v2.13 (19 nodes): which way the vertical lies from a branch in the order of Around (counter-clockwise
+        /// from the foot). +1 when it comes later: the branches under the core that end at the foot, and the first half of
+        /// the branches above the core. -1 when it came before: the branches under the core that start at the foot, and
+        /// the second half of those above it. 0 for a side branch, the middle branch above the core, or a tree without
+        /// side branches on both sides. Within a branch, the larger trees are packed toward the vertical.
         /// </summary>
-        public static SkillTreeLayoutResult Compute(IReadOnlyList<SkillNode> nodes, float viewWidth, float viewHeight)
+        public static int Toward(SkillBranch branch)
         {
-            return Compute(nodes, viewWidth, viewHeight, MaxPasses);
+            int at = -1, rightFirst = -1, rightLast = -1, leftFirst = -1, leftLast = -1;
+            for (int k = 0; k < Around.Count; k++)
+            {
+                if (Around[k] == branch) at = k;
+                if (Contains(RightSide, Around[k]))
+                {
+                    if (rightFirst < 0) rightFirst = k;
+                    rightLast = k;
+                }
+                if (Contains(LeftSide, Around[k]))
+                {
+                    if (leftFirst < 0) leftFirst = k;
+                    leftLast = k;
+                }
+            }
+            if (at < 0 || rightFirst < 0 || leftFirst <= rightLast || Contains(RightSide, branch) || Contains(LeftSide, branch)) return 0;
+            if (at < rightFirst) return -1;
+            if (at > leftLast) return 1;
+            // Above the core: between the right side and the left side.
+            int place = at - rightLast - 1, count = leftFirst - rightLast - 1;
+            return 2 * place + 1 < count ? 1 : 2 * place + 1 > count ? -1 : 0;
+        }
+
+        private static bool Contains(IReadOnlyList<SkillBranch> branches, SkillBranch branch)
+        {
+            for (int k = 0; k < branches.Count; k++)
+                if (branches[k] == branch) return true;
+            return false;
+        }
+
+        /// <summary>The place of a branch around the core (its index in Around; a future branch comes after them).</summary>
+        private static int Slot(SkillBranch branch)
+        {
+            for (int k = 0; k < Around.Count; k++)
+                if (Around[k] == branch) return k;
+            return Around.Count + Mathf.Abs((int)branch);
         }
 
         /// <summary>
-        /// As Compute, with at most maxPasses attempts: 2 tries the rectangle asked for only (normal, then tight spacing),
-        /// so Fits tells whether the tree fits that rectangle without paying for the growth (SkillTreeScreen.FitTree).
+        /// Lays the nodes out. The layout does not depend on the rectangle: viewWidth and viewHeight only tell whether the
+        /// content fits it (Fits). Never throws on odd data: an unknown prerequisite is ignored and a prerequisite cycle
+        /// is cut.
         /// </summary>
-        public static SkillTreeLayoutResult Compute(IReadOnlyList<SkillNode> nodes, float viewWidth, float viewHeight, int maxPasses)
+        public static SkillTreeLayoutResult Compute(IReadOnlyList<SkillNode> nodes, float viewWidth, float viewHeight)
         {
             var result = new SkillTreeLayoutResult();
-            float vw = Mathf.Max(1f, viewWidth), vh = Mathf.Max(1f, viewHeight);
             int n = nodes != null ? nodes.Count : 0;
-            int passes = Mathf.Clamp(maxPasses, 1, MaxPasses);
-            const int groups = Groups;
 
-            // Structure: parent (first prerequisite of the same branch), depth, root.
+            // Structure: parent (first prerequisite of the same branch), ring, the trees that hang from the core.
             var index = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < n; i++) index[nodes[i].Id] = i;
-            var group = new int[n];
+            for (int i = 0; i < n; i++)
+                if (nodes[i] != null && nodes[i].Id != null) index[nodes[i].Id] = i;
+            var slot = new int[n];
             var parent = new int[n];
             var anchor = new int[n];
+            int slots = Around.Count;
             for (int i = 0; i < n; i++)
             {
-                group[i] = Quadrant(nodes[i].Branch);
+                slot[i] = nodes[i] != null ? Slot(nodes[i].Branch) : 0;
+                if (slot[i] + 1 > slots) slots = slot[i] + 1;
                 parent[i] = -1;
                 anchor[i] = -1;
             }
             for (int i = 0; i < n; i++)
             {
-                IReadOnlyList<string> requires = nodes[i].Requires;
+                IReadOnlyList<string> requires = nodes[i] != null ? nodes[i].Requires : null;
                 for (int r = 0; requires != null && r < requires.Count && parent[i] < 0; r++)
                 {
-                    if (requires[r] != null && index.TryGetValue(requires[r], out int p) && p != i && group[p] == group[i]) parent[i] = p;
-                }
-            }
-            // Links to another branch: +1 toward the horizontal neighbour (the subtree should face it), -1 toward the
-            // vertical neighbour.
-            var pull = new int[n];
-            for (int i = 0; i < n; i++)
-            {
-                IReadOnlyList<string> requires = nodes[i].Requires;
-                for (int r = 0; requires != null && r < requires.Count; r++)
-                {
-                    if (requires[r] == null || !index.TryGetValue(requires[r], out int p) || p == i || group[p] == group[i]) continue;
-                    int v = Pull(group[i], group[p]);
-                    pull[i] += v;
-                    pull[p] += v;
+                    if (requires[r] != null && index.TryGetValue(requires[r], out int p) && p != i && slot[p] == slot[i]) parent[i] = p;
                 }
             }
             for (int i = 0; i < n; i++)
             {
-                // A parent chain longer than the node count is a cycle: the node becomes a root.
+                // A parent chain longer than the node count is a cycle: the node hangs from the core.
                 int steps = 0, p = parent[i];
                 while (p >= 0 && steps <= n)
                 {
@@ -247,30 +277,29 @@ namespace PainterIO.Runtime
             // A Beside node hangs from its parent's parent for the layout: a sibling of its parent, on the same ring.
             for (int i = 0; i < n; i++)
             {
-                if (parent[i] < 0 || group[i] >= Quadrants || !IsBeside(nodes[i].Id)) continue;
+                if (parent[i] < 0 || parent[parent[i]] < 0 || nodes[i] == null || !IsBeside(nodes[i].Id)) continue;
                 anchor[i] = parent[i];
                 parent[i] = parent[parent[i]];
             }
-            var depth = new int[n];
-            var root = new int[n];
-            int deepest = 1;
+            // Links to another branch: the node goes on the side of its branch that faces the other one (+1: the other
+            // branch comes next counter-clockwise, -1: it comes before), and so does the node at the other end.
+            var pull = new int[n];
             for (int i = 0; i < n; i++)
             {
-                int d = 1, r = i;
-                while (parent[r] >= 0 && d <= n)
+                IReadOnlyList<string> requires = nodes[i] != null ? nodes[i].Requires : null;
+                for (int r = 0; requires != null && r < requires.Count; r++)
                 {
-                    d++;
-                    r = parent[r];
+                    if (requires[r] == null || !index.TryGetValue(requires[r], out int p) || p == i || slot[p] == slot[i]) continue;
+                    int ahead = ((slot[p] - slot[i]) % slots + slots) % slots;
+                    int side = ahead * 2 <= slots ? 1 : -1;
+                    pull[i] += side;
+                    pull[p] -= side;
                 }
-                depth[i] = d;
-                root[i] = r;
-                if (d > deepest) deepest = d;
             }
+            var depth = new int[n];
             var children = new List<int>[n];
             var subtree = new List<int>[n];
-            var roots = new List<int>[groups];
-            var groupDepth = new int[groups];
-            for (int q = 0; q < groups; q++) roots[q] = new List<int>();
+            var subPull = new int[n];
             for (int i = 0; i < n; i++)
             {
                 children[i] = new List<int>();
@@ -279,302 +308,304 @@ namespace PainterIO.Runtime
             for (int i = 0; i < n; i++)
             {
                 if (parent[i] >= 0) children[parent[i]].Add(i);
-                else roots[group[i]].Add(i);
-                subtree[root[i]].Add(i);
-                if (depth[i] > groupDepth[group[i]]) groupDepth[group[i]] = depth[i];
-            }
-            var subDepth = new int[n];
-            var subPull = new int[n];
-            for (int i = 0; i < n; i++)
-            {
-                int d = depth[i];
+                int d = 0;
                 for (int p = i, guard = 0; p >= 0 && guard <= n; p = parent[p], guard++)
                 {
-                    int below = d - depth[p] + 1;
-                    if (below > subDepth[p]) subDepth[p] = below;
+                    d++;
+                    subtree[p].Add(i);
                     subPull[p] += pull[i];
                 }
+                depth[i] = d;
             }
-
-            // The core: centred, lower on portrait screens when the upper branches are deeper than the lower ones.
-            int upper = Mathf.Max(groupDepth[0], groupDepth[1]);
-            int lower = Mathf.Max(groupDepth[2], groupDepth[3]);
-            float topShare = Mathf.Clamp((upper + 1f) / (upper + lower + 2f), CoreMinShare, CoreMaxShare);
-            topShare = 0.5f + (topShare - 0.5f) * Mathf.Clamp01((vh / vw - 0.75f) / 0.5f);
-            // The core is also left or right of the middle when one side holds more nodes than the other (rule v2.8: the
-            // left side holds Mobility, Clash and Tactics): the fuller side gets the wider half.
-            int leftCount = 0, rightCount = 0;
+            Comparison<int> order = (a, b) => subPull[a] != subPull[b] ? subPull[a].CompareTo(subPull[b]) : a.CompareTo(b);
             for (int i = 0; i < n; i++)
             {
-                float x = group[i] == SideLeft ? -1f : group[i] == SideRight ? 1f : QuadrantSign(group[i]).x;
-                if (x < 0f) leftCount++;
-                else rightCount++;
-            }
-            float leftShare = leftCount + rightCount > 0
-                ? Mathf.Clamp(0.5f + CoreShift * (leftCount - rightCount) / (float)(leftCount + rightCount), CoreMinShare, CoreMaxShare)
-                : 0.5f;
-            // A size that does not fit with that height of the core is tried again with the core a little higher or lower.
-            var shares = new List<float> { topShare };
-            for (int k = 1; k <= ShareTries; k++)
-            {
-                foreach (float s in new[] { topShare + k * ShareStep, topShare - k * ShareStep })
-                    if (s >= CoreMinShare - 1e-4f && s <= CoreMaxShare + 1e-4f) shares.Add(s);
-            }
-
-            var work = new Work(n, deepest);
-            var fixedNodes = new List<int>();
-            float cw = vw, ch = vh;
-            float baseShare = topShare;
-            bool laidOut = false;
-            for (int pass = 0; pass < passes; pass++)
-            for (int attempt = 0; attempt < shares.Count; attempt++)
-            {
-                topShare = shares[attempt];
-                // Every other pass retries the same size with the tightest lateral spacing before the content grows.
-                bool tight = (pass & 1) == 1;
-                bool ok = true;
-                // The side branches first: a short tidy tree along the horizontal line, its first node FirstRing from the
-                // core; the corner branches are then laid out clear of them (LayQuadrant).
-                fixedNodes.Clear();
-                for (int side = SideRight; side <= SideLeft; side++)
+                List<int> kids = children[i];
+                kids.Sort(order);
+                // A Beside node right after its anchor.
+                for (int k = 0; k < kids.Count; k++)
                 {
-                    if (roots[side].Count == 0) continue;
-                    float half = side == SideLeft ? cw * leftShare : cw * (1f - leftShare);
-                    if (!LaySide(side, roots[side], children, depth, group, work, n, half, ch * topShare, ch * (1f - topShare))) ok = false;
-                    for (int i = 0; i < n; i++)
-                        if (group[i] == side) fixedNodes.Add(i);
+                    int c = kids[k];
+                    if (anchor[c] < 0) continue;
+                    int at = kids.IndexOf(anchor[c]);
+                    if (at < 0 || at == k - 1) continue;
+                    kids.RemoveAt(k);
+                    if (at > k) at--;
+                    kids.Insert(at + 1, c);
                 }
-                // Once a quadrant does not fit, the others are not worth laying out, except on the very last try (the best
-                // effort that is kept when nothing fits).
-                bool lastTry = pass == passes - 1 && attempt == shares.Count - 1;
-                for (int q = 0; q < Quadrants && (ok || lastTry); q++)
-                {
-                    if (roots[q].Count == 0) continue;
-                    float qw = QuadrantSign(q).x < 0f ? cw * leftShare : cw * (1f - leftShare);
-                    float qh = QuadrantSign(q).y > 0f ? ch * topShare : ch * (1f - topShare);
-                    if (!LayQuadrant(q, qw, qh, AxisMargin, tight, roots[q], children, subtree, depth, subDepth, subPull, anchor, work, fixedNodes))
-                        ok = false;
-                }
+            }
+            // The trees that hang from the core, in the order they follow each other around it.
+            var sequence = new List<int>();
+            for (int i = 0; i < n; i++)
+                if (parent[i] < 0) sequence.Add(i);
+            // Rule v2.13 (19 nodes): within a branch above or under the core, the larger trees go nearer the vertical, so
+            // the deep lines grow up or down instead of out to the sides (Toward).
+            sequence.Sort((a, b) =>
+            {
+                if (slot[a] != slot[b]) return slot[a].CompareTo(slot[b]);
+                if (subPull[a] != subPull[b]) return subPull[a].CompareTo(subPull[b]);
+                int toward = nodes[a] != null ? Toward(nodes[a].Branch) : 0;
+                if (toward != 0 && subtree[a].Count != subtree[b].Count) return toward * subtree[a].Count.CompareTo(subtree[b].Count);
+                return a.CompareTo(b);
+            });
 
-                // A Beside node: as level with its anchor as possible, toward the vertical middle line. The spot level
-                // with it is tried first, then spots turned up to BesideTurn degrees away from the core; the first one
-                // inside the quadrant and free wins (else it keeps its place on its anchor's ring, which is always free).
+            // Both ways of staggering the first crown are tried; the tree that needs the smaller portrait box wins (the
+            // box of PortraitAspect that holds every node; it was the smaller radius before rule v2.13).
+            var solver = new Solver(n, slot, depth, children, subtree, sequence);
+            Vector2[] local = null;
+            float growth = 1f, best = float.MaxValue;
+            for (int parity = 0; parity < 2 && n > 0; parity++)
+            {
+                Vector2[] tried = solver.Place(parity, nodes, out float grown);
+                Vector2 low = Vector2.zero, high = Vector2.zero;
                 for (int i = 0; i < n; i++)
                 {
-                    if (anchor[i] < 0) continue;
-                    Vector2 sign = QuadrantSign(group[i]);
-                    float qw = sign.x < 0f ? cw * leftShare : cw * (1f - leftShare), qh = sign.y > 0f ? ch * topShare : ch * (1f - topShare);
-                    Vector2 from = work.Local[anchor[i]];
-                    float gap = Mathf.Max(MinSpacing, Vector2.Distance(work.Local[i], from));
-                    for (float turn = 0f; turn <= BesideTurn + 0.01f; turn += AngleStep)
-                    {
-                        var at = new Vector2(from.x - sign.x * gap * Mathf.Cos(turn * Rad), from.y + sign.y * gap * Mathf.Sin(turn * Rad));
-                        float across = at.x * sign.x, along = at.y * sign.y;
-                        if (across < AxisMargin - 0.01f || across > qw - EdgeMargin + 0.01f || along < AxisMargin - 0.01f
-                            || along > qh - EdgeMargin + 0.01f) continue;
-                        if (!ClearOf(work.Local, n, i, at, group, -1, true)) continue;
-                        work.Local[i] = at;
-                        break;
-                    }
+                    low = Vector2.Min(low, tried[i]);
+                    high = Vector2.Max(high, tried[i]);
                 }
-
-                if (ok) ok = Separated(work.Local, n);
-                if (ok)
-                {
-                    laidOut = true;
-                    goto Done;
-                }
-                if (attempt < shares.Count - 1) continue;
-                if (pass == passes - 1)
-                {
-                    // Nothing fits: the layout of the usual core height is kept (best effort).
-                    topShare = baseShare;
-                    goto Done;
-                }
-                if (tight)
-                {
-                    cw *= Growth;
-                    ch *= Growth;
-                }
+                float box = Mathf.Max((high.x - low.x) / PortraitAspect, high.y - low.y);
+                if (local != null && box >= best - 1f) continue;
+                local = tried;
+                growth = grown;
+                best = box;
             }
-            Done:
+            if (local == null) local = new Vector2[0];
 
-            result.ContentSize = new Vector2(cw, ch);
-            result.Core = new Vector2(cw * leftShare, ch * (1f - topShare));
-            result.Fits = laidOut && cw <= vw + 0.5f && ch <= vh + 0.5f;
-            for (int i = 0; i < n; i++) result.Positions[nodes[i].Id] = result.Core + work.Local[i];
-            var everyone = new List<int>(n);
-            for (int i = 0; i < n; i++) everyone.Add(i);
+            // The box around the tree: the nodes and the core emblem.
+            var min = new Vector2(-FirstRing * 0.5f, -FirstRing * 0.5f);
+            var max = new Vector2(FirstRing * 0.5f, FirstRing * 0.5f);
             for (int i = 0; i < n; i++)
-                if (parent[i] < 0 && anchor[i] < 0 && StemCrosses(work.Local[i], i, everyone, work.Local)) result.StemCrossings++;
+            {
+                min = Vector2.Min(min, local[i]);
+                max = Vector2.Max(max, local[i]);
+            }
+            var margin = new Vector2(EdgeMargin, EdgeMargin);
+            result.ContentSize = max - min + 2f * margin;
+            result.Core = margin - min;
+            result.Growth = growth;
+            result.Fits = result.ContentSize.x <= Mathf.Max(1f, viewWidth) + 0.5f && result.ContentSize.y <= Mathf.Max(1f, viewHeight) + 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                if (nodes[i] == null || nodes[i].Id == null) continue;
+                result.Positions[nodes[i].Id] = result.Core + local[i];
+                result.Rings[nodes[i].Id] = depth[i];
+                float away = local[i].magnitude;
+                if (away > result.Radius) result.Radius = away;
+                if (depth[i] == 1 && away > result.CrownRadius) result.CrownRadius = away;
+            }
+            for (int i = 0; i < n; i++)
+                if (parent[i] < 0 && StemCrosses(local[i], i, local)) result.StemCrossings++;
             return result;
         }
 
-        /// <summary>Scratch arrays of one Compute.</summary>
-        private sealed class Work
+        /// <summary>The polar packing of one Compute.</summary>
+        private sealed class Solver
         {
-            public readonly Vector2[] Local, Best, Trial;
-            public readonly float[] Slot, Stem;
-            public readonly int[] Mode;
-            public readonly float[] Lowest, Highest;
-            public readonly List<int> Placed = new List<int>();
+            private readonly int n;
+            private readonly int[] slot, depth;
+            private readonly List<int>[] children, subtree;
+            private readonly List<int> sequence;
+            private readonly float[] angle, radius, offset;
+            private float growth = 1f, low, high;
 
-            public Work(int n, int deepest)
+            public Solver(int n, int[] slot, int[] depth, List<int>[] children, List<int>[] subtree, List<int> sequence)
             {
-                Local = new Vector2[n];
-                Best = new Vector2[n];
-                Trial = new Vector2[n];
-                Slot = new float[n];
-                Stem = new float[n];
-                Mode = new int[n];
-                Lowest = new float[deepest + 2];
-                Highest = new float[deepest + 2];
+                this.n = n;
+                this.slot = slot;
+                this.depth = depth;
+                this.children = children;
+                this.subtree = subtree;
+                this.sequence = sequence;
+                angle = new float[n];
+                radius = new float[n];
+                offset = new float[n];
+            }
+
+            /// <summary>
+            /// The position of every node from the core, for one way of staggering the first crown (parity 0 or 1), and
+            /// how much the tree grew.
+            /// </summary>
+            public Vector2[] Place(int parity, IReadOnlyList<SkillNode> nodes, out float grown)
+            {
+                for (int k = 0; k < sequence.Count; k++)
+                {
+                    float push = ((k + parity) & 1) == 1 ? Stagger * RingStep : 0f;
+                    List<int> ids = subtree[sequence[k]];
+                    for (int m = 0; m < ids.Count; m++) offset[ids[m]] = push;
+                }
+                // The smallest growth that lets the whole tree fit in one turn.
+                float fits = 1f;
+                Pack(fits);
+                if (high - low > 360f)
+                {
+                    float tooSmall = 1f;
+                    fits = MaxGrowth;
+                    for (int step = 0; step < GrowthSteps; step++)
+                    {
+                        float middle = 0.5f * (tooSmall + fits);
+                        Pack(middle);
+                        if (high - low > 360f) tooSmall = middle;
+                        else fits = middle;
+                    }
+                    Pack(fits);
+                }
+                // Room left: the angles are spread over the whole turn (never squeezed).
+                float spread = Mathf.Max(1f, 360f / Mathf.Max(1f, high - low));
+                float top = TopAngle(nodes, spread);
+                var at = new Vector2[n];
+                for (int i = 0; i < n; i++)
+                {
+                    // The angle from straight up, negative on the right side: the packing goes counter-clockwise, and
+                    // the tree is turned so that the side branches face each other (TopAngle).
+                    float up = Mathf.DeltaAngle(top, (angle[i] - low) * spread);
+                    float ring = (radius[i] / growth - FirstRing) / RingStep;
+                    // The limbs bend toward the vertical: upward in the upper half, downward in the lower one.
+                    float bend = 1f - Lift * ring;
+                    if (Mathf.Abs(up) <= 90f) up *= bend;
+                    else up = (up > 0f ? 1f : -1f) * (180f - (180f - Mathf.Abs(up)) * bend);
+                    Hash(nodes[i] != null ? nodes[i].Id : null, out float h0, out float h1);
+                    up += Sway * ((depth[i] & 1) == 1 ? 1f : -1f) * (up > 0f ? 1f : -1f) * (0.5f + 0.5f * h0);
+                    float r = radius[i] + Wobble * (h1 * 2f - 1f);
+                    float upright = Mathf.Cos(up * Rad);
+                    r *= 1f + Tall * upright * upright;
+                    float turn = (90f + up) * Rad;
+                    at[i] = new Vector2(r * Mathf.Cos(turn), r * Mathf.Sin(turn));
+                }
+                // The sway and the wobble may bring two nodes a little closer: the tree grows until MinSpacing holds.
+                float closest = float.MaxValue;
+                for (int a = 0; a < n; a++)
+                    for (int b = a + 1; b < n; b++) closest = Mathf.Min(closest, (at[a] - at[b]).magnitude);
+                float more = closest < MinSpacing && closest > 1e-3f ? MinSpacing / closest : 1f;
+                if (more > 1f)
+                    for (int i = 0; i < n; i++) at[i] *= more;
+                grown = fits * more;
+                return at;
+            }
+
+            /// <summary>
+            /// The packed angle (after the spread) that points straight up: halfway, counter-clockwise, from the trees of
+            /// the RightSide branches to those of the LeftSide branches, so both sit level with the core, facing each
+            /// other. Without one of the two groups: the packing starts at the foot of the tree, as before 2026-12-04.
+            /// </summary>
+            private float TopAngle(IReadOnlyList<SkillNode> nodes, float spread)
+            {
+                float right = 0f, left = 0f;
+                int rights = 0, lefts = 0;
+                for (int k = 0; k < sequence.Count; k++)
+                {
+                    int i = sequence[k];
+                    if (nodes[i] == null) continue;
+                    float a = (angle[i] - low) * spread;
+                    if (Holds(RightSide, nodes[i].Branch))
+                    {
+                        right += a;
+                        rights++;
+                    }
+                    else if (Holds(LeftSide, nodes[i].Branch))
+                    {
+                        left += a;
+                        lefts++;
+                    }
+                }
+                if (rights == 0 || lefts == 0) return 180f;
+                right /= rights;
+                left /= lefts;
+                return right + 0.5f * Mathf.Repeat(left - right, 360f);
+            }
+
+            private static bool Holds(IReadOnlyList<SkillBranch> branches, SkillBranch branch)
+            {
+                for (int k = 0; k < branches.Count; k++)
+                    if (branches[k] == branch) return true;
+                return false;
+            }
+
+            /// <summary>The angle of every node (degrees, any origin) for that growth, and the span they take with the margins of the foot.</summary>
+            private void Pack(float grow)
+            {
+                growth = grow;
+                for (int i = 0; i < n; i++) radius[i] = grow * (FirstRing + offset[i] + (depth[i] - 1) * RingStep);
+                for (int k = 0; k < sequence.Count; k++) Build(sequence[k]);
+                SideBySide(sequence);
+                low = float.MaxValue;
+                high = float.MinValue;
+                for (int i = 0; i < n; i++)
+                {
+                    float margin = Mathf.Asin(Mathf.Min(1f, FootClear / Mathf.Max(1f, radius[i]))) / Rad;
+                    low = Mathf.Min(low, angle[i] - margin);
+                    high = Mathf.Max(high, angle[i] + margin);
+                }
+            }
+
+            /// <summary>The angles of a node's subtree, from the first of its descendants: the children side by side, the node in their middle.</summary>
+            private void Build(int i)
+            {
+                List<int> kids = children[i];
+                for (int k = 0; k < kids.Count; k++) Build(kids[k]);
+                SideBySide(kids);
+                angle[i] = kids.Count > 0 ? 0.5f * (angle[kids[0]] + angle[kids[kids.Count - 1]]) : 0f;
+            }
+
+            /// <summary>Sets the subtrees of 'heads' one after the other, each as close to the previous ones as Separation allows.</summary>
+            private void SideBySide(List<int> heads)
+            {
+                if (heads.Count < 2) return;
+                var placed = new List<int>(subtree[heads[0]]);
+                for (int h = 1; h < heads.Count; h++)
+                {
+                    List<int> block = subtree[heads[h]];
+                    float shift = float.MinValue;
+                    for (int a = 0; a < placed.Count; a++)
+                        for (int b = 0; b < block.Count; b++)
+                            shift = Mathf.Max(shift, angle[placed[a]] - angle[block[b]] + Separation(placed[a], block[b]));
+                    for (int b = 0; b < block.Count; b++) angle[block[b]] += shift;
+                    placed.AddRange(block);
+                }
+            }
+
+            /// <summary>
+            /// The angle (degrees) two nodes must keep between them to stay Spacing apart: the chord between their two
+            /// rings (0 when the rings themselves are that far apart), counted before the lift squeezes the outer rings,
+            /// plus BranchGap between two branches.
+            /// </summary>
+            private float Separation(int a, int b)
+            {
+                float ra = radius[a], rb = radius[b];
+                if (Mathf.Abs(ra - rb) >= Spacing) return 0f;
+                float cos = (ra * ra + rb * rb - Spacing * Spacing) / (2f * ra * rb);
+                float ring = (Mathf.Max(ra, rb) / growth - FirstRing) / RingStep;
+                float apart = Mathf.Acos(Mathf.Clamp(cos, -1f, 1f)) / Rad / Mathf.Max(0.3f, 1f - Lift * ring);
+                return apart + (slot[a] != slot[b] ? BranchGap : 0f);
             }
         }
 
-        /// <summary>
-        /// Lays out one corner quadrant (qw x qh, its corner given by QuadrantSign). The roots stand side by side across
-        /// one direction (every order of the roots is tried, at most 4 roots permuted) and their trees share one frame:
-        /// the depth of a node is its ring along the direction, its lateral offset comes from the leaf order. Every
-        /// direction of the quadrant and a sideways slide of the whole branch are tried; each root takes the shortest stem
-        /// the quadrant allows and the branch one ring spacing. The choice with the shortest LONGEST stem wins (then the
-        /// shortest stems in total, the direction closest to the corner diagonal and the smallest slide). False when
-        /// nothing fits (the nodes then hold the least bad choice).
-        /// </summary>
-        private static bool LayQuadrant(int q, float qw, float qh, float floor, bool tight, List<int> top, List<int>[] children, List<int>[] subtree,
-                                        int[] depth, int[] subDepth, int[] subPull, int[] anchor, Work work, List<int> fixedNodes)
+        /// <summary>Two steady numbers in [0, 1] from a node id (FNV-1a): the same tree always sways the same way.</summary>
+        private static void Hash(string id, out float first, out float second)
         {
-            bool tall = qh >= qw;
-            // Leaf order inside a root's tree: the deepest subtree on the side where the quadrant is longest, then table
-            // order; a Beside node right after its anchor.
-            Comparison<int> order = (a, b) =>
+            uint h = 2166136261u;
+            for (int k = 0; id != null && k < id.Length; k++)
             {
-                int byPull = subPull[a].CompareTo(subPull[b]);
-                if (byPull != 0) return byPull;
-                int byDepth = tall ? subDepth[a].CompareTo(subDepth[b]) : subDepth[b].CompareTo(subDepth[a]);
-                return byDepth != 0 ? byDepth : a.CompareTo(b);
-            };
-            float next = 0f;
-            void Place(int i)
-            {
-                List<int> kids = children[i];
-                if (kids.Count == 0)
+                unchecked
                 {
-                    work.Slot[i] = next;
-                    next += 1f;
-                    return;
-                }
-                Arrange(kids, order, anchor);
-                for (int k = 0; k < kids.Count; k++) Place(kids[k]);
-                // A root may also stand over its first or its last child (its tree then fans out to one side).
-                int mode = work.Mode[i];
-                work.Slot[i] = mode == 1 ? work.Slot[kids[0]] : mode == 2 ? work.Slot[kids[kids.Count - 1]]
-                             : 0.5f * (work.Slot[kids[0]] + work.Slot[kids[kids.Count - 1]]);
-            }
-
-            Vector2 sign = QuadrantSign(q);
-            var forks = new List<int>();
-            for (int k = 0; k < top.Count; k++)
-                if (children[top[k]].Count >= 2) forks.Add(top[k]);
-            int combos = 1;
-            for (int k = 0; k < forks.Count && k < MaxForks; k++) combos *= 3;
-            var members = new List<int>();
-            for (int k = 0; k < top.Count; k++) members.AddRange(subtree[top[k]]);
-            float lateral = tight ? MinSpacing : Mathf.Clamp(Mathf.Min(qw, qh) * 0.3f, MinSpacing, LateralMax);
-            float diagonal = (float)Math.Atan2(qh, qw) / Rad;
-            List<int[]> orders = RootOrders(top, subPull);
-            int shifts = Mathf.RoundToInt(MaxShift / ShiftStep);
-            float best = float.MaxValue;
-            for (int o = 0; o < orders.Count; o++)
-            for (int combo = 0; combo < combos; combo++)
-            {
-                int[] sequence = orders[o];
-                int modeCost = 0;
-                for (int k = 0, c = combo; k < forks.Count; k++, c /= 3)
-                {
-                    work.Mode[forks[k]] = k < MaxForks ? c % 3 : 0;
-                    if (work.Mode[forks[k]] != 0) modeCost++;
-                }
-                next = 0f;
-                float centre = 0f;
-                for (int k = 0; k < sequence.Length; k++)
-                {
-                    Place(sequence[k]);
-                    centre += work.Slot[sequence[k]];
-                }
-                centre /= sequence.Length;
-                for (float angle = AngleMin; angle <= AngleMax + 0.01f; angle += AngleStep)
-                {
-                    float ux = Mathf.Cos(angle * Rad), uy = Mathf.Sin(angle * Rad);
-                    for (int s = -shifts; s <= shifts; s++)
-                    {
-                        float shift = s * ShiftStep;
-                        float penalty = AngleCost * Mathf.Abs(angle - diagonal) + ShiftCost * Mathf.Abs(shift) + OrderCost * o + ForkCost * modeCost;
-                        if (penalty + FirstRing >= best) continue;
-                        float cost = Solve(sequence, subtree, depth, subDepth, centre + shift, lateral, ux, uy, qw, qh, floor, work, out float step);
-                        cost += penalty;
-                        if (cost >= best) continue;
-                        for (int k = 0; k < sequence.Length; k++)
-                        {
-                            int r = sequence[k];
-                            List<int> ids = subtree[r];
-                            for (int m = 0; m < ids.Count; m++)
-                            {
-                                int i = ids[m];
-                                float l = (work.Slot[i] - centre - shift) * lateral;
-                                float distance = work.Stem[r] + (depth[i] - 1) * step;
-                                work.Trial[i] = new Vector2(sign.x * (distance * ux - l * uy), sign.y * (distance * uy + l * ux));
-                            }
-                        }
-                        // A choice that comes closer than MinSpacing to a node of a side branch does not fit.
-                        float minSquared = (MinSpacing - Slack) * (MinSpacing - Slack);
-                        for (int k = 0; k < members.Count && cost < Unfit; k++)
-                        {
-                            Vector2 a = work.Trial[members[k]];
-                            for (int f = 0; f < fixedNodes.Count; f++)
-                            {
-                                if ((work.Local[fixedNodes[f]] - a).sqrMagnitude >= minSquared) continue;
-                                cost += Unfit;
-                                break;
-                            }
-                        }
-                        if (cost >= best) continue;
-                        // A root whose connector runs through another node (of this branch or of a side branch).
-                        for (int k = 0; k < sequence.Length && cost < best; k++)
-                        {
-                            Vector2 rootAt = work.Trial[sequence[k]];
-                            if (StemCrosses(rootAt, sequence[k], members, work.Trial) || StemCrosses(rootAt, -1, fixedNodes, work.Local)) cost += StemCrossCost;
-                        }
-                        if (cost >= best) continue;
-                        // A choice where a Beside node cannot stand next to its anchor (level with it, or turned a little)
-                        // costs BesideCost: the designer asked for it beside, not on the ring.
-                        for (int k = 0; k < members.Count && cost < best; k++)
-                        {
-                            int i = members[k];
-                            if (anchor[i] >= 0 && !BesideSpot(i, anchor[i], sign, qw, qh, floor, work.Trial, members, out _)) cost += BesideCost;
-                        }
-                        if (cost >= best) continue;
-                        best = cost;
-                        for (int k = 0; k < members.Count; k++) work.Local[members[k]] = work.Trial[members[k]];
-                    }
+                    h = (h ^ (byte)id[k]) * 16777619u;
                 }
             }
-            return best < Unfit;
+            first = (h & 0xFFFFu) / 65535f;
+            second = ((h >> 16) & 0xFFFFu) / 65535f;
         }
 
         /// <summary>
         /// True when the straight connector from the core's ring (FirstRing / 2 from the core) to a root at 'rootAt'
-        /// passes closer than StemClearance to the centre of one of 'others' (positions in 'at'; 'self' skipped).
+        /// passes closer than StemClearance to the centre of another node ('self' skipped; positions from the core).
         /// </summary>
-        private static bool StemCrosses(Vector2 rootAt, int self, List<int> others, Vector2[] at)
+        private static bool StemCrosses(Vector2 rootAt, int self, Vector2[] at)
         {
             float length = rootAt.magnitude;
             if (length < 1e-3f) return false;
             Vector2 dir = rootAt / length;
             float from = FirstRing * 0.5f;
-            for (int k = 0; k < others.Count; k++)
+            for (int b = 0; b < at.Length; b++)
             {
-                int b = others[k];
                 if (b == self) continue;
                 Vector2 p = at[b];
                 float along = Vector2.Dot(p, dir);
@@ -585,199 +616,6 @@ namespace PainterIO.Runtime
             return false;
         }
 
-        /// <summary>
-        /// The spot of a Beside node next to its anchor, toward the vertical middle line: level with it first, then turned
-        /// away from the core by AngleStep up to BesideTurn degrees; the first one inside the quadrant (qw x qh, corner
-        /// 'sign') that keeps MinSpacing from every node of 'others' (positions in 'at') and stays off the core emblem.
-        /// </summary>
-        private static bool BesideSpot(int i, int anchorIndex, Vector2 sign, float qw, float qh, float floor, Vector2[] at, List<int> others, out Vector2 spot)
-        {
-            Vector2 from = at[anchorIndex];
-            float gap = Mathf.Max(MinSpacing, Vector2.Distance(at[i], from));
-            float minSquared = (MinSpacing - Slack) * (MinSpacing - Slack);
-            for (float turn = 0f; turn <= BesideTurn + 0.01f; turn += AngleStep)
-            {
-                spot = new Vector2(from.x - sign.x * gap * Mathf.Cos(turn * Rad), from.y + sign.y * gap * Mathf.Sin(turn * Rad));
-                float across = spot.x * sign.x, along = spot.y * sign.y;
-                if (across < AxisMargin - 0.01f || across > qw - EdgeMargin + 0.01f || along < floor - 0.01f || along > qh - EdgeMargin + 0.01f)
-                    continue;
-                if (spot.sqrMagnitude < (FirstRing - 10f) * (FirstRing - 10f)) continue;
-                bool clear = true;
-                for (int k = 0; k < others.Count && clear; k++)
-                {
-                    int b = others[k];
-                    if (b != i && (at[b] - spot).sqrMagnitude < minSquared) clear = false;
-                }
-                if (clear) return true;
-            }
-            spot = at[i];
-            return false;
-        }
-
-        /// <summary>
-        /// For one order, direction and lateral centre: the shortest stem of each root (work.Stem) and the ring spacing
-        /// of the branch that keep every node inside the quadrant. Returns the longest stem plus a quarter of their sum,
-        /// plus Unfit when it does not fit (the stems and the spacing are then the least bad ones).
-        /// </summary>
-        private static float Solve(int[] sequence, List<int>[] subtree, int[] depth, int[] subDepth, float centre, float lateral,
-                                   float ux, float uy, float qw, float qh, float floor, Work work, out float step)
-        {
-            float stepLow = MinSpacing, stepHigh = float.MaxValue, longest = 0f, sum = 0f;
-            bool fits = true;
-            for (int k = 0; k < sequence.Length; k++)
-            {
-                int r = sequence[k];
-                int rings = subDepth[r];
-                for (int d = 1; d <= rings; d++)
-                {
-                    work.Lowest[d] = 0f;
-                    work.Highest[d] = float.MaxValue;
-                }
-                // Along the direction a node of lateral offset l may sit between a lowest and a highest distance (inside
-                // the quadrant, away from its two middle lines and from its two outer edges).
-                List<int> ids = subtree[r];
-                for (int m = 0; m < ids.Count; m++)
-                {
-                    int i = ids[m];
-                    float l = (work.Slot[i] - centre) * lateral;
-                    float lo = Mathf.Max((AxisMargin + l * uy) / ux, (floor - l * ux) / uy);
-                    float hi = Mathf.Min((qw - EdgeMargin + l * uy) / ux, (qh - EdgeMargin - l * ux) / uy);
-                    int d = depth[i];
-                    if (lo > work.Lowest[d]) work.Lowest[d] = lo;
-                    if (hi < work.Highest[d]) work.Highest[d] = hi;
-                }
-                float stem = Mathf.Max(FirstRing, work.Lowest[1]);
-                if (stem > work.Highest[1] + 0.01f) fits = false;
-                work.Stem[r] = stem;
-                longest = Mathf.Max(longest, stem);
-                sum += stem;
-                for (int d = 2; d <= rings; d++)
-                {
-                    stepLow = Mathf.Max(stepLow, (work.Lowest[d] - stem) / (d - 1));
-                    stepHigh = Mathf.Min(stepHigh, (work.Highest[d] - stem) / (d - 1));
-                }
-            }
-            if (stepLow > stepHigh + 0.01f) fits = false;
-            step = Mathf.Max(stepLow, Mathf.Min(LateralMax, stepHigh));
-            return longest + 0.25f * sum + (fits ? 0f : Unfit);
-        }
-        /// <summary>
-        /// Every order in which the roots of a corner branch may be placed: the table order first, then the other
-        /// permutations when there are at most 4 roots (24 orders).
-        /// </summary>
-        private static List<int[]> RootOrders(List<int> top, int[] subPull)
-        {
-            var orders = new List<int[]>();
-            var sorted = new List<int>(top);
-            sorted.Sort((a, b) => subPull[a] != subPull[b] ? subPull[a].CompareTo(subPull[b]) : a.CompareTo(b));
-            orders.Add(sorted.ToArray());
-            if (sorted.Count < 2 || sorted.Count > 4) return orders;
-            var current = new int[sorted.Count];
-            var used = new bool[sorted.Count];
-            void Permute(int at)
-            {
-                if (at == sorted.Count)
-                {
-                    // The roots linked to the horizontal neighbour stay last (on the side that faces it).
-                    for (int k = 1; k < current.Length; k++)
-                        if (subPull[current[k]] < subPull[current[k - 1]]) return;
-                    bool same = true;
-                    for (int k = 0; k < current.Length && same; k++) same = current[k] == sorted[k];
-                    if (!same) orders.Add((int[])current.Clone());
-                    return;
-                }
-                for (int k = 0; k < sorted.Count; k++)
-                {
-                    if (used[k]) continue;
-                    used[k] = true;
-                    current[at] = sorted[k];
-                    Permute(at + 1);
-                    used[k] = false;
-                }
-            }
-            Permute(0);
-            return orders;
-        }
-
-        /// <summary>Sorts siblings by 'order', then moves each Beside node right after its anchor (toward the middle line).</summary>
-        private static void Arrange(List<int> list, Comparison<int> order, int[] anchor)
-        {
-            list.Sort(order);
-            for (int k = 0; k < list.Count; k++)
-            {
-                int i = list[k];
-                if (anchor[i] < 0) continue;
-                int at = list.IndexOf(anchor[i]);
-                if (at < 0 || at == k - 1) continue;
-                list.RemoveAt(k);
-                if (at > k) at--;
-                list.Insert(at + 1, i);
-            }
-        }
-
-        /// <summary>
-        /// Places a side branch (SideRight or SideLeft): its nodes along the horizontal line through the core, depth
-        /// outward (its roots FirstRing from the core, then MinSpacing apart), siblings stacked vertically MinSpacing apart
-        /// around that line, in table order from the top. False when a node would come closer than EdgeMargin to the
-        /// content's edges (the content must grow).
-        /// </summary>
-        private static bool LaySide(int side, List<int> top, List<int>[] children, int[] depth, int[] group, Work work, int n, float halfWidth,
-                                    float above, float below)
-        {
-            float outward = side == SideLeft ? -1f : 1f;
-            float next = 0f;
-            void Place(int i)
-            {
-                List<int> kids = children[i];
-                if (kids.Count == 0)
-                {
-                    work.Slot[i] = next;
-                    next += 1f;
-                    return;
-                }
-                kids.Sort();
-                for (int k = 0; k < kids.Count; k++) Place(kids[k]);
-                work.Slot[i] = 0.5f * (work.Slot[kids[0]] + work.Slot[kids[kids.Count - 1]]);
-            }
-            var ids = new List<int>();
-            for (int i = 0; i < n; i++)
-                if (group[i] == side) ids.Add(i);
-            top.Sort();
-            float centre = 0f;
-            for (int k = 0; k < top.Count; k++)
-            {
-                Place(top[k]);
-                centre += work.Slot[top[k]];
-            }
-            centre /= top.Count;
-            bool inside = true;
-            for (int k = 0; k < ids.Count; k++)
-            {
-                int i = ids[k];
-                float along = FirstRing + (depth[i] - 1) * MinSpacing;
-                var at = new Vector2(outward * along, (centre - work.Slot[i]) * MinSpacing - (side == SideLeft ? LeftDrop : 0f));
-                if (along > halfWidth - EdgeMargin + 0.01f || at.y > above - EdgeMargin + 0.01f || -at.y > below - EdgeMargin + 0.01f) inside = false;
-                work.Local[i] = at;
-            }
-            return inside;
-        }
-
-        /// <summary>
-        /// True when a node at 'at' keeps MinSpacing from every other node (those of group 'skip' excepted) and stays off
-        /// the core emblem. 'sameGroupToo' false skips the nodes of the node's own group as well.
-        /// </summary>
-        private static bool ClearOf(Vector2[] local, int count, int self, Vector2 at, int[] group, int skip, bool sameGroupToo)
-        {
-            float minSquared = (MinSpacing - Slack) * (MinSpacing - Slack);
-            if (at.sqrMagnitude < (FirstRing - 10f) * (FirstRing - 10f)) return false;
-            for (int b = 0; b < count; b++)
-            {
-                if (b == self || group[b] == skip || (!sameGroupToo && group[b] == group[self])) continue;
-                if ((local[b] - at).sqrMagnitude < minSquared) return false;
-            }
-            return true;
-        }
-
         private static bool IsBeside(string id)
         {
             for (int k = 0; k < Beside.Count; k++)
@@ -786,20 +624,146 @@ namespace PainterIO.Runtime
             }
             return false;
         }
+    }
 
-        /// <summary>True when no two nodes are closer than MinSpacing and none sits on the core emblem.</summary>
-        private static bool Separated(Vector2[] local, int count)
+    /// <summary>
+    /// The shapes of the connectors of the tree (pure geometry): the limbs and the vines between two branches. Every
+    /// point is in content units, like SkillTreeLayoutResult.Positions.
+    /// </summary>
+    public static class SkillTreeLimbs
+    {
+        /// <summary>
+        /// Shape of a limb: how much it leans outward when it leaves and when it arrives (0: a straight line), and the
+        /// length of its Bezier handles as a share of the distance between its two ends.
+        /// </summary>
+        public const float Bend = 1.1f, Handle = 0.42f;
+        /// <summary>Every limb is also a slight S: its two ends are turned by this angle (degrees), mirrored left and right.</summary>
+        public const float Wave = 13f;
+        /// <summary>"Outward" is also a little upward: the limbs rise as they grow.</summary>
+        public const float Rise = 0.3f;
+        /// <summary>A limb is this much thinner where it ends than where it starts (share of its width).</summary>
+        public const float Taper = 0.2f;
+        /// <summary>A link between two branches whose ends are at least this far apart around the core (degrees) hangs around it as a vine.</summary>
+        public const float VineFrom = 30f;
+        /// <summary>Width of a vine, as a share of the width of a limb of the third ring.</summary>
+        public const float VineWidth = 0.8f;
+
+        /// <summary>
+        /// Designer request of 2026-12-04: the limb that leaves the core is the thicker the more skills hang from it.
+        /// A limb with a single skill is TrunkThin times the usual width, each further skill adds TrunkPerSkill, up to
+        /// TrunkMax. Rule v2.13: a limb carries 1 to 4 nodes now (the Bonus limb 4, the arc limb 3), so each adds 0.22
+        /// (0.13 when the Bonus limb carried 9): 0.8, 1.02, 1.24, 1.46.
+        /// </summary>
+        public const float TrunkThin = 0.8f, TrunkPerSkill = 0.22f, TrunkMax = 1.9f;
+
+        /// <summary>The width factor of the limb from the core to a node that carries that many skills (itself included).</summary>
+        public static float TrunkScale(int skills)
         {
-            float minSquared = (MinSpacing - Slack) * (MinSpacing - Slack);
-            float coreSquared = (FirstRing - 10f) * (FirstRing - 10f);
-            for (int a = 0; a < count; a++)
+            return Mathf.Min(TrunkMax, TrunkThin + TrunkPerSkill * Mathf.Max(0, skills - 1));
+        }
+
+        /// <summary>The style of the limbs of a branch (designer request of 2026-12-04: more than a colour per branch).</summary>
+        public static SkillTreeLimbStyle StyleOf(SkillBranch branch)
+        {
+            switch (branch)
             {
-                if (local[a].sqrMagnitude < coreSquared) return false;
-                for (int b = a + 1; b < count; b++)
-                {
-                    if ((local[a] - local[b]).sqrMagnitude < minSquared) return false;
-                }
+                case SkillBranch.Mobility: return SkillTreeLimbStyle.Sleek;
+                case SkillBranch.Expansion: return SkillTreeLimbStyle.Vine;
+                case SkillBranch.Clash: return SkillTreeLimbStyle.Thorn;
+                case SkillBranch.Tactics: return SkillTreeLimbStyle.Braid;
+                case SkillBranch.Protection: return SkillTreeLimbStyle.Plates;
+                case SkillBranch.Bonus: return SkillTreeLimbStyle.Rails;
+                case SkillBranch.Consolidation: return SkillTreeLimbStyle.Drop;
+                default: return SkillTreeLimbStyle.Plain;
             }
+        }
+
+        /// <summary>How many times wider than a limb of the third ring the limb that reaches a node of that ring is.</summary>
+        public static float Width(int ring)
+        {
+            return ring <= 1 ? 1.45f : ring == 2 ? 1.2f : ring == 3 ? 1f : 0.88f;
+        }
+
+        /// <summary>The direction a limb grows at 'at': away from the core and a little upward.</summary>
+        public static Vector2 Outward(Vector2 core, Vector2 at)
+        {
+            Vector2 away = at - core;
+            if (away.sqrMagnitude < 1e-6f) return Vector2.up;
+            return (away.normalized + new Vector2(0f, Rise)).normalized;
+        }
+
+        /// <summary>
+        /// The direction of a limb's end: its chord leaning toward 'outward'. The lean fades when the chord runs against
+        /// it, so it never makes a loop.
+        /// </summary>
+        public static Vector2 Lean(Vector2 chord, Vector2 outward)
+        {
+            float along = Mathf.Clamp01(Vector2.Dot(chord, outward));
+            return (chord + outward * (Bend * Mathf.Lerp(0.35f, 1f, along))).normalized;
+        }
+
+        private static Vector2 Turn(Vector2 v, float degrees)
+        {
+            float a = degrees * Mathf.Deg2Rad, c = Mathf.Cos(a), s = Mathf.Sin(a);
+            return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
+        }
+
+        /// <summary>The S of a limb turns one way on the left half of the tree and the other way on the right half.</summary>
+        private static float WaveOf(Vector2 core, Vector2 end) => end.x >= core.x ? -Wave : Wave;
+
+        /// <summary>
+        /// The limb from the ring of the core emblem to a node that hangs from it: it leaves the ring at 'start' along
+        /// 'leave' (the limbs of one branch leave from the same point, as one bough that forks) and reaches the node
+        /// leaning outward. False when the two ends are on top of each other.
+        /// </summary>
+        public static bool FromCore(Vector2 core, Vector2 start, Vector2 leave, Vector2 end, out Vector2 p1, out Vector2 p2)
+        {
+            p1 = start;
+            p2 = end;
+            Vector2 delta = end - start;
+            float distance = delta.magnitude;
+            if (!(distance > 1f)) return false;
+            Vector2 arrive = Turn(Lean(delta / distance, Outward(core, end)), WaveOf(core, end));
+            p1 = start + leave * (distance * Handle);
+            p2 = end - arrive * (distance * Handle);
+            return true;
+        }
+
+        /// <summary>The limb from a node to one of its children. False when the two ends are on top of each other.</summary>
+        public static bool Between(Vector2 core, Vector2 start, Vector2 end, out Vector2 p1, out Vector2 p2)
+        {
+            p1 = start;
+            p2 = end;
+            Vector2 delta = end - start;
+            float distance = delta.magnitude;
+            if (!(distance > 1f)) return false;
+            Vector2 chord = delta / distance;
+            float wave = WaveOf(core, end);
+            Vector2 leave = Turn(Lean(chord, Outward(core, start)), wave);
+            Vector2 arrive = Turn(Lean(chord, Outward(core, end)), wave);
+            p1 = start + leave * (distance * Handle);
+            p2 = end - arrive * (distance * Handle);
+            return true;
+        }
+
+        /// <summary>
+        /// A link between two branches: an arc around the core, the short way round, like a vine hung between two limbs.
+        /// False when its two ends are less than VineFrom degrees apart around the core (an ordinary limb then).
+        /// </summary>
+        public static bool Vine(Vector2 core, Vector2 start, Vector2 end, out Vector2 p1, out Vector2 p2)
+        {
+            p1 = start;
+            p2 = end;
+            Vector2 a = start - core, b = end - core;
+            if (a.sqrMagnitude < 1f || b.sqrMagnitude < 1f) return false;
+            float from = Mathf.Atan2(a.y, a.x), to = Mathf.Atan2(b.y, b.x);
+            float sweep = Mathf.Repeat(to - from + Mathf.PI, 2f * Mathf.PI) - Mathf.PI;
+            if (Mathf.Abs(sweep) < VineFrom * Mathf.Deg2Rad) return false;
+            float side = sweep > 0f ? 1f : -1f;
+            // The handles of the Bezier curve that best follows an arc of that angle and of the mean radius.
+            float handle = 4f / 3f * Mathf.Tan(Mathf.Abs(sweep) * 0.25f) * 0.5f * (a.magnitude + b.magnitude);
+            p1 = start + new Vector2(-Mathf.Sin(from), Mathf.Cos(from)) * (side * handle);
+            p2 = end - new Vector2(-Mathf.Sin(to), Mathf.Cos(to)) * (side * handle);
             return true;
         }
     }

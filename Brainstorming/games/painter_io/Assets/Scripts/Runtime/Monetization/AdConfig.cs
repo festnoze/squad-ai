@@ -31,13 +31,32 @@ namespace PainterIO.Runtime
         public const string ProviderSimulated = "simulated";
         public const string ProviderAdMob = "admob";
 
+        /// <summary>The three values of <see cref="mode"/>.</summary>
+        public const string ModeSimulated = "simulated";
+        public const string ModeTest = "test";
+        public const string ModeReal = "real";
+
         /// <summary>Master switch: false = no ad of any kind, no reward button.</summary>
         public bool enabled = true;
 
-        /// <summary>"none", "simulated" (the development stand-in, no SDK) or "admob" (needs the SDK and the define PIO_ADS_ADMOB).</summary>
-        public string provider = ProviderSimulated;
+        /// <summary>
+        /// The one switch between the three stages of the ads. "simulated": the development stand-in, no SDK, no network
+        /// call. "test": the network of <see cref="provider"/> with Google's TEST ad units (the real SDK and its consent
+        /// flow, test ads, no revenue, no account needed). "real": that network with the ids of ads.json (the release).
+        /// Anything else is read as "simulated".
+        /// </summary>
+        public string mode = ModeSimulated;
 
-        /// <summary>The simulated provider also runs on Windows and in the editor (a real network only ever runs on Android).</summary>
+        /// <summary>
+        /// The ad network of the test and real modes: "admob" (needs the SDK and the define PIO_ADS_ADMOB), or "none" for
+        /// no ad at all. "simulated" is still understood here and means the simulated mode.
+        /// </summary>
+        public string provider = ProviderAdMob;
+
+        /// <summary>
+        /// Windows and the editor have no ad SDK (a real network only ever runs on Android): true shows the stand-in there
+        /// in every mode, false shows no ad there.
+        /// </summary>
         public bool simulatedOnDesktop = true;
 
         // ----- Interstitial at the end of a round: the frequency rules (AdPolicy) -----
@@ -77,6 +96,15 @@ namespace PainterIO.Runtime
         /// <summary>The help is only offered when the round's difficulty is at least this (percent): below, it would change nothing.</summary>
         public float helpMinDifficultyPercent = 5f;
 
+        /// <summary>
+        /// Rule v2.9: on the defeat screen of a real round, CONTINUER revives the human after a rewarded ad watched to the
+        /// end (GameDirector.Continue). No limit per round; offered at every death that can be undone.
+        /// </summary>
+        public bool rewardedContinue = true;
+
+        /// <summary>Seconds the CONTINUER button stays on the defeat screen (its countdown); at 0 it disappears.</summary>
+        public float continueSeconds = 10f;
+
         // ----- Audience -----
 
         /// <summary>"unspecified", "teen" or "child": passed to the network (AdMob AgeRestrictedTreatment).</summary>
@@ -93,9 +121,37 @@ namespace PainterIO.Runtime
 
         // ----- Networks -----
 
+        /// <summary>The REAL AdMob ids (the real mode). The test mode never reads them: it uses <see cref="GoogleTestIds"/>.</summary>
         public AdNetworkIds admob = new AdNetworkIds();
 
         public static AdConfig Defaults() => new AdConfig();
+
+        /// <summary>
+        /// Google's official AdMob TEST ids for Android: public, the same for every app, they always fill and never pay.
+        /// The ids of the test mode. The app id is also the one of Assets/GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset
+        /// until the real one replaces it.
+        /// </summary>
+        public static AdNetworkIds GoogleTestIds()
+        {
+            return new AdNetworkIds
+            {
+                appId = "ca-app-pub-3940256099942544~3347511713",
+                interstitialAdUnitId = "ca-app-pub-3940256099942544/1033173712",
+                rewardedAdUnitId = "ca-app-pub-3940256099942544/5224354917",
+            };
+        }
+
+        /// <summary>The AdMob ids of this mode: the admob block of ads.json in real mode only, Google's test ids otherwise.</summary>
+        public AdNetworkIds AdMobIds()
+        {
+            return mode == ModeReal ? admob ?? new AdNetworkIds() : GoogleTestIds();
+        }
+
+        /// <summary>True for one of the three mode names.</summary>
+        public static bool IsMode(string name)
+        {
+            return name == ModeSimulated || name == ModeTest || name == ModeReal;
+        }
 
         /// <summary>
         /// 'json' overlaid on a copy of 'over' (the keys it holds replace the values, the others are kept). A broken text
@@ -125,6 +181,8 @@ namespace PainterIO.Runtime
         /// <summary>Puts every value back in a sane range (a hand-edited file never breaks the game).</summary>
         public AdConfig Clamped()
         {
+            mode = NormalizeName(mode);
+            if (!IsMode(mode)) mode = ModeSimulated;
             provider = NormalizeName(provider) ?? ProviderNone;
             placement = NormalizeName(placement) ?? "both";
             if (placement != "win" && placement != "fail") placement = "both";
@@ -137,6 +195,7 @@ namespace PainterIO.Runtime
             rewardCredits = Mathf.Clamp(rewardCredits, 0, 5);
             helpDifficultyPoints = Mathf.Clamp(Finite(helpDifficultyPoints, 25f), 0f, 100f);
             helpMinDifficultyPercent = Mathf.Clamp(Finite(helpMinDifficultyPercent, 5f), 0f, 100f);
+            continueSeconds = Mathf.Clamp(Finite(continueSeconds, 10f), 3f, 30f);
             ageTreatment = NormalizeName(ageTreatment) ?? "unspecified";
             if (ageTreatment != "teen" && ageTreatment != "child") ageTreatment = "unspecified";
             maxAdContentRating = string.IsNullOrWhiteSpace(maxAdContentRating) ? "PG" : maxAdContentRating.Trim().ToUpperInvariant();
@@ -148,14 +207,16 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// The provider this process uses: "none" when the switch is off or ads may not run here (batch mode, probes); the
-        /// simulated one on Android, and on the desktop when simulatedOnDesktop; a real network on Android only.
+        /// The provider this process uses: "none" when the switch is off or ads may not run here (batch mode, probes). In
+        /// simulated mode, the stand-in. In test and real mode, the network on Android only: the desktop has no SDK and
+        /// gets the stand-in instead. On the desktop the stand-in needs simulatedOnDesktop, in every mode.
         /// </summary>
         public string ResolveProvider(bool android, bool runtimeAllowed)
         {
             if (!enabled || !runtimeAllowed || provider == ProviderNone) return ProviderNone;
-            if (provider == ProviderSimulated) return android || simulatedOnDesktop ? ProviderSimulated : ProviderNone;
-            return android ? provider : ProviderNone;
+            bool standIn = (mode != ModeTest && mode != ModeReal) || provider == ProviderSimulated;
+            if (standIn || !android) return android || simulatedOnDesktop ? ProviderSimulated : ProviderNone;
+            return provider;
         }
 
         /// <summary>A provider or option name as the code compares it: trimmed, lower case; null for an empty one.</summary>

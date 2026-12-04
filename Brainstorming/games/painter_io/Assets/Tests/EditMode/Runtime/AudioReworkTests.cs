@@ -1,5 +1,5 @@
 // Audio rework (phase 2, docs/CONTRACT.md 16): EditMode checks of what the rework added, without playing audio.
-// - every extra version of every clip (SfxSynth, FireSfx, ElectricSfx) and every ambience accent is a clean one-shot
+// - every extra version of every clip (SfxSynth, FireSfx, ElectricSfx, AirSfx, VirusSfx) and every ambience accent is a clean one-shot
 //   (its length, no NaN, normalized peak at most 0.95, silent start, exact zero at the end), deterministic, different
 //   from the reference clip, and keeps its loudness through a phone speaker (at most 4 dB lost, the wave C measure);
 // - the fill size tiers grow with the capture, the chase loops last 2 s, the ambience beds carry no crackle any more;
@@ -53,6 +53,18 @@ namespace PainterIO.Tests
                     yield return new Named { Name = "E." + c + " v" + v, Samples = x, Reference = reference, ExpectedLength = x.Length };
                 }
             }
+            foreach (AirSfx.Clip c in Enum.GetValues(typeof(AirSfx.Clip)))
+            {
+                float[] reference = AirSfx.Generate(c, Rate);
+                for (int v = 1; v < AirSfx.VariantCount(c); v++)
+                    yield return new Named { Name = "A." + c + " v" + v, Samples = AirSfx.Generate(c, Rate, v), Reference = reference, ExpectedLength = AirSfx.SampleCount(c, Rate, v) };
+            }
+            foreach (VirusSfx.Clip c in Enum.GetValues(typeof(VirusSfx.Clip)))
+            {
+                float[] reference = VirusSfx.Generate(c, Rate);
+                for (int v = 1; v < VirusSfx.VariantCount(c); v++)
+                    yield return new Named { Name = "V." + c + " v" + v, Samples = VirusSfx.Generate(c, Rate, v), Reference = reference, ExpectedLength = VirusSfx.SampleCount(c, Rate, v) };
+            }
         }
 
         private static IEnumerable<Named> Accents()
@@ -66,6 +78,16 @@ namespace PainterIO.Tests
             {
                 float[] x = ElectricSfx.SynthesizeAccent(a, Rate);
                 yield return new Named { Name = "E.accent" + a, Samples = x, ExpectedLength = x.Length };
+            }
+            for (int a = 0; a < AirSfx.AccentCount; a++)
+            {
+                float[] x = AirSfx.GenerateAccent(a, Rate);
+                yield return new Named { Name = "A.accent" + a, Samples = x, ExpectedLength = x.Length };
+            }
+            for (int a = 0; a < VirusSfx.AccentCount; a++)
+            {
+                float[] x = VirusSfx.GenerateAccent(a, Rate);
+                yield return new Named { Name = "V.accent" + a, Samples = x, ExpectedLength = x.Length };
             }
         }
 
@@ -109,6 +131,20 @@ namespace PainterIO.Tests
                 Assert.AreEqual(SfxClipSamples.HashOf(FireSfx.GenerateAccent(a, Rate)), SfxClipSamples.HashOf(FireSfx.GenerateAccent(a, Rate)), "fire accent " + a);
             for (int a = 0; a < ElectricSfx.AccentCount; a++)
                 Assert.AreEqual(SfxClipSamples.HashOf(ElectricSfx.SynthesizeAccent(a, Rate)), SfxClipSamples.HashOf(ElectricSfx.SynthesizeAccent(a, Rate)), "electric accent " + a);
+            for (int a = 0; a < AirSfx.AccentCount; a++)
+                Assert.AreEqual(SfxClipSamples.HashOf(AirSfx.GenerateAccent(a, Rate)), SfxClipSamples.HashOf(AirSfx.GenerateAccent(a, Rate)), "air accent " + a);
+            for (int a = 0; a < VirusSfx.AccentCount; a++)
+                Assert.AreEqual(SfxClipSamples.HashOf(VirusSfx.GenerateAccent(a, Rate)), SfxClipSamples.HashOf(VirusSfx.GenerateAccent(a, Rate)), "virus accent " + a);
+            foreach (AirSfx.Clip c in Enum.GetValues(typeof(AirSfx.Clip)))
+            {
+                for (int v = 1; v < AirSfx.VariantCount(c); v++)
+                    Assert.AreEqual(SfxClipSamples.HashOf(AirSfx.Generate(c, Rate, v)), SfxClipSamples.HashOf(AirSfx.Generate(c, Rate, v)), "air " + c + " v" + v);
+            }
+            foreach (VirusSfx.Clip c in Enum.GetValues(typeof(VirusSfx.Clip)))
+            {
+                for (int v = 1; v < VirusSfx.VariantCount(c); v++)
+                    Assert.AreEqual(SfxClipSamples.HashOf(VirusSfx.Generate(c, Rate, v)), SfxClipSamples.HashOf(VirusSfx.Generate(c, Rate, v)), "virus " + c + " v" + v);
+            }
             Assert.AreEqual(SfxClipSamples.HashOf(SfxSynth.Generate(SfxId.ExitPlop)), SfxClipSamples.HashOf(SfxSynth.Generate(SfxId.ExitPlop, 0)), "version 0 is Generate(id)");
             Assert.Throws<ArgumentOutOfRangeException>(() => SfxSynth.Generate(SfxId.UiClick, 1), "a clip without versions refuses version 1");
         }
@@ -136,6 +172,10 @@ namespace PainterIO.Tests
             Assert.That(FireSfx.SampleCount(FireSfx.Clip.Whoosh, Rate, 2), Is.GreaterThan(FireSfx.SampleCount(FireSfx.Clip.Whoosh, Rate, 0)));
             Assert.That(ElectricSfx.Synthesize(ElectricSfx.Clip.Fill, Rate, 1).Length, Is.LessThan(ElectricSfx.Synthesize(ElectricSfx.Clip.Fill, Rate).Length));
             Assert.That(ElectricSfx.Synthesize(ElectricSfx.Clip.Fill, Rate, 2).Length, Is.GreaterThan(ElectricSfx.Synthesize(ElectricSfx.Clip.Fill, Rate).Length));
+            Assert.That(AirSfx.SampleCount(AirSfx.Clip.Gust, Rate, 1), Is.LessThan(AirSfx.SampleCount(AirSfx.Clip.Gust, Rate, 0)), "air gust small < medium");
+            Assert.That(AirSfx.SampleCount(AirSfx.Clip.Gust, Rate, 2), Is.GreaterThan(AirSfx.SampleCount(AirSfx.Clip.Gust, Rate, 0)), "air gust large > medium");
+            Assert.That(VirusSfx.SampleCount(VirusSfx.Clip.Bubbling, Rate, 1), Is.LessThan(VirusSfx.SampleCount(VirusSfx.Clip.Bubbling, Rate, 0)), "virus bubbling small < medium");
+            Assert.That(VirusSfx.SampleCount(VirusSfx.Clip.Bubbling, Rate, 2), Is.GreaterThan(VirusSfx.SampleCount(VirusSfx.Clip.Bubbling, Rate, 0)), "virus bubbling large > medium");
 
             Assert.AreEqual(2.0, SfxSynth.SparkLoopSeconds, 1e-9);
             Assert.AreEqual(8, SfxSynth.SparkLoopPulses, "4 pulses per second at pitch 1");
@@ -147,12 +187,22 @@ namespace PainterIO.Tests
             Assert.AreEqual(1, SfxSynth.VariantCount(SfxId.SparkLoop), "a loop has one version");
             Assert.AreEqual(1, FireSfx.VariantCount(FireSfx.Clip.Crackle));
             Assert.AreEqual(1, ElectricSfx.VariantCount(ElectricSfx.Clip.Ambient));
+            Assert.AreEqual(2.0, AirSfx.TensionLoopSeconds, 1e-9);
+            Assert.AreEqual(2.0, VirusSfx.TensionLoopSeconds, 1e-9);
+            Assert.AreEqual(8, AirSfx.TensionSurges, "4 surges per second at pitch 1");
+            Assert.AreEqual(8, VirusSfx.TensionPulses, "4 pulses per second at pitch 1");
+            Assert.AreEqual((int)Math.Round(2.0 * Rate), AirSfx.Generate(AirSfx.Clip.Whistle, Rate).Length);
+            Assert.AreEqual((int)Math.Round(2.0 * Rate), VirusSfx.Generate(VirusSfx.Clip.Throb, Rate).Length);
+            Assert.AreEqual(1, AirSfx.VariantCount(AirSfx.Clip.Whistle));
+            Assert.AreEqual(1, AirSfx.VariantCount(AirSfx.Clip.Wind));
+            Assert.AreEqual(1, VirusSfx.VariantCount(VirusSfx.Clip.Throb));
+            Assert.AreEqual(1, VirusSfx.VariantCount(VirusSfx.Clip.Bed));
         }
 
         [Test]
         public void Rework_TheClipSetsSynthesizeTheirVersionsAndAccents()
         {
-            foreach (BiomeId biome in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric })
+            foreach (BiomeId biome in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus })
             {
                 var set = Sfx.CreateClipSet(biome) as IVariantSfxClipSet;
                 Assert.IsNotNull(set, biome + " implements IVariantSfxClipSet");
@@ -174,7 +224,7 @@ namespace PainterIO.Tests
                 }
                 Assert.That(set.VersionCount(SfxSlot.Exit), Is.GreaterThanOrEqualTo(3), biome + ": the exit, the most frequent sound, has several versions");
                 Assert.AreEqual(1, set.VersionCount(SfxSlot.TensionLoop), biome + ": one chase loop");
-                int accents = biome == BiomeId.Fire ? FireSfx.AccentCount : biome == BiomeId.Electric ? ElectricSfx.AccentCount : 0;
+                int accents = AccentCountOf(biome);
                 Assert.AreEqual(accents, s.AccentCount, biome + " accents");
                 if (accents > 0)
                 {
@@ -182,6 +232,18 @@ namespace PainterIO.Tests
                     Assert.That(set.AccentMaxSeconds, Is.GreaterThanOrEqualTo(set.AccentMinSeconds));
                 }
                 else Assert.AreEqual(0f, set.AccentMaxSeconds, biome + " has no accent");
+            }
+        }
+
+        private static int AccentCountOf(BiomeId biome)
+        {
+            switch (biome)
+            {
+                case BiomeId.Fire: return FireSfx.AccentCount;
+                case BiomeId.Electric: return ElectricSfx.AccentCount;
+                case BiomeId.Air: return AirSfx.AccentCount;
+                case BiomeId.Virus: return VirusSfx.AccentCount;
+                default: return 0;
             }
         }
 
@@ -298,6 +360,8 @@ namespace PainterIO.Tests
             Assert.AreEqual(0f, SfxScope.BedVolume(BiomeId.Liquid));
             Assert.That(SfxScope.BedVolume(BiomeId.Fire), Is.InRange(0.01f, 0.2f), "a very soft bed");
             Assert.That(SfxScope.BedVolume(BiomeId.Electric), Is.InRange(0.01f, 0.2f));
+            Assert.That(SfxScope.BedVolume(BiomeId.Air), Is.InRange(0.01f, 0.2f));
+            Assert.That(SfxScope.BedVolume(BiomeId.Virus), Is.InRange(0.01f, 0.2f));
 
             Assert.AreEqual(5f, SfxScope.AccentDelay(5f, 11f, 0.0), 1e-5f);
             Assert.AreEqual(11f, SfxScope.AccentDelay(5f, 11f, 1.0), 1e-5f);

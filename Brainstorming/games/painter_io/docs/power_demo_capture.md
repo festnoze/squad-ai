@@ -3,8 +3,9 @@
 Les vidéos de `Assets/Resources/PowerDemos` sont muettes et durent au maximum cinq secondes. Quinze sont issues des
 vraies simulations et du rendu du jeu : `Inertia`, `Coalescence`, `Propagation`, `ScorchedEarth`, `Conduction`,
 `ArcReach`, `KillInheritance`, `BoostBonus`, `ShieldBonus`, `SelfCross`, `Lasso`, `SparkSpeed`, `BorderRide`,
-`SeveredTerritory` et `BridgeBand`. Les quatre autres (`ConquestGoal`, `RoundDuration`, `CountryScale` et
-`BotDifficulty`) sont des illustrations schématiques identifiées comme telles dans les vidéos.
+`SeveredTerritory` et `BridgeBand`. Les trois autres (`ConquestGoal`, `RoundDuration` et `BotDifficulty`) sont des
+illustrations schématiques identifiées comme telles dans les vidéos. La ligne `CountryScale` (taille des pays) a été
+supprimée le 2026-12-04 (`docs/COUNTRY_SIZE.md`) : sa vidéo n'est plus générée.
 Le générateur `tools/generate_power_demos.py` ne remplace pas les vidéos existantes par défaut : utiliser `--id <PowerId>
 --force` uniquement pour remplacer volontairement une vidéo. Le lecteur prépare uniquement le clip sélectionné et
 l'arrête à la fermeture de la fiche.

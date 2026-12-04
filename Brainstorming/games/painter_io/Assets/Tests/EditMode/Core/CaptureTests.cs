@@ -175,6 +175,57 @@ namespace PainterIO.Tests
             AssertMatchesReference(g, P1, around, null, captured);
         }
 
+        // Rule v2.14 (designer bug report 2026-12-04): a trail drawn across a hole of the own domain captures the hole.
+        // Before, the trail cells touched nothing reachable from outside, so the capture was empty and the player
+        // crossed the hole for nothing.
+        [Test]
+        public void C4_TrailAcrossAHoleOfOwnDomain_CapturesTheWholeHole()
+        {
+            OwnerGrid g = GridTestKit.NewGrid();
+            g.FillDisc(V(0, 0), 6.0, P1);
+            g.FillDisc(V(0, 0), 3.0, OwnerGrid.Neutral);    // the hole
+            g.FillDisc(V(0.6, 1.2), 0.4, P2);               // a rival speck inside it
+            g.FillDisc(V(12, 12), 2.0, P1);
+            g.FillDisc(V(12, 12), 1.0, OwnerGrid.Neutral);  // another hole, far from the trail
+            var hole = new List<int>();
+            var otherHole = new List<int>();
+            for (int idx = 0; idx < g.Cells.Length; idx++)
+            {
+                if (g.Cells[idx] == P1 || g.Cells[idx] == OwnerGrid.Void) continue;
+                Vec2d c = CenterOf(g, idx);
+                if (Vec2d.Distance(c, V(0, 0)) < 6.0) hole.Add(idx);
+                else if (Vec2d.Distance(c, V(12, 12)) < 2.0) otherHole.Add(idx);
+            }
+            Assert.That(hole.Count, Is.GreaterThan(1500));
+            Assert.That(otherHole.Count, Is.GreaterThan(150));
+
+            // Straight across, from own domain on the left of the hole to own domain on its right.
+            var across = new[] { V(-4.0625, 0.0625), V(4.0625, 0.0625) };
+            int[] captured = CaptureSolver.Compute(g, P1, across, null);
+            CollectionAssert.AreEqual(hole, captured, "both sides of the trail and the trail itself: the whole hole, the rival speck included");
+            AssertMatchesReference(g, P1, across, null, captured);
+            Assert.AreEqual(0, CaptureSolver.Compute(g, P1, across, null, false).Length, "enteredHoles false is the solver before v2.14: nothing");
+
+            // A bite: in and out on the same side. The hole is enclosed by own domain on every side, so it is captured
+            // whole here too (nothing of it is reachable from outside).
+            var bite = new[] { V(-4.0625, 0.0625), V(-1.0625, 0.0625), V(-1.0625, 1.5625), V(-4.0625, 1.5625) };
+            captured = CaptureSolver.Compute(g, P1, bite, null);
+            CollectionAssert.AreEqual(hole, captured, "a bite captures the whole hole");
+            AssertMatchesReference(g, P1, bite, null, captured);
+
+            // Across the hole, then out of the domain and back: the hole and the new loop, never the other hole.
+            var acrossAndOut = new[] { V(-4.0625, 0.0625), V(9.0625, 0.0625), V(9.0625, 4.0625), V(5.0625, 4.0625), V(4.0625, 3.0625) };
+            captured = CaptureSolver.Compute(g, P1, acrossAndOut, null);
+            var set = new HashSet<int>(captured);
+            foreach (int idx in hole) Assert.IsTrue(set.Contains(idx), "hole cell " + idx + " captured");
+            foreach (int idx in otherHole) Assert.IsFalse(set.Contains(idx), "the hole the trail does not enter stays as it is");
+            Assert.That(captured.Length, Is.GreaterThan(hole.Count + 300), "the loop outside the domain is captured too");
+            AssertMatchesReference(g, P1, acrossAndOut, null, captured);
+
+            // A trail that only runs beside the other hole (inside own cells of its ring) leaves it alone.
+            foreach (int idx in CaptureSolver.Compute(g, P1, across, null)) Assert.IsFalse(otherHole.Contains(idx));
+        }
+
         [Test]
         public void C5_SelfLoop_NotCapturedWithoutPocket_CapturedWithPocket()
         {
@@ -460,7 +511,8 @@ namespace PainterIO.Tests
         /// <summary>
         /// Direct implementation of the section 7 semantics (two independent 4-connected floods over B), used as the
         /// oracle: TrailCells = RasterPolyline(outline); B = bbox(OwnP, TrailCells, P) + 1 clamped; seeds = non-wall
-        /// border cells of B and Void cells of B; Interior = not Void, not wall-after, not ReachAfter, ReachBefore;
+        /// border cells of B and Void cells of B; Interior = not Void, not wall-after, not ReachAfter, and ReachBefore or
+        /// (rule v2.14) in a hole of the own domain that holds a trail cell;
         /// Rim = trail cells 8-adjacent to Interior (contract 23.2 D1); Captured = (Interior + Rim + P) - Void - OwnP.
         /// </summary>
         private static int[] ReferenceCapture(OwnerGrid g, byte player, IReadOnlyList<Vec2d> outline, CellMask pocket)
@@ -488,12 +540,50 @@ namespace PainterIO.Tests
             bool[] reachBefore = Flood(g, own, i0, j0, i1, j1);
             bool[] reachAfter = Flood(g, wallAfter, i0, j0, i1, j1);
 
+            // Rule v2.14: the holes of the own domain (4-connected components of the cells that are not Void, not own and
+            // not ReachBefore) that hold a trail cell: the trail entered them, they are captured whole.
+            var enteredHole = new bool[n];
+            var seen = new bool[n];
+            var component = new List<int>();
+            var pending = new Queue<int>();
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    int start = j * size + i;
+                    if (seen[start] || !InHole(start)) continue;
+                    component.Clear();
+                    bool entered = false;
+                    seen[start] = true;
+                    pending.Enqueue(start);
+                    while (pending.Count > 0)
+                    {
+                        int idx = pending.Dequeue();
+                        component.Add(idx);
+                        if (trail.Get(idx)) entered = true;
+                        int ci = idx % size, cj = idx / size;
+                        if (ci > i0) Spread(idx - 1);
+                        if (ci < i1) Spread(idx + 1);
+                        if (cj > j0) Spread(idx - size);
+                        if (cj < j1) Spread(idx + size);
+                    }
+                    if (entered) foreach (int idx in component) enteredHole[idx] = true;
+                }
+
+            bool InHole(int idx) => g.Cells[idx] != OwnerGrid.Void && !own[idx] && !reachBefore[idx];
+
+            void Spread(int k)
+            {
+                if (seen[k] || !InHole(k)) return;
+                seen[k] = true;
+                pending.Enqueue(k);
+            }
+
             var interior = new bool[n];
             for (int j = j0; j <= j1; j++)
                 for (int i = i0; i <= i1; i++)
                 {
                     int idx = j * size + i;
-                    interior[idx] = g.Cells[idx] != OwnerGrid.Void && !wallAfter[idx] && !reachAfter[idx] && reachBefore[idx];
+                    interior[idx] = g.Cells[idx] != OwnerGrid.Void && !wallAfter[idx] && !reachAfter[idx] && (reachBefore[idx] || enteredHole[idx]);
                 }
             var result = new List<int>();
             for (int j = j0; j <= j1; j++)

@@ -27,11 +27,14 @@ namespace PainterIO.Runtime
         public const float FastForward = SimRunner.MaxStepsPerFrame;
         public const float RoundTimeoutSeconds = 240f;
 
-        /// <summary>What the probe buys, in order, while the credits allow (a plausible first build).</summary>
+        /// <summary>
+        /// What the probe buys, in order, while the credits allow (a plausible first build). Rule v2.13: one entry per
+        /// purchase, a repeated id buys the next level of an evolving node.
+        /// </summary>
         private static readonly string[] Purchases =
         {
-            "conduction-1", "arc-1", "coalescence-1", "selfcross-1", "shield-1", "propagation-1", "conduction-2", "arc-2",
-            "boost-1", "propagation-2", "inheritance-1",
+            "conduction", "arc", "coalescence", "selfcross-1", "bonus", "propagation", "conduction", "arc",
+            "propagation", "inheritance-1",
         };
 
         private GameDirector director;
@@ -180,6 +183,9 @@ namespace PainterIO.Runtime
                 yield return null;
                 if (ui.IsSkillTreeOpen) { Finish(false, "the skill tree did not close"); yield break; }
                 if (EuropeScreen.Active == null || !EuropeScreen.Active.Visible) { Finish(false, "the country screen did not show after the tree"); yield break; }
+                // The map's opening intro ends first (never a frame in its middle).
+                float introWait = Time.realtimeSinceStartup;
+                while (EuropeScreen.Active.IntroPlaying && Time.realtimeSinceStartup - introWait < EuropeMapView.IntroSeconds + 5f) yield return null;
                 yield return new WaitForSecondsRealtime(0.8f);
                 yield return Shot("map_after_tree.png");
                 Finish(true, "victory in round " + round + ": results, skill tree, country screen");

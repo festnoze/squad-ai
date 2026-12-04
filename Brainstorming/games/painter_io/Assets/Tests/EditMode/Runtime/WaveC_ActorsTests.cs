@@ -120,6 +120,10 @@ namespace PainterIO.Tests
             Assert.AreEqual(new Vector3(0.22f, 0.3f, 0.08f), RetractionView.GlintShapeFor(BiomeTheme.Get(BiomeId.Electric)));
             Assert.AreEqual(RetractionView.LiquidGlintShape, RetractionView.GlintShapeFor(BiomeTheme.Get(BiomeId.Liquid)));
             Assert.AreEqual(RetractionView.LiquidGlintShape, RetractionView.GlintShapeFor(null));
+            // Five biomes (decision F2 of docs/NEW_BIOMES_AIR_VIRUS.md): the Air gust and the Virus antibody pulse are
+            // designed, like the fire and electric shape 3, for these parameters at the 0.5 u half size.
+            Assert.AreEqual(new Vector3(0.22f, 0.3f, 0.08f), RetractionView.GlintShapeFor(BiomeTheme.Get(BiomeId.Air)));
+            Assert.AreEqual(new Vector3(0.22f, 0.3f, 0.08f), RetractionView.GlintShapeFor(BiomeTheme.Get(BiomeId.Virus)));
         }
 
         // ------------------------------------------------------------------------------------------------------------

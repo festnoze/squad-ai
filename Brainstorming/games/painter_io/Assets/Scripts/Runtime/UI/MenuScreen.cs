@@ -1,12 +1,14 @@
 // Owned by BI since wave B-2 (written by B4). Contract 15.2 and 25.1: the menu over the attract match. Title "Painter.io" in big rounded coral letters with a glossy
 // look (layered highlight and navy shadow copies), 4 round color swatches (Palette.HumanColor), a big "JOUER" button, a small
 // Options button and the best score line ("Meilleur : 34 % · 5 victoires", from SaveData). No opaque background: the attract
-// match runs behind, with soft navy gradients at the top and bottom for legibility. Contract 25.1: three biome cards
-// (Liquide, Feu, Électricité) with a small animated procedural preview each; the selected card is highlighted, and a pick
+// match runs behind, with soft navy gradients at the top and bottom for legibility. Contract 25.1: five biome cards
+// (Liquide, Feu, Électricité on the first row, Air and Virus on the second beside the skill tree button, decision D2 of
+// docs/NEW_BIOMES_AIR_VIRUS.md) with a small animated procedural preview each; the selected card is highlighted, and a pick
 // calls GameDirector.SelectBiome (saved, applied at once to the attract match behind the menu). The swatches and the JOUER
 // button show the current biome's colors.
 //
-// Wave C: the cards sit in a CardRow scaled down when a horizontal safe-area inset leaves less than its width (robust-08);
+// Wave C: the cards sit in a CardRow block (both rows) scaled down when a horizontal safe-area inset leaves less than a
+// row's width (robust-08);
 // a soft navy CardsScrim behind the cards and the swatches and opaque unselected card faces keep the attract domains out
 // of the picker (feel-06); a full-screen AttractCover fades the ended attract board to navy and the next match back in
 // (rules-11); only the selected card's preview animates, at 15 repaints per second (perf-08).
@@ -32,8 +34,35 @@ namespace PainterIO.Runtime
 {
     public sealed class MenuScreen : UiScreen
     {
+        // Five biomes (docs/NEW_BIOMES_AIR_VIRUS.md, decision D2): the cards sit on two rows of three slots at the size the
+        // three-card row had. Row 1: Liquid, Fire, Electricity. Row 2: Air, Virus and, in the third slot, the round skill
+        // tree button; when the skill tree mode is off the button is hidden and the two cards of row 2 are centered.
+        //
+        // Vertical budget on the 1080 x 1920 reference canvas (reference units; every element but the title is anchored
+        // BottomCenter and given here as center, height and span above the safe bottom; the title is TopCenter):
+        //   Title text      center 270 below the top, height 240         -> 1530..1770 from the bottom
+        //   Logo            rect 1000 x 400 on the same center            -> 1450..1850; its opaque letters (rows 113..527
+        //                   of the 640 px logo_*.png, scale 0.625)        -> about 1510..1780
+        //   'Biome' label   center 1427 (CardsY + 125 + 52), height 60    -> 1397..1457
+        //   Card row 1      center 1250 (CardsY), height 250; a selected card with its rim reaches
+        //                   +-(125 + 7) x 1.06 = +-140                    -> 1110..1390
+        //   Card row 2      center 960 (CardsY - CardRowPitch)            -> 820..1100 when selected. Pitch 290: a selected
+        //                   card (half 140) next to an unselected one (half 117.5 plus 11 of shadow) keeps 21 apart
+        //   Skill tree      slot 3 of row 2, center 960 + 25, rim 160     -> 905..1065; its label 103 under the center,
+        //                   height 44                                     -> 860..904 (all inside the slot's 835..1085)
+        //   'Color' label   center 747, height 60                         -> 717..777 (43 under the lowest card)
+        //   Swatches        center 632, ring 154 x 1.12 on the selected   -> 546..718
+        //   JOUER           center 415, 176 + rim 6 above + shadow 14 below, pulsing 2.5 %
+        //                                                                 -> 310..511 (35 under the ring)
+        //   Options/Powers  center 222, height 104, shadow 108 at -8      -> 160..274 (36 under JOUER)
+        //   Best line       center 95, height 60                          -> 65..125 (35 under the side buttons' shadow)
+        //   CardsScrim      632 - 77 - 40 = 515 up to 1427 + 30 + 30 = 1487, plus the feather
+        // Title to 'Biome' label at 1920: 1530 - 1457 = 73 (the layout tests ask for at least 60). Taller canvases add
+        // half of the extra height above the title and half below it (TitleYFor). A narrow safe area scales the whole
+        // CardRow block (both rows and the skill tree button) around its center (robust-08, CardRowScale).
+
         /// <summary>Title center below the safe top and its rect height.</summary>
-        public const float TitleY = 340f;
+        public const float TitleY = 270f;
         public const float TitleHeight = 240f;
         /// <summary>
         /// Gate C: on screens taller than 9:16 (Expand gives a canvas taller than 1920), the title moves down by this share
@@ -44,32 +73,49 @@ namespace PainterIO.Runtime
         public const float SwatchSize = 120f;
         public const float SwatchSpacing = 176f;
         /// <summary>Swatch row center above the safe bottom (rule v2.0: back up under the cards, the rules list is gone).</summary>
-        public const float SwatchY = 745f;
+        public const float SwatchY = 632f;
         /// <summary>'Ta couleur' label, JOUER, the Options / Powers buttons and the best line centers above the safe bottom.</summary>
-        public const float ColorLabelY = 860f;
-        public const float PlayY = 480f;
-        public const float OptionsY = 285f;
-        public const float BestY = 150f;
+        public const float ColorLabelY = 747f;
+        public const float PlayY = 415f;
+        public const float OptionsY = 222f;
+        public const float BestY = 95f;
         /// <summary>Rule v2.0: the Options and Powers buttons sit side by side, this far left and right of the center.</summary>
         public const float SideButtonX = 185f;
         public const float SideButtonWidth = 340f;
         public const float SideButtonHeight = 104f;
         /// <summary>
-        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md section 7): the round skill tree button sits right of JOUER, this far
-        /// from the center and this much above JOUER's center (its label hangs under it).
+        /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md section 7), moved by decision D2: the round skill tree button takes
+        /// the slot after the last biome card (row 2, third slot), this much above the slot center so its label, which
+        /// hangs under it, stays inside the slot. Designer request 2026-12-04: the button is as big as the slot allows
+        /// (190 against 150): with its 5 unit rim it reaches the top of the slot (CardHeight / 2 above the slot center)
+        /// and its label still ends inside the slot.
         /// </summary>
-        public const float TreeButtonX = 420f;
-        public const float TreeButtonRise = 10f;
-        public const float TreeButtonSize = 150f;
+        public const float TreeSlotRise = 22f;
+        public const float TreeButtonSize = 190f;
+        /// <summary>The saffron badge of the tree button (the number of nodes the player can buy now).</summary>
+        public const float TreeBadgeSize = 62f;
         public const float CardWidth = 290f;
         public const float CardHeight = 250f;
+        /// <summary>Horizontal distance between the centers of two neighbouring slots of a row.</summary>
         public const float CardSpacing = 320f;
-        public const float CardsY = 1150f;
+        /// <summary>Center of the first card row (Liquid, Fire, Electricity) above the safe bottom; the 'Biome' label sits on it.</summary>
+        public const float CardsY = 1250f;
+        /// <summary>Vertical distance between the centers of two card rows.</summary>
+        public const float CardRowPitch = 290f;
+        /// <summary>Slots per card row.</summary>
+        public const int CardsPerRow = 3;
+        /// <summary>Card rows: every biome card plus the skill tree button's slot (two rows for five biomes).</summary>
+        public const int CardRows = (BiomeTheme.Count + CardsPerRow) / CardsPerRow;
+        /// <summary>Center of the lowest card row above the safe bottom (row 2: Air, Virus, skill tree).</summary>
+        public const float CardsLowY = CardsY - (CardRows - 1) * CardRowPitch;
         /// <summary>Rim width of a card (outside its face).</summary>
         public const float CardRim = 7f;
         /// <summary>Scale of the selected card.</summary>
         public const float SelectedCardScale = 1.06f;
-        /// <summary>Full width of the card row with the selected card scaled up, rims included (2 x 481).</summary>
+        /// <summary>
+        /// Full width of a card row of three slots with the selected card scaled up, rims included (2 x 481). Both rows
+        /// have that width; the CardRow block is that wide and as tall as every row.
+        /// </summary>
         public const float CardRowWidth = 962f;
         /// <summary>Minimum margin kept between the card row and the safe area's sides (both sides together).</summary>
         public const float CardRowMargin = 32f;
@@ -93,7 +139,10 @@ namespace PainterIO.Runtime
         public const float AttractCoverSealSeconds = 0.3f;
         public const float AttractCoverSealLead = 0.45f;
 
-        /// <summary>Wave D F1: Resources path prefix of the wordmark images (logo_liquid, logo_fire, logo_electric).</summary>
+        /// <summary>
+        /// Wave D F1: Resources path prefix of the wordmark images, followed by BiomeTheme.CommandNameOf (logo_liquid,
+        /// logo_fire, logo_electric, logo_air, logo_virus). A missing variant shows the liquid one.
+        /// </summary>
         public const string LogoResourcePrefix = "UI/logo_";
         /// <summary>Resources path of the shine mask (the letters and the pearl, without shadow or glow).</summary>
         public const string LogoMaskResource = "UI/logo_mask";
@@ -244,17 +293,18 @@ namespace PainterIO.Runtime
             // Biome cards (25.1): name and an animated preview each, the selected one highlighted.
             biomeLabel = UiKit.Label(Safe, "BiomeLabel", 40, UiKit.WithAlpha(UiKit.Light, 0.85f), TextAnchor.MiddleCenter);
             UiKit.Place(biomeLabel.rectTransform, UiKit.BottomCenter, new Vector2(0f, CardsY + CardHeight * 0.5f + 52f), new Vector2(800f, BiomeLabelHeight));
-            // robust-08: the three cards live in one row, scaled down only when the safe area is narrower than the row.
+            // robust-08: the cards (and the skill tree button) live in one CardRow block covering both rows, scaled down
+            // around its center only when the safe area is narrower than a row.
             cardRow = UiKit.Rect("CardRow", Safe);
-            UiKit.Place(cardRow, UiKit.BottomCenter, new Vector2(0f, CardsY), new Vector2(CardRowWidth, CardHeight));
+            UiKit.Place(cardRow, UiKit.BottomCenter, new Vector2(0f, (CardsY + CardsLowY) * 0.5f),
+                        new Vector2(CardRowWidth, CardsY - CardsLowY + CardHeight));
             BiomeId selectedAtStart = BiomeTheme.Current.Id;
             for (int i = 0; i < cards.Length; i++)
             {
                 var biome = (BiomeId)i;
                 var card = new Card { Biome = biome, WasSelected = biome == selectedAtStart };
-                float x = (i - (cards.Length - 1) * 0.5f) * CardSpacing;
                 card.Root = UiKit.Rect("BiomeCard" + i, cardRow);
-                UiKit.Place(card.Root, UiKit.Center, new Vector2(x, 0f), new Vector2(CardWidth, CardHeight));
+                UiKit.Place(card.Root, UiKit.Center, CardSlotPosition(i, false), new Vector2(CardWidth, CardHeight));
                 Image shadow = UiKit.Rounded(card.Root, "Shadow", UiKit.WithAlpha(UiKit.Navy, 0.55f), 40f);
                 UiKit.Stretch(shadow.rectTransform);
                 shadow.rectTransform.offsetMin = new Vector2(-2f, -12f);
@@ -306,10 +356,11 @@ namespace PainterIO.Runtime
             bestLine = UiKit.Label(Safe, "Best", 40, UiKit.WithAlpha(UiKit.Light, 0.9f), TextAnchor.MiddleCenter);
             UiKit.Place(bestLine.rectTransform, UiKit.BottomCenter, new Vector2(0f, BestY), new Vector2(1000f, 60f));
 
-            // Rule v2.1: the skill tree button, a round emblem right of JOUER (glow, shadow, light rim, navy face, the core
-            // emblem), its label under it and a saffron badge with the number of nodes the player can buy now.
-            treeButton = UiKit.Rect("SkillTree", Safe);
-            UiKit.Place(treeButton, UiKit.BottomCenter, new Vector2(TreeButtonX, PlayY + TreeButtonRise), new Vector2(TreeButtonSize, TreeButtonSize));
+            // Rule v2.1: the skill tree button, a round emblem (glow, shadow, light rim, navy face, the core emblem), its
+            // label under it and a saffron badge with the number of nodes the player can buy now. Decision D2: it takes
+            // the slot after the last biome card in the CardRow block, so the robust-08 scaling covers it too.
+            treeButton = UiKit.Rect("SkillTree", cardRow);
+            UiKit.Place(treeButton, UiKit.Center, TreeSlotPosition(), new Vector2(TreeButtonSize, TreeButtonSize));
             treeGlow = UiKit.Img(treeButton, "Glow", SkillTreeArt.GlowSprite, UiKit.WithAlpha(UiKit.Saffron, 0f));
             UiKit.Place(treeGlow.rectTransform, UiKit.Center, Vector2.zero, new Vector2(TreeButtonSize * 1.9f, TreeButtonSize * 1.9f));
             Image treeShadow = UiKit.Img(treeButton, "Shadow", UiKit.CircleSprite, UiKit.WithAlpha(UiKit.Navy, 0.6f));
@@ -341,12 +392,54 @@ namespace PainterIO.Runtime
             UiKit.Place(treeLabel.rectTransform, UiKit.Center, new Vector2(0f, -(TreeButtonSize * 0.5f + 28f)), new Vector2(240f, 44f));
             Image badge = UiKit.Img(treeButton, "Badge", UiKit.CircleSprite, UiKit.Saffron);
             treeBadge = badge.rectTransform;
-            UiKit.Place(treeBadge, UiKit.Center, new Vector2(TreeButtonSize * 0.37f, TreeButtonSize * 0.37f), new Vector2(54f, 54f));
+            UiKit.Place(treeBadge, UiKit.Center, new Vector2(TreeButtonSize * 0.37f, TreeButtonSize * 0.37f), new Vector2(TreeBadgeSize, TreeBadgeSize));
             UiKit.AddShadow(badge.gameObject);
-            treeBadgeText = UiKit.Label(treeBadge, "Count", 32, UiKit.Navy, TextAnchor.MiddleCenter, false);
+            treeBadgeText = UiKit.Label(treeBadge, "Count", 36, UiKit.Navy, TextAnchor.MiddleCenter, false);
             UiKit.Stretch(treeBadgeText.rectTransform);
             treeButton.gameObject.SetActive(false);   // RefreshTreeButton shows it in skill tree mode
+            LayoutCards(false);
             SkillProgress.Changed += OnSkillsChanged;
+        }
+
+        /// <summary>
+        /// Decision D2: the local position, in the CardRow block, of the card of the given biome index. Cards fill rows of
+        /// CardsPerRow slots in BiomeId order; the skill tree button, when shown, takes the slot after the last card; the
+        /// slots in use in a row are centered (so without the button the two cards of row 2 sit at -160 and +160).
+        /// </summary>
+        internal static Vector2 CardSlotPosition(int index, bool treeShown)
+        {
+            int row = index / CardsPerRow;
+            return SlotPosition(row, index % CardsPerRow, SlotsInRow(row, treeShown));
+        }
+
+        /// <summary>The skill tree button's local position in the CardRow block (its slot center raised by TreeSlotRise).</summary>
+        internal static Vector2 TreeSlotPosition()
+        {
+            int row = BiomeTheme.Count / CardsPerRow;
+            return SlotPosition(row, BiomeTheme.Count % CardsPerRow, SlotsInRow(row, true)) + new Vector2(0f, TreeSlotRise);
+        }
+
+        private static int SlotsInRow(int row, bool treeShown)
+        {
+            int items = BiomeTheme.Count + (treeShown ? 1 : 0);
+            return Mathf.Clamp(items - row * CardsPerRow, 0, CardsPerRow);
+        }
+
+        /// <summary>A slot center in the CardRow block, whose center lies midway between the first and the last row.</summary>
+        private static Vector2 SlotPosition(int row, int column, int slotsInRow)
+        {
+            float x = (column - (slotsInRow - 1) * 0.5f) * CardSpacing;
+            float y = ((CardRows - 1) * 0.5f - row) * CardRowPitch;
+            return new Vector2(x, y);
+        }
+
+        /// <summary>Places every card for the skill tree button's visibility (row 2 is centered without the button).</summary>
+        private void LayoutCards(bool treeShown)
+        {
+            for (int i = 0; i < cards.Length; i++)
+            {
+                if (cards[i] != null && cards[i].Root != null) cards[i].Root.anchoredPosition = CardSlotPosition(i, treeShown);
+            }
         }
 
         /// <summary>A small navy pill under JOUER (drop shadow and label), x center from the screen center.</summary>
@@ -458,6 +551,7 @@ namespace PainterIO.Runtime
             }
             treeAffordable = count;
             treeButton.gameObject.SetActive(on);
+            LayoutCards(on);
             treeBadge.gameObject.SetActive(count > 0);
             treeBadgeText.text = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
             treeGlow.enabled = count > 0;
@@ -495,8 +589,10 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// robust-08: scale of the card row for a safe area of the given width (reference units): 1 when the row and its
-        /// margin fit, smaller when a horizontal inset leaves less room. Unknown widths give 1.
+        /// robust-08: scale of the CardRow block (both card rows and the skill tree button) for a safe area of the given
+        /// width (reference units): 1 when a row and its margin fit, smaller when a horizontal inset leaves less room.
+        /// Unknown widths give 1. The block shrinks around its center, so both rows stay clear of the 'Biome' label above
+        /// and the color label below.
         /// </summary>
         internal static float CardRowScale(float safeWidth)
         {

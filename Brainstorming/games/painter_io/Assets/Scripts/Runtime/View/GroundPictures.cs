@@ -1,5 +1,5 @@
 // Ground pictures (2026-12-02): repeatable pictures of the free ground of a round (what no domain covers), drawn by the
-// three composites in place of their procedural ground (PIO_GroundPicture, CountryDistance.hlsl).
+// biome composites in place of their procedural ground (PIO_GroundPicture, CountryDistance.hlsl).
 //
 // The pictures are whatever textures sit in Assets/Resources/Backgrounds: the folder is scanned once, at the first use,
 // so adding a picture to the game is dropping a repeatable PNG in that folder (no code change). The scan only keeps the
@@ -41,20 +41,31 @@ namespace PainterIO.Runtime
         /// <summary>Optional settings of the pictures, by file name.</summary>
         public static readonly Entry[] Known =
         {
-            new Entry { File = "electronics-tile", NameKey = "ground.electronics", TileUnits = 16f },
+            // Removed from the folder on 2026-12-04 (designer's choice; the tiles stay in ArtHandoff/Backgrounds):
+            // electronics-tile, embers-tile, brushed-metal-light-tile, copper-hex-tile.
             new Entry { File = "clouds-tile", NameKey = "ground.clouds", TileUnits = 20f },
-            new Entry { File = "embers-tile", NameKey = "ground.embers", TileUnits = 18f },
             new Entry { File = "circuit-gold-tile", NameKey = "ground.circuit", TileUnits = 18f },
             new Entry { File = "brushed-metal-horizontal-tile", NameKey = "ground.brushed", TileUnits = 14f },
-            new Entry { File = "brushed-metal-light-tile", NameKey = "ground.brushed_light", TileUnits = 14f },
             new Entry { File = "water-ripples-tile", NameKey = "ground.water", TileUnits = 16f },
             new Entry { File = "clouds-light-tile", NameKey = "ground.clouds_light", TileUnits = 18f },
             new Entry { File = "embers-warm-tile", NameKey = "ground.embers_warm", TileUnits = 16f },
-            new Entry { File = "copper-hex-tile", NameKey = "ground.copper", TileUnits = 18f },
+            new Entry { File = "cells-tile", NameKey = "ground.cells", TileUnits = 18f },
+            // 2026-12-04: the frosted circuit has the dense mirrored pattern circuit-gold-tile had until that day (the gold
+            // one is now a sparser asymmetric circuit under the same file name), hence the same scale.
+            new Entry { File = "circuit-frost-tile", NameKey = "ground.circuit_frost", TileUnits = 18f },
+            new Entry { File = "sandstone-tile", NameKey = "ground.sandstone", TileUnits = 16f },
+            new Entry { File = "frost-tile", NameKey = "ground.frost", TileUnits = 16f },
         };
 
-        /// <summary>The picture each biome shows with the Auto choice: file name by BiomeId (Liquid, Fire, Electric).</summary>
-        public static readonly string[] BiomePicture = { "clouds-tile", "embers-tile", "electronics-tile" };
+        /// <summary>
+        /// The picture each biome shows with the Auto choice: file name by BiomeId (Liquid, Fire, Electric, Air, Virus).
+        /// Since 2026-12-04 Fire shows the warm embers and Electric the gold circuit (their former pictures, embers-tile
+        /// and electronics-tile, left the folder).
+        /// </summary>
+        public static readonly string[] BiomePicture =
+        {
+            "water-ripples-tile", "embers-warm-tile", "circuit-gold-tile", "clouds-tile", "cells-tile",
+        };
 
         private static Entry[] entries;
 

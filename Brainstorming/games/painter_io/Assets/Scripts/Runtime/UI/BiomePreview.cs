@@ -1,8 +1,9 @@
 // Owned by BI (wave B-2). Contract 25.1: the small animated preview of each biome card in the menu, painted in C# into a
 // tiny texture (no asset, no extra shader): a glossy liquid puddle with a bobbing pearl (Liquide), an ember bed with
-// licking flames (Feu), a neon plasma field on a hex circuit with a flickering arc (Électricité). Colors come from the
-// biome's theme. Wave C (perf-08): MenuScreen repaints only the selected card's tile (15 times per second) while the menu
-// is visible; the other cards keep a still frame. The rounded-corner alpha mask is computed once for all tiles.
+// licking flames (Feu), a neon plasma field on a hex circuit with a flickering arc (Électricité), a bank of drifting mist
+// with a bobbing soap bubble (Air) and a breathing colony of packed cells beside a small spiked cell (Virus). Colors come
+// from the biome's theme. Wave C (perf-08): MenuScreen repaints only the selected card's tile (15 times per second) while
+// the menu is visible; the other cards keep a still frame. The rounded-corner alpha mask is computed once for all tiles.
 using System;
 using UnityEngine;
 
@@ -51,6 +52,8 @@ namespace PainterIO.Runtime
             {
                 case BiomeId.Fire: PaintFire(theme, t); break;
                 case BiomeId.Electric: PaintElectric(theme, t); break;
+                case BiomeId.Air: PaintAir(theme, t); break;
+                case BiomeId.Virus: PaintVirus(theme, t); break;
                 default: PaintLiquid(theme, t); break;
             }
             RoundCorners();
@@ -225,6 +228,175 @@ namespace PainterIO.Runtime
                 prev = next;
             }
             return best;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Air: a dusk sky (a touch lighter toward the top) with a faint lilac wisp drifting high up, a bank of teal mist
+        // rolling slowly to the left with puffy lit tops in the pale sky accent, a soap bubble bobbing over the bank (pale
+        // inside, a thin iridescent rim whose hues run around it, two white glints) and a tiny bubble rising on the left.
+
+        private void PaintAir(BiomeTheme th, float t)
+        {
+            Color ground = th.Ground, mist = th.PlayerColors[1], wisp = th.PlayerColors[3], accent = th.UiAccent;
+            Color sky = Color.Lerp(ground, accent, 0.12f);
+            Color mistDeep = Color.Lerp(ground, mist, 0.5f), mistLit = Color.Lerp(mist, accent, 0.55f);
+            const float bubbleR = 13f;
+            Vector2 bubble = new Vector2(88f + Mathf.Sin(t * 0.9f) * 4f, 50f + Mathf.Sin(t * 1.7f) * 5f);
+            Vector2 tiny = new Vector2(30f + Mathf.Sin(t * 1.3f) * 4f, Mod(t * 9f, 100f) - 10f);
+            float swirl = t * 0.35f;
+            for (int y = 0; y < Height; y++)
+            {
+                float skyK = y / (float)(Height - 1);
+                for (int x = 0; x < Width; x++)
+                {
+                    var p = new Vector2(x, y);
+                    float grain = (Hash(x * 5 + y * 233) - 0.5f) * 0.03f;
+                    Color c = Color.Lerp(ground, sky, skyK) * (1f + grain);
+                    // Far wisp: a thin noisy lilac band drifting the other way.
+                    float wn = Noise(x * 0.05f + t * 0.3f, y * 0.11f);
+                    float band = 1f - Smooth(0f, 9f, Mathf.Abs(y - 64f - (wn - 0.5f) * 14f));
+                    c = Color.Lerp(c, wisp, band * Smooth(0.45f, 0.8f, wn) * 0.35f);
+                    // Mist bank: two octaves of drifting noise fray its top edge; puffs are lit, the depths darker.
+                    float n = Noise(x * 0.07f + t * 0.6f, y * 0.09f) * 0.65f
+                              + Noise(x * 0.16f + t * 1.1f, y * 0.18f - t * 0.25f) * 0.35f;
+                    float top = 40f + 7f * Mathf.Sin(x * 0.06f + t * 0.7f);
+                    float depth = top - y + (n - 0.5f) * 26f;   // > 0 inside the bank
+                    if (depth > -4f)
+                    {
+                        float dens = Smooth(-4f, 8f, depth);
+                        float lit = Mathf.Clamp01(n * 1.3f - 0.15f) * (0.55f + 0.45f * (1f - Smooth(0f, 18f, depth)));
+                        c = Color.Lerp(c, Color.Lerp(mistDeep, mistLit, lit), dens * 0.92f);
+                    }
+                    // Tiny rising bubble: a pale ring only.
+                    float dTiny = Vector2.Distance(p, tiny);
+                    if (dTiny < 4.2f) c = Color.Lerp(c, accent, Smooth(1.8f, 2.9f, dTiny) * (1f - Smooth(3.3f, 4.2f, dTiny)) * 0.8f);
+                    // Soap bubble.
+                    float d = Vector2.Distance(p, bubble);
+                    if (d < bubbleR + 1f)
+                    {
+                        Vector2 q = (p - bubble) / bubbleR;
+                        float inside = 1f - Smooth(bubbleR - 0.5f, bubbleR + 0.5f, d);
+                        c = Color.Lerp(c, Color.Lerp(c, accent, 0.18f), inside);
+                        float hue = Mod(Mathf.Atan2(q.y, q.x) / (2f * Mathf.PI) + swirl + q.y * 0.25f, 1f);
+                        Color film = Color.HSVToRGB(hue, 0.5f, 1f);
+                        float rim = Smooth(bubbleR - 4.5f, bubbleR - 1f, d) * (1f - Smooth(bubbleR - 0.2f, bubbleR + 1f, d));
+                        c = Color.Lerp(c, film, rim * 0.85f);
+                        // Glints: a big one at the upper left (+y is up in the texture), a small one at the lower right.
+                        float g1 = Vector2.Distance(q, new Vector2(-0.38f, 0.42f));
+                        float g2 = Vector2.Distance(q, new Vector2(0.42f, -0.4f));
+                        float glint = Mathf.Max(1f - Smooth(0.08f, 0.2f, g1), (1f - Smooth(0.04f, 0.11f, g2)) * 0.6f);
+                        c = Color.Lerp(c, Color.white, glint * inside);
+                    }
+                    pixels[y * Width + x] = c;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Virus: a dark plum culture medium with faint specks, a colony of packed lilac cells (bright membranes between
+        // them, a dark nucleus in each) that breathes as a whole while every cell pulses on its own phase, buds swelling
+        // and travelling along its border inside a soft glow, and a small coral spiked cell turning slowly beside it.
+
+        private void PaintVirus(BiomeTheme th, float t)
+        {
+            Color ground = th.Ground, tissue = th.PlayerColors[3], spikedColor = th.PlayerColors[0];
+            Color membrane = th.SecondaryColors != null && th.SecondaryColors.Length > 3
+                ? th.SecondaryColors[3] : Color.Lerp(tissue, Color.white, 0.5f);
+            Color deep = Color.Lerp(ground, tissue, 0.35f);
+            float breathe = 1f + 0.035f * Mathf.Sin(t * 1.8f);
+            var colony = new Vector2(54f, 40f);
+            const float spikedR = 7.5f;
+            const int spikes = 8;
+            const float spikeStep = 2f * Mathf.PI / spikes;
+            Vector2 spiked = new Vector2(106f, 24f + Mathf.Sin(t * 1.4f) * 3f);
+            float spin = t * 0.6f;
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    var p = new Vector2(x, y);
+                    float speck = Hash(x * 13 + y * 7919) > 0.985f ? 0.08f : 0f;
+                    Color c = ground * (1f + (Hash(x * 3 + y * 571) - 0.5f) * 0.05f) + new Color(speck, speck * 0.6f, speck, 0f);
+                    // Colony: an ellipse whose border carries buds (bulges travelling around it).
+                    Vector2 e = (p - colony) / breathe;
+                    float ex = e.x / 44f, ey = e.y / 27f;
+                    float r = Mathf.Sqrt(ex * ex + ey * ey);
+                    float a = Mathf.Atan2(ey, ex);
+                    float edge = 1f + 0.06f * Mathf.Sin(a * 7f + t * 0.9f) + 0.04f * Mathf.Sin(a * 11f - t * 1.3f);
+                    if (r < edge + 0.25f)
+                    {
+                        // Soft membrane glow around the colony.
+                        c = Color.Lerp(c, tissue, (1f - Smooth(edge, edge + 0.25f, r)) * 0.18f);
+                    }
+                    if (r < edge + 0.04f)
+                    {
+                        Cells(e.x * 0.11f, e.y * 0.11f, out float f1, out float f2, out float cellId);
+                        float pulse = 0.5f + 0.5f * Mathf.Sin(t * 2.6f + cellId * 6.2831853f);
+                        float wall = 1f - Smooth(0.04f, 0.14f + 0.04f * pulse, f2 - f1);
+                        float nucleus = 1f - Smooth(0.14f, 0.24f + 0.05f * pulse, f1);
+                        float body = 1f - Smooth(0f, 0.6f, f1);
+                        Color cell = Color.Lerp(deep, tissue, 0.5f + 0.35f * body + 0.15f * pulse);
+                        cell = Color.Lerp(cell, deep * 0.8f, nucleus * 0.7f);
+                        cell = Color.Lerp(cell, membrane, wall * (0.6f + 0.4f * pulse));
+                        cell = Color.Lerp(cell, membrane, Smooth(edge - 0.12f, edge - 0.02f, r) * 0.8f);   // the colony's rim
+                        c = Color.Lerp(c, cell, 1f - Smooth(edge - 0.01f, edge + 0.04f, r));
+                    }
+                    // Spiked cell: a shaded ball with eight knobbed spikes (only the nearest spike is tested).
+                    Vector2 sp = p - spiked;
+                    float sd = sp.magnitude;
+                    if (sd < spikedR + 7f)
+                    {
+                        float k = Mathf.Round((Mathf.Atan2(sp.y, sp.x) - spin) / spikeStep);
+                        float dir = k * spikeStep + spin;
+                        var u = new Vector2(Mathf.Cos(dir), Mathf.Sin(dir));
+                        float ds = SegmentDistance(sp, u * (spikedR - 1f), u * (spikedR + 3.5f));
+                        float knob = Vector2.Distance(sp, u * (spikedR + 4.2f));
+                        float spikeK = Mathf.Max(1f - Smooth(0.8f, 1.6f, ds), 1f - Smooth(1.3f, 2.1f, knob));
+                        if (spikeK > 0f)
+                            c = Color.Lerp(c, Shade(spikedColor * 0.85f, new Vector3(u.x * 0.6f, u.y * 0.6f, 0.55f).normalized), spikeK);
+                        if (sd < spikedR + 0.8f)
+                        {
+                            Vector2 q = sp / spikedR;
+                            float z = Mathf.Sqrt(Mathf.Max(0f, 1f - q.sqrMagnitude));
+                            c = Color.Lerp(c, Shade(spikedColor, new Vector3(q.x, q.y, z)), 1f - Smooth(spikedR - 0.6f, spikedR + 0.8f, sd));
+                        }
+                    }
+                    pixels[y * Width + x] = c;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Packed cells (cellular noise with points kept near the cell centers so the cells stay of similar size): the
+        /// distances to the nearest and second nearest point, and a [0, 1) id of the nearest one.
+        /// </summary>
+        private static void Cells(float x, float y, out float f1, out float f2, out float id)
+        {
+            int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y);
+            float b1 = 9f, b2 = 9f;
+            id = 0f;
+            for (int j = -1; j <= 1; j++)
+            {
+                for (int i = -1; i <= 1; i++)
+                {
+                    int cx = ix + i, cy = iy + j;
+                    float px = cx + 0.15f + 0.7f * Hash(cx * 92837 + cy * 689287);
+                    float py = cy + 0.15f + 0.7f * Hash(cx * 283923 + cy * 12893 + 7);
+                    float d = (px - x) * (px - x) + (py - y) * (py - y);
+                    if (d < b1)
+                    {
+                        b2 = b1;
+                        b1 = d;
+                        id = Hash(cx * 1619 + cy * 31337);
+                    }
+                    else if (d < b2)
+                    {
+                        b2 = d;
+                    }
+                }
+            }
+            f1 = Mathf.Sqrt(b1);
+            f2 = Mathf.Sqrt(b2);
         }
 
         // ------------------------------------------------------------------------------------------------------------

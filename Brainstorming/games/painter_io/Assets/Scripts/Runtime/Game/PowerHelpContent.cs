@@ -71,9 +71,6 @@ namespace PainterIO.Runtime
                 case PowerIds.RoundDuration:
                     return fr ? "Fixe la limite de temps de la manche. À la fin du temps, le plus grand territoire l'emporte ; une égalité partage la première place."
                               : "Sets the round's time limit. When time runs out, the largest territory wins; tied players share first place.";
-                case PowerIds.CountryScale:
-                    return fr ? "Choisis la taille de l'arène du pays : une valeur plus élevée donne plus d'espace à parcourir et à conquérir."
-                              : "Choose the size of the country arena: a higher value gives you more space to travel and conquer.";
                 case PowerIds.BotDifficulty:
                     return fr ? "Règle la compétence des adversaires : à faible difficulté, ils réagissent moins vite et commettent davantage d'erreurs."
                               : "Sets opponent skill: at lower difficulty, bots react more slowly and make more mistakes.";

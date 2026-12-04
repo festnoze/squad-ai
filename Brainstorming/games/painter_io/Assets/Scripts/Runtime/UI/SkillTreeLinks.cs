@@ -1,7 +1,8 @@
 // Skill tree screen (docs/skills/SKILLS_CONTRACT.md section 7): the connectors, the rims of the nodes and the frame of
 // the core emblem, drawn as ONE picture of liquid paint in the style of the target art: thick glossy tubes that swell
 // where they reach a node, melt into each other where a branch forks and into the ring of the central character, with
-// pearls threaded on them and a halo around the bright ones.
+// a halo around the bright ones. Each branch of the tree has its own style of limb (SkillTreeLimbStyle); the pearls that
+// were threaded on the limbs are gone (designer request of 2026-12-04).
 //
 // How: every shape (a tube with a radius that varies along its curve, the rim of a node, the ring of the core) is a
 // signed distance; the shapes are merged with a smooth union (so two tubes that meet grow one fillet instead of
@@ -28,9 +29,36 @@ namespace PainterIO.Runtime
         public Color Color;
         /// <summary>Strength of the halo around the tube (0: none) and of its shine (0: mat, 1: glossy).</summary>
         public float Glow, Gloss;
-        /// <summary>At most one pearl, and how far the pearls are moved toward the end (share of the visible length).</summary>
-        public bool SingleBead;
-        public float BeadShift;
+        /// <summary>The look of the limb (one per branch of the tree): what is drawn along and beside the tube.</summary>
+        public SkillTreeLimbStyle Style;
+        /// <summary>The tube gets thinner along its length: at its end it has lost this share of its width (0: the same width all along).</summary>
+        public float Taper;
+        /// <summary>No swelling at the start, or at the end, of the tube.</summary>
+        public bool PlainStart, PlainEnd;
+    }
+
+    /// <summary>
+    /// The looks of a limb (designer request of 2026-12-04: each branch of the tree has its own style, not only its own
+    /// colour). The style shows along the middle of a limb and fades into a plain tube where the limb meets a node.
+    /// </summary>
+    public enum SkillTreeLimbStyle
+    {
+        /// <summary>A plain tube of paint.</summary>
+        Plain = 0,
+        /// <summary>Smooth, thinning to a point, with a thin streak beside it (speed).</summary>
+        Sleek = 1,
+        /// <summary>A stem that winds from side to side, with leaves (growth).</summary>
+        Vine = 2,
+        /// <summary>A stem with sharp thorns slanted forward (fight).</summary>
+        Thorn = 3,
+        /// <summary>Two strands twisted around each other (cunning).</summary>
+        Braid = 4,
+        /// <summary>Armour plates: a tube cut by narrow grooves (protection).</summary>
+        Plates = 5,
+        /// <summary>Two parallel rails joined by rungs (the bonuses that come along the way).</summary>
+        Rails = 6,
+        /// <summary>One drop of paint stretched along the limb, thick in its middle (merging).</summary>
+        Drop = 7,
     }
 
     /// <summary>A ring of paint: the rim around a node, or the frame of the core emblem.</summary>
@@ -60,31 +88,35 @@ namespace PainterIO.Runtime
         public const float ProfileDepth = 5.5f;
         /// <summary>A tube swells toward its end over this length.</summary>
         public const float FlareLength = 34f;
-        /// <summary>A pearl is this many times wider than its tube; distance between two pearls; visible lengths that give one or two.</summary>
-        public const float BeadScale = 2.05f, BeadGap = 34f, OneBeadFrom = 34f, TwoBeadsFrom = 96f;
+        /// <summary>The style of a limb starts StyleInset after the limb leaves a node and fades in over StyleFade (units), the same before the next node.</summary>
+        public const float StyleInset = 6f, StyleFade = 22f;
+        /// <summary>Room kept beside a styled limb for what its style draws there, in half widths of the limb.</summary>
+        public const float StyleRoom = 4f;
+        /// <summary>Sleek: the limb has lost at least this share of its width at its end; distance of the streak from its edge (units).</summary>
+        public const float SleekTaper = 0.5f, StreakAside = 5f;
+        /// <summary>Vine: swing of the stem (half widths, plus 3 units), length of one wave, length and belly of a leaf (half widths).</summary>
+        public const float VineSwing = 0.4f, VineLength = 92f, LeafLength = 1.5f, LeafBelly = 0.95f;
+        /// <summary>Thorn: the stem zigzags, one corner every ThornEvery (units), by ThornSwing half widths (plus 3 units) to each side; a thorn of ThornLength half widths (plus 8 units) sticks out of each corner.</summary>
+        public const float ThornEvery = 30f, ThornLength = 1.5f, ThornSwing = 0.45f;
+        /// <summary>Braid: swing of a strand (half widths, plus 3.5 units), length of one twist, width of a strand (share of the limb).</summary>
+        public const float BraidSwing = 0.5f, BraidLength = 62f, BraidStrand = 0.58f;
+        /// <summary>Plates: length of a plate (units), depth of the groove between two plates and bulge of a plate (shares of the width).</summary>
+        public const float PlateLength = 27f, PlateGroove = 0.42f, PlateBulge = 0.08f;
+        /// <summary>Rails: distance of a rail from the middle (radii, plus 4.5 units), width of a rail (share of the limb), distance between two rungs.</summary>
+        public const float RailAside = 0.45f, RailStrand = 0.36f, RungEvery = 30f;
+        /// <summary>Drop: how much thicker the limb is in its middle.</summary>
+        public const float DropSwell = 0.5f;
         /// <summary>Largest side of the picture (pixels).</summary>
         public const int MaxSide = 2048;
 
         private static readonly Vector3 Light = new Vector3(-0.45f, 0.65f, 0.62f).normalized;
         private static readonly Vector3 Half = (new Vector3(-0.45f, 0.65f, 0.62f).normalized + Vector3.forward).normalized;
         private static readonly Color BubbleFill = new Color(0.03f, 0.06f, 0.17f, 0.5f);
-        private static readonly Color BeadEdge = new Color(0.03f, 0.05f, 0.14f, 0.9f);
 
-        private struct Bead
-        {
-            public Vector2 At;
-            public float Radius, Gloss;
-            public Color Color;
-        }
 
         /// <summary>Milliseconds the last uploaded picture took to paint (probes).</summary>
         public static float LastBuildMs { get; private set; }
 
-        /// <summary>How many pearls a connector of that visible length carries.</summary>
-        public static int BeadCount(float visibleLength)
-        {
-            return visibleLength >= TwoBeadsFrom ? 2 : visibleLength >= OneBeadFrom ? 1 : 0;
-        }
 
         /// <summary>The pixels of a painted picture (Paint), ready for Upload.</summary>
         public sealed class Picture
@@ -114,13 +146,13 @@ namespace PainterIO.Runtime
             var blue = new float[n];
             var glow = new float[n];
             var gloss = new float[n];
-            var beads = new List<Bead>();
+
 
             float[] scratch = null;
             var points = new List<Vector2>(48);
             var radii = new List<float>(48);
             var lengths = new List<float>(48);
-            for (int k = 0; k < curves.Count; k++) AddCurve(curves[k], k, fs, fw, fh, sum, red, green, blue, glow, gloss, ref scratch, points, radii, lengths, beads);
+            for (int k = 0; k < curves.Count; k++) AddCurve(curves[k], k, fs, fw, fh, sum, red, green, blue, glow, gloss, ref scratch, points, radii, lengths);
             for (int k = 0; k < rims.Count; k++) AddRim(rims[k], fs, fw, fh, sum, red, green, blue, glow, gloss);
 
             // The merged distance and its gradient (per unit), at field resolution.
@@ -148,7 +180,7 @@ namespace PainterIO.Runtime
                 if (rims[k].Core) core = rims[k];
             }
             Shade(pixels, tw, th, texScale, fs, fw, fh, dist, gradX, gradY, sum, red, green, blue, glow, gloss, core);
-            for (int k = 0; k < beads.Count; k++) PaintBead(pixels, tw, th, texScale, beads[k]);
+
 
             return new Picture { Width = tw, Height = th, Pixels = pixels, Milliseconds = (float)watch.Elapsed.TotalMilliseconds };
         }
@@ -181,12 +213,14 @@ namespace PainterIO.Runtime
 
         private static void AddCurve(SkillTreeCurve c, int index, float fs, int fw, int fh, float[] sum, float[] red, float[] green,
                                      float[] blue, float[] glow, float[] gloss, ref float[] scratch, List<Vector2> points,
-                                     List<float> radii, List<float> lengths, List<Bead> beads)
+                                     List<float> radii, List<float> lengths)
         {
             if (!(c.HalfWidth > 0f)) return;
             // The polyline of the curve and its arc lengths.
             float rough = (c.P1 - c.P0).magnitude + (c.P2 - c.P1).magnitude + (c.P3 - c.P2).magnitude;
-            int steps = Mathf.Clamp(Mathf.CeilToInt(rough / 7f), 10, 44);
+            // A limb that winds (vine, zigzag, braid) needs closer samples than a smooth one.
+            bool winds = c.Style == SkillTreeLimbStyle.Vine || c.Style == SkillTreeLimbStyle.Thorn || c.Style == SkillTreeLimbStyle.Braid;
+            int steps = winds ? Mathf.Clamp(Mathf.CeilToInt(rough / 5f), 12, 80) : Mathf.Clamp(Mathf.CeilToInt(rough / 7f), 10, 44);
             points.Clear();
             radii.Clear();
             lengths.Clear();
@@ -201,37 +235,69 @@ namespace PainterIO.Runtime
             }
             float total = run;
             float visibleFrom = c.TrimStart, visibleTo = total - c.TrimEnd;
+            float visible = Mathf.Max(1f, visibleTo - visibleFrom);
             float flare = Mathf.Max(1f, c.EndFlare);
             float phase = index * 1.7f;
+            SkillTreeLimbStyle style = c.Style;
+            float taper = Mathf.Clamp01(c.Taper);
+            if (style == SkillTreeLimbStyle.Sleek) taper = Mathf.Max(taper, SleekTaper);
+            // The paint of an organic limb wanders a little in width; the drawn ones (sleek, plates, rails, braid) do not.
+            bool wanders = style == SkillTreeLimbStyle.Plain || style == SkillTreeLimbStyle.Vine || style == SkillTreeLimbStyle.Thorn
+                           || style == SkillTreeLimbStyle.Drop;
             float maxRadius = 0f;
             Vector2 lo = points[0], hi = points[0];
+            var inside = new float[steps + 1];   // 0 at both ends of the visible part, 1 along its middle: where the style shows
             for (int s = 0; s <= steps; s++)
             {
-                // The tube swells toward each end, and its width wanders a little, as a line of paint does.
-                float a = 1f - Mathf.Clamp01((lengths[s] - visibleFrom) / FlareLength);
-                float b = 1f - Mathf.Clamp01((visibleTo - lengths[s]) / FlareLength);
+                // The tube swells toward each end.
+                float a = c.PlainStart ? 0f : 1f - Mathf.Clamp01((lengths[s] - visibleFrom) / FlareLength);
+                float b = c.PlainEnd ? 0f : 1f - Mathf.Clamp01((visibleTo - lengths[s]) / FlareLength);
                 float f = Mathf.Max(a, b);
                 f = f * f * (3f - 2f * f);
-                float r = c.HalfWidth * (1f + (flare - 1f) * f) * (1f + 0.08f * Mathf.Sin(lengths[s] * 0.055f + phase));
+                // A limb also gets thinner as it grows (Taper), from its start to its end.
+                float thin = 1f - taper * (total > 1e-3f ? lengths[s] / total : 0f);
+                float r = c.HalfWidth * thin * (1f + (flare - 1f) * f);
+                if (wanders) r *= 1f + 0.08f * Mathf.Sin(lengths[s] * 0.055f + phase);
+                float fromStart = Mathf.Clamp01((lengths[s] - visibleFrom - StyleInset) / StyleFade);
+                float toEnd = Mathf.Clamp01((visibleTo - StyleInset - lengths[s]) / StyleFade);
+                float share = Mathf.Min(fromStart, toEnd);
+                share = share * share * (3f - 2f * share);
+                inside[s] = share;
+                if (style == SkillTreeLimbStyle.Plates)
+                {
+                    // Armour plates: a narrow groove every PlateLength, a slight bulge between two grooves.
+                    float groove = 0.5f + 0.5f * Mathf.Cos(lengths[s] * (2f * Mathf.PI / PlateLength));
+                    groove *= groove;
+                    groove *= groove * groove;
+                    r *= 1f + share * (PlateBulge - (PlateBulge + PlateGroove) * groove);
+                }
+                else if (style == SkillTreeLimbStyle.Drop)
+                {
+                    // One drop of paint stretched along the limb: thick in its middle.
+                    float along = Mathf.Sin(Mathf.PI * Mathf.Clamp01((lengths[s] - visibleFrom) / visible));
+                    r *= 1f + share * DropSwell * along * along;
+                }
                 radii.Add(r);
                 if (r > maxRadius) maxRadius = r;
                 lo = Vector2.Min(lo, points[s]);
                 hi = Vector2.Max(hi, points[s]);
             }
 
-            // Hard minimum over the segments of this curve (a smooth one would thicken it at every joint), in a scratch
-            // buffer the size of its bounding box, then merged with the other shapes.
-            float margin = maxRadius + Reach;
+            // Hard minimum over the shapes of this curve (a smooth one would thicken it at every joint), in a scratch
+            // buffer the size of its bounding box (with room for what the style adds beside the tube), then merged with
+            // the other shapes.
+            float margin = maxRadius + Reach + (style == SkillTreeLimbStyle.Plain ? 0f : StyleRoom * c.HalfWidth + 16f);
             int bx0 = Mathf.Clamp(Mathf.FloorToInt((lo.x - margin) * fs), 0, fw - 1), bx1 = Mathf.Clamp(Mathf.CeilToInt((hi.x + margin) * fs), 0, fw - 1);
             int by0 = Mathf.Clamp(Mathf.FloorToInt((lo.y - margin) * fs), 0, fh - 1), by1 = Mathf.Clamp(Mathf.CeilToInt((hi.y + margin) * fs), 0, fh - 1);
             int bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
             if (scratch == null || scratch.Length < bw * bh) scratch = new float[bw * bh];
-            for (int i = 0; i < bw * bh; i++) scratch[i] = float.MaxValue;
+            float[] buffer = scratch;
+            for (int i = 0; i < bw * bh; i++) buffer[i] = float.MaxValue;
             float inv = 1f / fs;
-            for (int s = 0; s < steps; s++)
+
+            // One straight piece of tube, from a (radius ra) to b (radius rb).
+            void Stamp(Vector2 a, Vector2 b, float ra, float rb)
             {
-                Vector2 a = points[s], b = points[s + 1];
-                float ra = radii[s], rb = radii[s + 1];
                 float m = Mathf.Max(ra, rb) + Reach;
                 int x0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(a.x, b.x) - m) * fs), bx0, bx1), x1 = Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(a.x, b.x) + m) * fs), bx0, bx1);
                 int y0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(a.y, b.y) - m) * fs), by0, by1), y1 = Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(a.y, b.y) + m) * fs), by0, by1);
@@ -247,44 +313,162 @@ namespace PainterIO.Runtime
                         float dx = px - (a.x + ab.x * u), dy = py - (a.y + ab.y * u);
                         float d = Mathf.Sqrt(dx * dx + dy * dy) - (ra + (rb - ra) * u);
                         int i = (y - by0) * bw + (x - bx0);
-                        if (d < scratch[i]) scratch[i] = d;
+                        if (d < buffer[i]) buffer[i] = d;
                     }
                 }
             }
+
+            Vector2 Tangent(int s)
+            {
+                Vector2 t = points[Mathf.Min(s + 1, steps)] - points[Mathf.Max(s - 1, 0)];
+                float m = t.magnitude;
+                return m > 1e-5f ? t / m : Vector2.up;
+            }
+
+            Vector2 Normal(int s)
+            {
+                Vector2 t = Tangent(s);
+                return new Vector2(-t.y, t.x);
+            }
+
+            // The first sample at or after that arc length.
+            int SampleAt(float length)
+            {
+                for (int s = 0; s <= steps; s++)
+                    if (lengths[s] >= length) return s;
+                return steps;
+            }
+
+            switch (style)
+            {
+                case SkillTreeLimbStyle.Braid:
+                {
+                    // Two strands twisted around each other; they join into one tube at both ends.
+                    float amplitude = BraidSwing * c.HalfWidth + 3.5f;
+                    for (int strand = -1; strand <= 1; strand += 2)
+                    {
+                        Vector2 previous = points[0];
+                        float previousRadius = radii[0];
+                        for (int s = 1; s <= steps; s++)
+                        {
+                            float swing = strand * inside[s] * amplitude * Mathf.Sin(lengths[s] * (2f * Mathf.PI / BraidLength));
+                            Vector2 p = points[s] + Normal(s) * swing;
+                            float r = Mathf.Lerp(radii[s], Mathf.Max(BraidStrand * radii[s], 2.4f), inside[s]);
+                            Stamp(previous, p, previousRadius, r);
+                            previous = p;
+                            previousRadius = r;
+                        }
+                    }
+                    break;
+                }
+                case SkillTreeLimbStyle.Rails:
+                {
+                    // Two parallel rails joined by rungs, like a track; one tube at both ends.
+                    for (int rail = -1; rail <= 1; rail += 2)
+                    {
+                        Vector2 previous = points[0];
+                        float previousRadius = radii[0];
+                        for (int s = 1; s <= steps; s++)
+                        {
+                            float aside = rail * inside[s] * (RailAside * radii[s] + 4.5f);
+                            Vector2 p = points[s] + Normal(s) * aside;
+                            float r = Mathf.Lerp(radii[s], Mathf.Max(RailStrand * radii[s], 2.2f), inside[s]);
+                            Stamp(previous, p, previousRadius, r);
+                            previous = p;
+                            previousRadius = r;
+                        }
+                    }
+                    for (float at = visibleFrom + StyleInset + StyleFade; at < visibleTo - StyleInset - StyleFade; at += RungEvery)
+                    {
+                        int s = SampleAt(at);
+                        float aside = inside[s] * (RailAside * radii[s] + 4.5f);
+                        float r = Mathf.Max(RailStrand * radii[s] * 0.8f, 1.9f);
+                        Stamp(points[s] - Normal(s) * aside, points[s] + Normal(s) * aside, r, r);
+                    }
+                    break;
+                }
+                case SkillTreeLimbStyle.Vine:
+                {
+                    // A stem that winds from side to side, with a leaf at the outside of every bend.
+                    float amplitude = VineSwing * c.HalfWidth + 3f;
+                    Vector2 previous = points[0];
+                    for (int s = 1; s <= steps; s++)
+                    {
+                        Vector2 p = points[s] + Normal(s) * (inside[s] * amplitude * Mathf.Sin(lengths[s] * (2f * Mathf.PI / VineLength)));
+                        Stamp(previous, p, radii[s - 1], radii[s]);
+                        previous = p;
+                    }
+                    int leaf = 0;
+                    for (float at = visibleFrom + StyleInset + StyleFade + VineLength * 0.25f; at < visibleTo - StyleInset - StyleFade; at += VineLength * 0.5f, leaf++)
+                    {
+                        int s = SampleAt(at);
+                        if (inside[s] < 0.9f) continue;
+                        float side = Mathf.Sin(lengths[s] * (2f * Mathf.PI / VineLength)) >= 0f ? 1f : -1f;
+                        Vector2 from = points[s] + Normal(s) * (side * amplitude);
+                        Vector2 dir = (Normal(s) * side + Tangent(s) * 0.75f).normalized;
+                        float length = LeafLength * c.HalfWidth + 10f, belly = LeafBelly * c.HalfWidth + 2.4f;
+                        Vector2 middle = from + dir * (length * 0.45f);
+                        Stamp(from, middle, radii[s] * 0.5f, belly);
+                        Stamp(middle, from + dir * length, belly, 0.5f);
+                    }
+                    break;
+                }
+                case SkillTreeLimbStyle.Thorn:
+                {
+                    // A stem that zigzags like a blade, with a sharp thorn at the outside of every corner.
+                    float amplitude = ThornSwing * c.HalfWidth + 3f;
+                    float turn = Mathf.PI / ThornEvery;   // one corner every ThornEvery
+                    Vector2 previous = points[0];
+                    for (int s = 1; s <= steps; s++)
+                    {
+                        float zig = (2f / Mathf.PI) * Mathf.Asin(Mathf.Sin(lengths[s] * turn));   // a triangle wave, -1 to 1
+                        Vector2 p = points[s] + Normal(s) * (inside[s] * amplitude * zig);
+                        Stamp(previous, p, radii[s - 1], radii[s]);
+                        previous = p;
+                    }
+                    for (float at = (Mathf.Floor((visibleFrom + StyleInset + StyleFade) / ThornEvery) + 1.5f) * ThornEvery; at < visibleTo - StyleInset - StyleFade; at += ThornEvery)
+                    {
+                        int s = SampleAt(at);
+                        if (inside[s] < 0.9f) continue;
+                        float side = Mathf.Sin(at * turn) >= 0f ? 1f : -1f;
+                        Vector2 from = points[s] + Normal(s) * (side * amplitude);
+                        Vector2 dir = (Normal(s) * side + Tangent(s) * 0.55f).normalized;
+                        float length = ThornLength * c.HalfWidth + 8f;
+                        Stamp(from, from + dir * length, radii[s] * 0.6f + 0.8f, 0.3f);
+                    }
+                    break;
+                }
+                case SkillTreeLimbStyle.Sleek:
+                {
+                    // A smooth limb that thins to a point, with a thin streak running beside it: speed.
+                    for (int s = 0; s < steps; s++) Stamp(points[s], points[s + 1], radii[s], radii[s + 1]);
+                    float side = (index & 1) == 0 ? 1f : -1f;
+                    int from = SampleAt(visibleFrom + visible * 0.22f), to = SampleAt(visibleFrom + visible * 0.78f);
+                    for (int s = from; s < to; s++)
+                    {
+                        float u0 = (s - from) / (float)Mathf.Max(1, to - from), u1 = (s + 1 - from) / (float)Mathf.Max(1, to - from);
+                        float r0 = (0.2f * c.HalfWidth + 1.2f) * Mathf.Sin(Mathf.PI * u0) + 0.4f, r1 = (0.2f * c.HalfWidth + 1.2f) * Mathf.Sin(Mathf.PI * u1) + 0.4f;
+                        Vector2 a = points[s] + Normal(s) * (side * (radii[s] + StreakAside));
+                        Vector2 b = points[s + 1] + Normal(s + 1) * (side * (radii[s + 1] + StreakAside));
+                        Stamp(a, b, r0, r1);
+                    }
+                    break;
+                }
+                default:
+                    // Plain, Plates and Drop: one tube (the last two differ by their width along the limb).
+                    for (int s = 0; s < steps; s++) Stamp(points[s], points[s + 1], radii[s], radii[s + 1]);
+                    break;
+            }
+
             for (int y = by0; y <= by1; y++)
             {
                 for (int x = bx0; x <= bx1; x++)
                 {
-                    float d = scratch[(y - by0) * bw + (x - bx0)];
+                    float d = buffer[(y - by0) * bw + (x - bx0)];
                     if (d > Reach) continue;
                     Fold(y * fw + x, d, c.Color, c.Glow, c.Gloss, sum, red, green, blue, glow, gloss);
                 }
             }
-
-            // Pearls, around the middle of the visible part.
-            float visible = visibleTo - visibleFrom;
-            int count = BeadCount(visible);
-            if (count > 1 && c.SingleBead) count = 1;
-            float middle = visibleFrom + visible * (0.5f + c.BeadShift);
-            for (int k = 0; k < count; k++)
-            {
-                float at = count == 1 ? middle : middle + (k == 0 ? -0.5f : 0.5f) * BeadGap;
-                beads.Add(new Bead { At = PointAt(points, lengths, at), Radius = c.HalfWidth * BeadScale, Color = c.Color, Gloss = c.Gloss });
-            }
-        }
-
-        private static Vector2 PointAt(List<Vector2> points, List<float> lengths, float distance)
-        {
-            int last = lengths.Count - 1;
-            if (distance <= 0f) return points[0];
-            if (distance >= lengths[last]) return points[last];
-            for (int s = 1; s <= last; s++)
-            {
-                if (lengths[s] < distance) continue;
-                float span = lengths[s] - lengths[s - 1];
-                return Vector2.Lerp(points[s - 1], points[s], span > 1e-5f ? (distance - lengths[s - 1]) / span : 0f);
-            }
-            return points[last];
         }
 
         private static void AddRim(SkillTreeRim rim, float fs, int fw, int fh, float[] sum, float[] red, float[] green, float[] blue,
@@ -462,44 +646,6 @@ namespace PainterIO.Runtime
                         }
                     }
                     if (a <= 0f) continue;
-                    pixels[y * tw + x] = new Color32(Byte(r), Byte(g), Byte(b), Byte(a));
-                }
-            }
-        }
-
-        private static void PaintBead(Color32[] pixels, int tw, int th, float texScale, Bead bead)
-        {
-            float radius = bead.Radius * texScale, rim = radius + 1.8f * texScale + 0.6f;
-            float cx = bead.At.x * texScale, cy = bead.At.y * texScale;
-            int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - rim - 1f)), x1 = Mathf.Min(tw - 1, Mathf.CeilToInt(cx + rim + 1f));
-            int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - rim - 1f)), y1 = Mathf.Min(th - 1, Mathf.CeilToInt(cy + rim + 1f));
-            Color body = Color.Lerp(bead.Color, Color.white, 0.22f);
-            for (int y = y0; y <= y1; y++)
-            {
-                for (int x = x0; x <= x1; x++)
-                {
-                    float dx = x - cx, dy = y - cy;
-                    float q = Mathf.Sqrt(dx * dx + dy * dy);
-                    float outline = Mathf.Clamp01(0.5f - (q - rim));
-                    if (outline <= 0f) continue;
-                    Color32 was = pixels[y * tw + x];
-                    float r = was.r / 255f, g = was.g / 255f, b = was.b / 255f, a = was.a / 255f;
-                    Over(ref r, ref g, ref b, ref a, BeadEdge.r, BeadEdge.g, BeadEdge.b, BeadEdge.a * outline);
-                    float cover = Mathf.Clamp01(0.5f - (q - radius));
-                    if (cover > 0f)
-                    {
-                        // A small glossy ball.
-                        float nx = dx / radius, ny = dy / radius;
-                        float nz = Mathf.Sqrt(Mathf.Max(0.05f, 1f - nx * nx - ny * ny));
-                        float nl = Mathf.Sqrt(nx * nx + ny * ny + nz * nz);
-                        nx /= nl; ny /= nl; nz /= nl;
-                        float diffuse = Mathf.Max(0f, nx * Light.x + ny * Light.y + nz * Light.z);
-                        float nh = Mathf.Max(0f, nx * Half.x + ny * Half.y + nz * Half.z);
-                        float n2 = nh * nh, n4 = n2 * n2, n8 = n4 * n4, n16 = n8 * n8;
-                        float spec = n16 * n4 * (0.3f + 0.6f * bead.Gloss);
-                        float lit = 0.66f + 0.5f * diffuse;
-                        Over(ref r, ref g, ref b, ref a, body.r * lit + spec, body.g * lit + spec, body.b * lit + spec, cover);
-                    }
                     pixels[y * tw + x] = new Color32(Byte(r), Byte(g), Byte(b), Byte(a));
                 }
             }

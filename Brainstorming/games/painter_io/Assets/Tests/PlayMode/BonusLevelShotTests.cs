@@ -102,8 +102,8 @@ public sealed class BonusLevelShotTests
         Assert.That(convertRight, Is.LessThan(refundLeft - 10f), "CONVERTIR never touches Refund");
         float zoom = 1f;
         SkillTreeLayoutResult layout = SkillTreeScreen.FitTree(1080f, 1920f - SkillTreeScreen.HeaderHeight - SkillTreeScreen.BottomMargin, ref zoom);
-        Assert.That(layout.Fits, Is.True);
-        Assert.That(zoom, Is.GreaterThanOrEqualTo(0.9f), "the tree is drawn nearly at its full size on the reference portrait screen (rule v2.8: 41 nodes, about 0.93)");
+        Assert.That(layout.Positions.Count, Is.EqualTo(SkillTree.Nodes.Count));
+        Assert.That(zoom, Is.GreaterThanOrEqualTo(SkillTreeScreen.OpeningMin - 1e-4f), "the tree opens zoomed on its core emblem, nearly at its full size (about 0.84 on the reference portrait screen)");
     }
 
     [UnityTest]
@@ -133,6 +133,7 @@ public sealed class BonusLevelShotTests
         Camera worldCamera = null;
         try
         {
+            BonusLevelSession.ForcedMode = BonusLevelMode.Field;   // the open field of rule v2.7 (v2.11 added other games)
             GameDirector director = root.AddComponent<GameDirector>();
             director.SuppressAutoPause = true;
             UiRoot ui = UiRoot.Instance;
@@ -440,6 +441,7 @@ public sealed class BonusLevelShotTests
         }
         finally
         {
+            BonusLevelSession.ForcedMode = null;
             Strings.Language = Strings.French;
             if (worldCamera != null && worldCamera.targetTexture == worldTarget) worldCamera.targetTexture = null;
             if (scratch != null) Object.Destroy(scratch);

@@ -13,7 +13,7 @@ This file is folded into docs/CONTRACT.md as section 27 once wave C-2 has writte
 - Every trait can be switched off individually; a master switch "Règles classiques" switches all of them off (the pure brief rules + v1.4).
 - With every trait off, the simulation is bit-identical to the current one (the probe hash 246577239DE179C4 in classic mode is unchanged).
 - Traits are deterministic, live in PainterIO.Core (no UnityEngine), and keep every contract signature. Rendering of trait effects is
-  generic (works in all three biomes, styled by each biome's shaders), because any trait may be assigned to any biome.
+  generic (works in every biome, five since 2026-12-03, styled by each biome's shaders), because any trait may be assigned to any biome.
 
 ## 2. The trait catalogue (initial)
 
@@ -37,6 +37,13 @@ New traits can be added later by adding one file and one registry line.
 | Liquide | Inertia(420), Coalescence(2.0) |
 | Feu | Propagation(4.0, 1), SparkSpeed(2.1), ScorchedEarth(15) |
 | Électricité | Conduction(1.30), ArcReach(1.40), SparkSpeed(1.5), RingInterval(10) |
+| Air | none |
+| Virus | none |
+
+Air (id 3) and Virus (id 4) were added on 2026-12-03 (contract section 39), after rule v2.0 (contract section 35) had made
+a biome hold no power: their lines of `BiomeTraitTable.Table` are empty and they are never part of a default mask. Their
+letters in the canonical trait matrix text are `A` and `V` (letters L F E A V, in BiomeId order); a matrix text written
+with the three old letters parses to the same masks and keeps its canonical form.
 
 ## 4. Core architecture (binding)
 ```csharp
@@ -130,7 +137,8 @@ killer reward (the last cell already went to the capturer). Three new traits, sa
 | KillSpeedBoost (10) | PerKill = 0.10, Cap = 0.30 | Each kill adds +PerKill to the killer's permanent speed multiplier for the rest of the round, capped at 1 + Cap (Paper.io 4). Emits SpeedBoosted (Player, value) |
 | KillShield (11) | Duration = 3.0 s | After a kill, the killer is invincible until t_kill + Duration: enemy heads cannot cut its trail (no Cut, no spark), and a spark already on its trail is extinguished at the kill instant. Domain loss to 0 cells still eliminates. Emits ShieldStarted / ShieldEnded (Player) |
 
-Default assignment (section 3 table gains a column): Feu + KillInheritance, Électricité + KillSpeedBoost, Liquide + KillShield.
+Default assignment (section 3 table gains a column): Feu + KillInheritance, Électricité + KillSpeedBoost, Liquide + KillShield
+(Air and Virus: none).
 
 ### 7.1 Core rules made explicit by these traits (all neutral when every trait is off: classic hash unchanged)
 - PlayerState.SpeedMultiplier (permanent, starts at 1.0, changed only by traits). Effective tick speed = PawnSpeed x SpeedMultiplier x

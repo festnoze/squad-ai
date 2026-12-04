@@ -9,13 +9,14 @@
 #   pwsh -NoProfile -File tools/verify.ps1 -List                    # list the known steps
 #   pwsh -NoProfile -File tools/verify.ps1 -Steps perfslope -ProbeExe Build/<pkg>/PainterIO.exe -Agent <pkg>   # opt-in
 #
-# Opt-in step perfslope (wave C, never in the default run): per-pixel shader cost of the three biomes. For liquid, fire
-# and electric the release probe runs with -quality medium -fps 1000 -mute windowed at 1080x1200 and at 540x600,
+# Opt-in step perfslope (wave C, never in the default run): per-pixel shader cost of the five biomes. For liquid, fire,
+# electric, air and virus the release probe runs with -quality medium -fps 1000 -mute windowed at 1080x1200 and at 540x600,
 # -PerfRuns (default 2) interleaved rounds; slope = (avgMs at 1080x1200 - avgMs at 540x600) / 0.972 ms per Mpix (the
 # best, i.e. lowest, avgMs of the rounds per size: contention only adds time; sizes whose rounds differ by more than
-# x1.3 are listed as noisy). The line prints the three slopes and the fire/liquid and electric/liquid ratios, and
-# FAILs when fire/liquid > 1.6 or electric/liquid > 1.4 (regression guard; Iris Xe baselines liquid 2.11, electric
-# 2.91, fire 4.34 ms per Mpix, docs/waveC/perf/probe_matrix.txt), or when a run fails, reports no [ProbePerf], is not
+# x1.3 are listed as noisy). The line prints the five slopes and the ratio of each biome to liquid, and FAILs when
+# fire/liquid > 1.6, electric/liquid > 1.4, air/liquid > 1.6 or virus/liquid > 1.6 (regression guard; Iris Xe baselines
+# liquid 2.11, electric 2.91, fire 4.34 ms per Mpix, docs/waveC/perf/probe_matrix.txt; the air and virus limits of
+# 2026-12-03 are provisional, set at the fire one until a first measurement), or when a run fails, reports no [ProbePerf], is not
 # on the Medium tier, or the probe hashes differ. Per-run player logs: Logs/<agent>_perfslope_<biome>_<WxH>_r<n>.log;
 # the table and the verdict: Logs/<agent>_perfslope.log (written as the runs go, readable while it runs). Runs of
 # different agents are serialized by the lock directory Logs/perfslope.lock (two measurements at once would share
@@ -28,11 +29,13 @@
 # Steps (contract 18.4 order): dotnet (Core tests outside Unity), setup (Builder.SetupAndCompile: settings, scene,
 # ShaderCheck), editmode and playmode (Unity tests, JUnit counts, zero tests refused), buildwindows (Build/Windows), probe
 # (player probe in the liquid biome at -fps 30 and -fps 144: both PASS, equal [ProbeHash], no exception in the player logs),
-# probe-fire and probe-electric (one probe run per biome at -fps 60: PASS, screenshots, no exception, same hash as liquid
-# since the Core is identical in every biome), traits-liquid, traits-fire and traits-electric (wave D-2, docs/BIOME_TRAITS.md
-# section 6: the probe with "-traits default", i.e. the biome's default trait line, at -fps 30 and -fps 144: both PASS, equal
-# [ProbeHash] per biome, a hash different from the classic one and a non-classic [ProbeTraits] line), and with -Android the
-# APK build (Build/Android) with the VIBRATE permission read back from the APK manifest, always LAST.
+# probe-fire, probe-electric, probe-air and probe-virus (one probe run per biome at -fps 60: PASS, screenshots, no
+# exception, same hash as liquid since the Core is identical in every biome), traits-liquid, traits-fire, traits-electric,
+# traits-air and traits-virus (wave D-2, docs/BIOME_TRAITS.md section 6: the probe with "-traits default", i.e. the biome's
+# default trait line, at -fps 30 and -fps 144: both PASS, equal [ProbeHash] per biome, and for the three biomes with a
+# trait line a hash different from the classic one and a non-classic [ProbeTraits] line; air and virus came after rule
+# v2.0 and have an empty line, so for them "-traits default" must run classic: [ProbeTraits] classic and the classic hash),
+# and with -Android the APK build (Build/Android) with the VIBRATE permission read back from the APK manifest, always LAST.
 # Wave D-2: the probe step also requires the classic hash to be -ExpectedClassicHash (default 246577239DE179C4, the
 # bit-identity guard of "Regles classiques"; pass -ExpectedClassicHash "" to skip that comparison).
 #
@@ -321,10 +324,12 @@ function Invoke-ProbeStep {
     return New-StepResult $ok $detail
 }
 
-# Steps: traits-liquid, traits-fire, traits-electric (wave D-2, BIOME_TRAITS 6) - the probe with the biome's default trait
-# line (-traits default) at -fps 30 and -fps 144: both PASS, equal hashes, a non-classic [ProbeTraits] line and a hash that
-# differs from the classic one (the traits really applied). Shots in TestResults/<agent>_probe_traits_<biome>_fps30 / _fps144.
-function Invoke-TraitProbeStep([string]$biome) {
+# Steps: traits-liquid, traits-fire, traits-electric, traits-air, traits-virus (wave D-2, BIOME_TRAITS 6) - the probe with
+# the biome's default trait line (-traits default) at -fps 30 and -fps 144: both PASS, equal hashes. For a biome with a
+# trait line: a non-classic [ProbeTraits] line and a hash that differs from the classic one (the traits really applied).
+# With -emptyLine (air and virus, whose BiomeTraitTable line is empty since they came after rule v2.0): [ProbeTraits]
+# classic and the classic hash (the empty line is the identity). Shots in TestResults/<agent>_probe_traits_<biome>_fps30 / _fps144.
+function Invoke-TraitProbeStep([string]$biome, [switch]$emptyLine) {
     $flags = @("-traits", "default")
     $a = Invoke-PlayerProbe "traits_${biome}_fps30" 30 $biome -extraArgs $flags
     $b = Invoke-PlayerProbe "traits_${biome}_fps144" 144 $biome -extraArgs $flags
@@ -334,16 +339,25 @@ function Invoke-TraitProbeStep([string]$biome) {
         if ($a.Hash -eq $b.Hash) { $detail += "; hashes equal" }
         else { $ok = $false; $detail += "; HASHES DIFFER" }
     }
-    if (-not $a.Traits -or $a.Traits -eq "classic" -or $a.Traits -ne $b.Traits) {
-        $ok = $false; $detail += "; the probe did not report the biome's trait set ([ProbeTraits] '$($a.Traits)' / '$($b.Traits)')"
-    }
     $classic = if ($script:ClassicHash) { $script:ClassicHash } else { $ExpectedClassicHash }
-    if ($classic -and $a.Hash -ne "" -and $a.Hash -eq $classic) { $ok = $false; $detail += "; HASH EQUALS THE CLASSIC ONE: the traits were not applied" }
+    if ($emptyLine) {
+        if ($a.Traits -ne "classic" -or $b.Traits -ne "classic") {
+            $ok = $false; $detail += "; the biome's empty trait line must run classic ([ProbeTraits] '$($a.Traits)' / '$($b.Traits)')"
+        }
+        if ($classic -and $a.Hash -ne "" -and $a.Hash -ne $classic) { $ok = $false; $detail += "; HASH DIFFERS FROM THE CLASSIC ONE ($classic): the empty line changed the simulation" }
+    }
+    else {
+        if (-not $a.Traits -or $a.Traits -eq "classic" -or $a.Traits -ne $b.Traits) {
+            $ok = $false; $detail += "; the probe did not report the biome's trait set ([ProbeTraits] '$($a.Traits)' / '$($b.Traits)')"
+        }
+        if ($classic -and $a.Hash -ne "" -and $a.Hash -eq $classic) { $ok = $false; $detail += "; HASH EQUALS THE CLASSIC ONE: the traits were not applied" }
+    }
     $detail += " (shots in TestResults/${Agent}_probe_traits_${biome}_fps30, _fps144)"
     return New-StepResult $ok $detail
 }
 
-# Steps: probe-fire, probe-electric - one run per biome: screenshots, checks, no exception, same hash as liquid.
+# Steps: probe-fire, probe-electric, probe-air, probe-virus - one run per biome: screenshots, checks, no exception, same
+# hash as liquid.
 function Invoke-BiomeProbeStep([string]$biome) {
     $r = Invoke-PlayerProbe "${biome}_fps60" 60 $biome
     $ok = $r.Ok
@@ -360,11 +374,21 @@ function Invoke-BiomeProbeStep([string]$biome) {
 # Step: perfslope (opt-in, wave C perf-01) - per-pixel cost of each biome's shaders, from the release probe's avgMs at two
 # window sizes on the Medium tier, uncapped. See the header for the method and the thresholds.
 # ---------------------------------------------------------------------------------------------------------------------
-$PerfBiomes = @("liquid", "fire", "electric")
+$PerfBiomes = @("liquid", "fire", "electric", "air", "virus")
 $PerfSizes = @(@{ W = 1080; H = 1200; Key = "big" }, @{ W = 540; H = 600; Key = "small" })
 $PerfMpix = (1080 * 1200 - 540 * 600) / 1e6   # 0.972
 $PerfMaxFireRatio = 1.6
 $PerfMaxElectricRatio = 1.4
+# Air and Virus (2026-12-03): provisional limits at the fire one, to tighten after a first measurement.
+$PerfMaxAirRatio = 1.6
+$PerfMaxVirusRatio = 1.6
+# Cost ratio limit of each composite against liquid (every biome of $PerfBiomes but liquid).
+$PerfMaxRatios = @(
+    @{ B = "fire"; Max = $PerfMaxFireRatio },
+    @{ B = "electric"; Max = $PerfMaxElectricRatio },
+    @{ B = "air"; Max = $PerfMaxAirRatio },
+    @{ B = "virus"; Max = $PerfMaxVirusRatio }
+)
 $PerfLockWaitSeconds = 3600
 $PerfQuietWaitSeconds = 240   # per run: wait this long at most for a quiet machine (see Wait-NoOtherPlayer)
 $PerfRetries = 2              # a run that shared the machine is measured again up to this many times
@@ -523,7 +547,7 @@ function Invoke-PerfSlopeStep {
     }
     $detail = "slopes ms/Mpix (medium, uncapped) " + ($parts -join ' ')
     if ($slope.ContainsKey("liquid") -and $slope["liquid"] -gt 0.05) {
-        foreach ($pair in @(@{ B = "fire"; Max = $PerfMaxFireRatio }, @{ B = "electric"; Max = $PerfMaxElectricRatio })) {
+        foreach ($pair in $PerfMaxRatios) {
             if (-not $slope.ContainsKey($pair.B)) { continue }
             $ratio = $slope[$pair.B] / $slope["liquid"]
             $detail += "; $($pair.B)/liquid=$(Format-Num $ratio) (max $(Format-Num $pair.Max '0.0'))"
@@ -597,15 +621,19 @@ $StepTable = [ordered]@{
     "probe"          = { Invoke-ProbeStep }
     "probe-fire"     = { Invoke-BiomeProbeStep "fire" }
     "probe-electric" = { Invoke-BiomeProbeStep "electric" }
+    "probe-air"      = { Invoke-BiomeProbeStep "air" }
+    "probe-virus"    = { Invoke-BiomeProbeStep "virus" }
     "traits-liquid"  = { Invoke-TraitProbeStep "liquid" }
     "traits-fire"    = { Invoke-TraitProbeStep "fire" }
     "traits-electric" = { Invoke-TraitProbeStep "electric" }
+    "traits-air"     = { Invoke-TraitProbeStep "air" -emptyLine }
+    "traits-virus"   = { Invoke-TraitProbeStep "virus" -emptyLine }
     "perfslope"      = { Invoke-PerfSlopeStep }
     "android"        = { Invoke-AndroidStep }
 }
-# perfslope is opt-in (about 10 minutes of measurement): registered above, never in the default run.
+# perfslope is opt-in (about 17 minutes of measurement with five biomes): registered above, never in the default run.
 $DefaultSteps = @("dotnet", "setup", "editmode", "playmode", "buildwindows", "probe", "probe-fire", "probe-electric",
-    "traits-liquid", "traits-fire", "traits-electric")
+    "probe-air", "probe-virus", "traits-liquid", "traits-fire", "traits-electric", "traits-air", "traits-virus")
 $AndroidStep = "android"   # appended last when -Android is given (or when named in -Steps)
 
 if ($List) {

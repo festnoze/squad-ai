@@ -18,6 +18,21 @@ namespace PainterIO.Core
     }
 
     /// <summary>
+    /// The game a bonus level plays (rule v2.11, docs/BONUS_LEVEL_PLAN.md section 10). Values are stable (launch flag, HUD).
+    /// </summary>
+    public enum BonusLevelMode
+    {
+        /// <summary>The open field of rule v2.7 (its coin structure is BonusLevelKind). Out of the rotation since v2.11.</summary>
+        Field = 0,
+        /// <summary>A straight track that speeds up: the pawn only steers left and right (BonusTrack).</summary>
+        Runner = 1,
+        /// <summary>A maze seen from far above with a treasure room in its middle (BonusMaze).</summary>
+        Maze = 2,
+        /// <summary>A small arena where the coins are taken by enclosing them in a loop (BonusLoopField).</summary>
+        Loop = 3,
+    }
+
+    /// <summary>
     /// Rules of the bonus level (v2.7): a level is played right after the victory that makes the won count a multiple of
     /// WinsPerBonusLevel, and only then. A 30 s free run on a field too big to reach its edge (ArenaHalfSizeFor), with coins
     /// laid out to ReachFor around the start in the structure of the level's kind (KindOf: Race, Hunt, Mixed in turn;
@@ -98,6 +113,26 @@ namespace PainterIO.Core
             int m = levelIndex % 3;
             if (m < 0) m += 3;
             return (BonusLevelKind)m;
+        }
+
+        /// <summary>Length of a maze level (s): the way to the treasure takes a third of it.</summary>
+        public const double MazeDuration = 40.0;
+
+        /// <summary>
+        /// Rule v2.11: the game of a level index, in turn Runner, Maze, Loop, Runner... (index mod 3; a negative index counts
+        /// from the end of the cycle), so two consecutive levels never play the same game. Field is never drawn.
+        /// </summary>
+        public static BonusLevelMode ModeOf(int levelIndex)
+        {
+            int m = levelIndex % 3;
+            if (m < 0) m += 3;
+            return m == 0 ? BonusLevelMode.Runner : m == 1 ? BonusLevelMode.Maze : BonusLevelMode.Loop;
+        }
+
+        /// <summary>Length of a level of that mode (s): MazeDuration for a maze, Duration otherwise.</summary>
+        public static double DurationOf(BonusLevelMode mode)
+        {
+            return mode == BonusLevelMode.Maze ? MazeDuration : Duration;
         }
 
         /// <summary>

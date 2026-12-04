@@ -257,25 +257,24 @@ namespace PainterIO.Tests
             Win("FR", "ES");                                         // 6 credits from the conquests
             BonusLevelProgress.SetCoins(3 * BonusLevelRules.CoinsPerCredit);
             for (int k = 0; k < 3; k++) Assert.That(BonusLevelProgress.Buy(BonusOffer.Credit), Is.True);   // + 3 bought
-            SkillNode c1 = SkillTree.Find("conduction-1");
-            SkillNode c2 = SkillTree.Find("conduction-2");
-            Assert.That(c1.Cost + c2.Cost, Is.GreaterThan(SkillProgress.CreditsEarned + SkillProgress.BonusCredits),
+            // Rule v2.13: three levels of Vitesse interne (3 credits each).
+            SkillNode conduction = SkillTree.Find("conduction");
+            Assert.That(3 * conduction.Cost, Is.GreaterThan(SkillProgress.CreditsEarned + SkillProgress.BonusCredits),
                 "the purchase needs the bought credits");
-            Assert.That(c1.Cost + c2.Cost, Is.LessThanOrEqualTo(SkillProgress.Credits));
-            Assert.That(SkillProgress.Buy(c1), Is.True);
-            Assert.That(SkillProgress.Buy(c2), Is.True);
+            Assert.That(3 * conduction.Cost, Is.LessThanOrEqualTo(SkillProgress.Credits));
+            for (int k = 0; k < 3; k++) Assert.That(SkillProgress.Buy(conduction), Is.True);
 
-            SkillProgress.StorageKey = SkillsKey;   // reload: Sanitize runs on the saved nodes
-            Assert.That(SkillProgress.Owns(c1.Id) && SkillProgress.Owns(c2.Id), Is.True, "kept on load");
+            SkillProgress.StorageKey = SkillsKey;   // reload: Sanitize runs on the saved levels
+            Assert.That(SkillProgress.LevelOf(conduction), Is.EqualTo(3), "kept on load");
 
             Win("FR");                              // a replay: a campaign change, Sanitize runs again
-            Assert.That(SkillProgress.Owns(c1.Id) && SkillProgress.Owns(c2.Id), Is.True, "kept on a campaign change");
+            Assert.That(SkillProgress.LevelOf(conduction), Is.EqualTo(3), "kept on a campaign change");
 
-            BonusLevelProgress.AddHaul(Haul(0, 10, 50));   // a haul changes nothing for the nodes
-            Assert.That(SkillProgress.Owns(c1.Id) && SkillProgress.Owns(c2.Id), Is.True, "kept on a haul");
+            BonusLevelProgress.AddHaul(Haul(0, 10, 50));   // a haul changes nothing for the levels
+            Assert.That(SkillProgress.LevelOf(conduction), Is.EqualTo(3), "kept on a haul");
 
-            BonusLevelProgress.Reset();             // the bought credits are gone: the nodes are no longer affordable
-            Assert.That(SkillProgress.OwnedIds, Is.Empty);
+            BonusLevelProgress.Reset();             // the bought credits are gone: the levels are no longer affordable
+            Assert.That(SkillProgress.NodeLevels, Is.Empty);
         }
 
         [Test]
@@ -289,7 +288,7 @@ namespace PainterIO.Tests
             Assert.That(BonusLevelProgress.Coins, Is.EqualTo(10));
             Assert.That(BonusLevelProgress.BoughtCredits, Is.EqualTo(1));
             Assert.That(BonusLevelProgress.HasStock, Is.True);
-            SkillNode c1 = SkillTree.Find("conduction-1");
+            SkillNode c1 = SkillTree.Find("conduction");
             Assert.That(SkillProgress.Buy(c1), Is.True);
 
             EuropeProgress.ResetProgress();

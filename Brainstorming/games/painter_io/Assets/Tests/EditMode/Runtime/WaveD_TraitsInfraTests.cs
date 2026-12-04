@@ -20,7 +20,11 @@ namespace PainterIO.Tests
     public class WaveD_TraitsInfraTests
     {
         private const ulong ClassicDemoHash = 0x246577239DE179C4UL;
+        /// <summary>The three biomes whose table line holds powers (the traited demo runs differ per biome).</summary>
         private static readonly BiomeId[] Biomes = { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric };
+
+        /// <summary>Every biome (Air and Virus, docs/NEW_BIOMES_AIR_VIRUS.md, came after rule v2.0: empty table lines).</summary>
+        private static readonly BiomeId[] AllBiomes = { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus };
 
         [SetUp]
         public void SetUp()
@@ -60,16 +64,71 @@ namespace PainterIO.Tests
             foreach (TraitId id in TraitDefaults.All)
             {
                 Assert.AreNotEqual(0, BiomeTraitTable.DefaultMask(id), id + " belongs to at least one biome");
+                // Five biomes: the Air and Virus lines are empty, so bits 3 and 4 are never set.
+                Assert.AreEqual(0, BiomeTraitTable.DefaultMask(id) & ((1 << (int)BiomeId.Air) | (1 << (int)BiomeId.Virus)), id + ": no Air or Virus bit");
+                Assert.IsFalse(BiomeTraitTable.IsDefault(id, BiomeId.Air), id + " is not on the Air line");
+                Assert.IsFalse(BiomeTraitTable.IsDefault(id, BiomeId.Virus), id + " is not on the Virus line");
             }
+        }
+
+        [Test]
+        public void Biomes5_AirAndVirusLinesAreEmpty_AndTheirLettersAreAAndV()
+        {
+            foreach (BiomeId b in new[] { BiomeId.Air, BiomeId.Virus })
+            {
+                Assert.IsTrue(BiomeTraitTable.Defaults(b).IsClassic, b + ": the biome holds no power");
+                Assert.AreEqual(0, BiomeTraitTable.Defaults(b).Specs.Count, b + ": an empty line");
+                Assert.AreEqual("", BiomeTraitTable.DefaultKey(b), b + ": empty key");
+                Assert.IsTrue(BiomeTraitTable.FromMatrix(b, "").IsClassic, b + " under the table");
+            }
+            Assert.AreEqual('L', BiomeTraitTable.LetterOf(BiomeId.Liquid));
+            Assert.AreEqual('F', BiomeTraitTable.LetterOf(BiomeId.Fire));
+            Assert.AreEqual('E', BiomeTraitTable.LetterOf(BiomeId.Electric));
+            Assert.AreEqual('A', BiomeTraitTable.LetterOf(BiomeId.Air));
+            Assert.AreEqual('V', BiomeTraitTable.LetterOf(BiomeId.Virus));
+            // The three old lines are unchanged (the keys the Core tests reason on).
+            Assert.AreEqual(TraitTestKit.LiquidV11Key, BiomeTraitTable.DefaultKey(BiomeId.Liquid));
+            Assert.AreEqual(TraitTestKit.FireV11Key, BiomeTraitTable.DefaultKey(BiomeId.Fire));
+            Assert.AreEqual(TraitTestKit.ElectricV11Key, BiomeTraitTable.DefaultKey(BiomeId.Electric));
+        }
+
+        [Test]
+        public void Biomes5_AnOldThreeLetterMatrixTextParsesUnchanged()
+        {
+            // A matrix text saved before Air and Virus (letters L, F, E only) keeps its masks and its canonical form.
+            const string old = "SparkSpeed=LFE;KillShield=-";
+            Assert.AreEqual(old, BiomeTraitTable.CanonicalMatrix(old), "an old canonical text stays canonical");
+            Dictionary<TraitId, int> masks = BiomeTraitTable.ParseMatrix(old);
+            Assert.AreEqual(2, masks.Count);
+            Assert.AreEqual(0b00111, masks[TraitId.SparkSpeed], "L, F and E; Air and Virus unticked");
+            Assert.AreEqual(0, masks[TraitId.KillShield]);
+            Assert.AreEqual("", BiomeTraitTable.CanonicalMatrix(""), "the table");
+            Assert.AreEqual("", BiomeTraitTable.CanonicalMatrix("SparkSpeed=FE"), "a row equal to the table is dropped");
+            Assert.AreEqual("", BiomeTraitTable.CanonicalMatrix("KillShield=L"));
+            // Under the old text the old biomes get what they always got, the new ones get only what is ticked for them.
+            Assert.IsTrue(BiomeTraitTable.FromMatrix(BiomeId.Liquid, old).Has(TraitId.SparkSpeed));
+            Assert.IsFalse(BiomeTraitTable.FromMatrix(BiomeId.Liquid, old).Has(TraitId.KillShield));
+            Assert.IsTrue(BiomeTraitTable.FromMatrix(BiomeId.Air, old).IsClassic, "nothing ticked for Air");
+            Assert.IsTrue(BiomeTraitTable.FromMatrix(BiomeId.Virus, old).IsClassic, "nothing ticked for Virus");
+
+            // New texts can tick the new biomes (letters A and V, any case, canonical order L F E A V).
+            Assert.AreEqual("KillShield=LAV", BiomeTraitTable.CanonicalMatrix("KillShield=lav"));
+            Assert.AreEqual("KillShield=LAV", BiomeTraitTable.CanonicalMatrix("KillShield=VAL"));
+            Assert.AreEqual((1 << (int)BiomeId.Air) | (1 << (int)BiomeId.Virus), BiomeTraitTable.ParseMatrix("Inertia=AV")[TraitId.Inertia]);
+            Assert.IsTrue(BiomeTraitTable.FromMatrix(BiomeId.Air, "KillShield=LAV").Has(TraitId.KillShield));
+            Assert.IsTrue(BiomeTraitTable.FromMatrix(BiomeId.Virus, "KillShield=LAV").Has(TraitId.KillShield));
+            Assert.IsFalse(BiomeTraitTable.FromMatrix(BiomeId.Fire, "KillShield=LAV").Has(TraitId.KillShield));
         }
 
         [Test]
         public void WaveD_ScriptedSessionsAreClassicUnlessTheCommandLineSaysOtherwise()
         {
             PowerSettings.SetOn(PowerIds.Propagation, true);
-            foreach (BiomeId b in Biomes) Assert.IsTrue(BiomeTraitTable.ResolveScripted(b).IsClassic, b + ": never the saved powers");
+            foreach (BiomeId b in AllBiomes) Assert.IsTrue(BiomeTraitTable.ResolveScripted(b).IsClassic, b + ": never the saved powers");
             LaunchArgs.Reload(new[] { "PainterIO.exe", "-traits", "default", "-trait", "KillInheritance=0" });
             Assert.AreEqual("SparkSpeed(2.1,0);Propagation(4,1);ScorchedEarth(15,0)", BiomeTraitTable.ResolveScripted(BiomeId.Fire).ToKey());
+            Assert.IsTrue(BiomeTraitTable.ResolveScripted(BiomeId.Air).IsClassic, "-traits default on Air: its empty line");
+            Assert.IsTrue(BiomeTraitTable.ResolveScripted(BiomeId.Virus).IsClassic, "-traits default on Virus: its empty line");
             LaunchArgs.Reload(new[] { "PainterIO.exe", "-trait", "ArcReach=1" });
             Assert.AreEqual("ArcReach(1.4,0)", BiomeTraitTable.ResolveScripted(BiomeId.Liquid).ToKey(), "-trait on top of classic");
         }
@@ -126,7 +185,7 @@ namespace PainterIO.Tests
         {
             PowerSettings.SetOn(PowerIds.Inertia, true);
             PowerSettings.SetOn(PowerIds.ArcReach, true);
-            foreach (BiomeId b in Biomes)
+            foreach (BiomeId b in AllBiomes)
             {
                 SaveData.Biome = (int)b;
                 GameSession round = GameSession.CreateRound(7UL, false);
@@ -218,6 +277,15 @@ namespace PainterIO.Tests
                 hashes.Add(first);
             }
             Assert.AreEqual(3, hashes.Count, "one hash per biome");
+
+            // Air and Virus hold no power: with -traits default their demo is the classic one, hash included.
+            foreach (BiomeId b in new[] { BiomeId.Air, BiomeId.Virus })
+            {
+                GameSession s = DemoScenario.CreateSession(out DemoScenario.Monitor m, b);
+                Assert.IsTrue(s.Traits.IsClassic, b + ": -traits default gives its empty line");
+                Assert.AreEqual(ClassicDemoHash, RunToEnd(s.Sim, m), b + ": the classic probe hash");
+                s.Close();
+            }
         }
 
         [Test]
@@ -300,7 +368,7 @@ namespace PainterIO.Tests
         [Test]
         public void WaveD_EveryClipSetHasItsGrowClipAndTheWaveCHashesStay()
         {
-            foreach (BiomeId b in Biomes)
+            foreach (BiomeId b in AllBiomes)
             {
                 ISfxClipSet set = Sfx.CreateClipSet(b);
                 set.Build(SfxSynth.SampleRate);

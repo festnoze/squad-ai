@@ -3,7 +3,8 @@
 // visuals-fire-low-tier-lattice). The look itself is judged on player screenshots; these tests pin what text and
 // numbers can prove:
 // - shader rule 4 of the plan: in the three fire shaders no ddx / ddy / fwidth and no implicit-LOD sample sits inside a
-//   [branch] block (the comments are stripped first);
+//   [branch] block (the comments are stripped first); the same rule holds for the Air and Virus shaders (five biomes,
+//   docs/NEW_BIOMES_AIR_VIRUS.md), whose graphs are compiled below too and whose files keep the no-em-dash rule;
 // - the composite's Medium fetch budget (contract 12.2 item 4: at most 7 without actors) counted on its source;
 // - the inverse normal CDF that turns the wide relief field into a world distance (the flame band's coordinate) is
 //   accurate to a few thousandths of a unit over the whole band, with the constants the shader really uses;
@@ -25,6 +26,12 @@ namespace PainterIO.Tests
     public class WaveC_BiomeFireTests
     {
         private static readonly string[] FireShaders = { "FireComposite.hlsl", "FireOverlay.hlsl", "FireBead.hlsl" };
+
+        /// <summary>The shaders of the two biomes added after the fire (Air, id 3, and Virus, id 4): same shader rules.</summary>
+        private static readonly string[] NewBiomeShaders =
+        {
+            "AirComposite.hlsl", "AirOverlay.hlsl", "AirBead.hlsl", "VirusComposite.hlsl", "VirusOverlay.hlsl", "VirusBead.hlsl",
+        };
 
         private static string ShaderPath(string name)
         {
@@ -129,6 +136,46 @@ namespace PainterIO.Tests
                 }
             }
             Assert.That(checkedBranches, Is.GreaterThanOrEqualTo(8), "the composite branches its expensive layers (perf-01)");
+        }
+
+        [Test]
+        public void Biomes5_AirAndVirusShadersKeepDerivativesAndImplicitLodOutOfDynamicBranches()
+        {
+            var forbidden = new Regex(@"\b(ddx|ddy|ddx_fine|ddy_fine|ddx_coarse|ddy_coarse|fwidth|tex2D|SAMPLE_TEXTURE2D)\s*\(");
+            foreach (string name in NewBiomeShaders)
+            {
+                string src = StripComments(File.ReadAllText(ShaderPath(name)));
+                int checkedBranches = 0;
+                foreach (string body in BranchBodies(src))
+                {
+                    checkedBranches++;
+                    Match m = forbidden.Match(body);
+                    Assert.IsFalse(m.Success, name + ": '" + m.Value + "' inside a [branch] block:\n" + body);
+                }
+                // The composites branch their expensive layers like the fire one (AirComposite 11, VirusComposite 11 today).
+                if (name.EndsWith("Composite.hlsl", StringComparison.Ordinal))
+                {
+                    Assert.That(checkedBranches, Is.GreaterThanOrEqualTo(8), name + " branches its expensive layers (perf-01)");
+                }
+            }
+        }
+
+        [TestCase("AirComposite.hlsl", "PIO_AirCompositeSG_float", "PIO_AirSampleBSpline")]
+        [TestCase("VirusComposite.hlsl", "PIO_VirusCompositeSG_float", "PIOV_SampleBSpline")]
+        public void Biomes5_AirAndVirusCompositeMediumFetchBudgetIsAtMostSeven(string file, string entry, string bspline)
+        {
+            string src = StripComments(File.ReadAllText(ShaderPath(file)));
+            int start = src.IndexOf("void " + entry, StringComparison.Ordinal);
+            Assert.That(start, Is.GreaterThan(0), entry);
+            int body = src.IndexOf('{', start);
+            string main = src.Substring(body, Match(src, body, '{', '}') - body);
+            int direct = Regex.Matches(main, @"\bSAMPLE_TEXTURE2D_LOD\s*\(").Count;
+            Assert.AreEqual(1, Regex.Matches(main, @"\b" + bspline + @"\s*\(").Count, "High's B-spline domain fetch replaces the bilinear one");
+            Assert.AreEqual(0, Regex.Matches(src, @"\bGATHER_\w+\s*\(").Count, "no gather");
+            // Medium: domain, reveal, pocket, actor and one more (Air: the bubbles of a thread read the actor field again;
+            // Virus: the reveal age at the cell centre), the bilinear domain fetch standing for High's B-spline.
+            Assert.AreEqual(5, direct, file + ": bilinear fetches of the main function");
+            Assert.That(direct, Is.LessThanOrEqualTo(7), "contract 12.2 item 4, Medium without actors");
         }
 
         [Test]
@@ -244,7 +291,11 @@ namespace PainterIO.Tests
         [Test]
         public void WaveC_FireGraphsCompileOnEverySubshader()
         {
-            string[] graphs = { "FireComposite", "FireOverlay", "FireBead" };
+            string[] graphs =
+            {
+                "FireComposite", "FireOverlay", "FireBead",
+                "AirComposite", "AirOverlay", "AirBead", "VirusComposite", "VirusOverlay", "VirusBead",
+            };
             var targetRx = new Regex(@"#pragma\s+target\s+([0-9.]+)");
             int compiled = 0, gles = 0;
             var failures = new List<string>();
@@ -284,8 +335,8 @@ namespace PainterIO.Tests
                 }
             }
             Assert.IsEmpty(failures, string.Join("\n", failures));
-            Assert.That(compiled, Is.GreaterThanOrEqualTo(12), "the forward pass of each graph was compiled for GLES3 and Direct3D 11");
-            Assert.That(gles, Is.GreaterThanOrEqualTo(6), "the forward pass of each graph was compiled for GLES3 (vertex and fragment)");
+            Assert.That(compiled, Is.GreaterThanOrEqualTo(4 * graphs.Length), "the forward pass of each graph was compiled for GLES3 and Direct3D 11");
+            Assert.That(gles, Is.GreaterThanOrEqualTo(2 * graphs.Length), "the forward pass of each graph was compiled for GLES3 (vertex and fragment)");
         }
 
         [Test]
@@ -296,6 +347,12 @@ namespace PainterIO.Tests
                 ShaderPath("FireComposite.hlsl"), ShaderPath("FireOverlay.hlsl"), ShaderPath("FireBead.hlsl"),
                 Path.Combine(Application.dataPath, "Scripts", "Runtime", "Biomes", "FireFx.cs"),
                 Path.Combine(Application.dataPath, "Tests", "EditMode", "Runtime", "WaveC_BiomeFireTests.cs"),
+                ShaderPath("AirComposite.hlsl"), ShaderPath("AirOverlay.hlsl"), ShaderPath("AirBead.hlsl"),
+                ShaderPath("VirusComposite.hlsl"), ShaderPath("VirusOverlay.hlsl"), ShaderPath("VirusBead.hlsl"),
+                Path.Combine(Application.dataPath, "Scripts", "Runtime", "Biomes", "AirFx.cs"),
+                Path.Combine(Application.dataPath, "Scripts", "Runtime", "Biomes", "VirusFx.cs"),
+                Path.Combine(Application.dataPath, "Scripts", "Runtime", "Biomes", "AirTheme.cs"),
+                Path.Combine(Application.dataPath, "Scripts", "Runtime", "Biomes", "VirusTheme.cs"),
             };
             foreach (string f in files)
             {

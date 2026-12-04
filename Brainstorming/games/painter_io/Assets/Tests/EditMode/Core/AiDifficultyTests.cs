@@ -348,30 +348,43 @@ namespace PainterIO.Tests
                 for (int index = 1; index <= 3; index++)
                 {
                     List<string> order = BotSkillDraw.PurchaseOrder(seed, index);
-                    CollectionAssert.AllItemsAreUnique(order);
                     foreach (int credits in creditSteps)
                     {
-                        List<string> prev = null;
+                        Dictionary<string, int> prev = null;
                         for (int k = 0; k <= 10; k++)
                         {
                             double d = k / 10.0;
-                            List<string> owned = BotSkillDraw.Draw(seed, index, credits, d);
+                            Dictionary<string, int> owned = BotSkillDraw.Draw(seed, index, credits, d);
                             string at = "seed " + seed + " bot " + index + " credits " + credits + " at " + d;
                             Assert.LessOrEqual(SkillTree.CostOf(owned), BotSkillDraw.Budget(seed, index, credits, d), at + ": within the budget");
-                            for (int n = 0; n < owned.Count; n++)
+                            // Rule v2.13: the levels are the first purchases of the order, whatever the budget.
+                            int purchases = 0;
+                            foreach (int level in owned.Values) purchases += level;
+                            var prefix = new Dictionary<string, int>();
+                            for (int n = 0; n < purchases; n++)
                             {
-                                SkillNode node = SkillTree.Find(owned[n]);
+                                prefix.TryGetValue(order[n], out int level);
+                                prefix[order[n]] = level + 1;
+                            }
+                            CollectionAssert.AreEquivalent(prefix, owned, at + ": the purchase order does not depend on the budget");
+                            foreach (KeyValuePair<string, int> kv in owned)
+                            {
+                                SkillNode node = SkillTree.Find(kv.Key);
                                 Assert.IsNotNull(node, at);
                                 Assert.IsFalse(SkillTree.IsShared(node.Skill), at + ": a bot never buys " + node.Id);
                                 Assert.IsTrue(node.BotUsable, at);
-                                Assert.AreEqual(order[n], owned[n], at + ": the purchase order does not depend on the budget");
+                                Assert.LessOrEqual(kv.Value, node.MaxLevel, at + ": never past the safety stop of " + node.Id);
                                 foreach (string required in node.Requires)
                                 {
                                     SkillNode r = SkillTree.Find(required);
-                                    Assert.IsTrue(SkillTree.IsShared(r.Skill) || owned.Contains(required), at + ": prerequisite " + required);
+                                    Assert.IsTrue(SkillTree.IsShared(r.Skill) || SkillTree.LevelOf(r, owned) >= 1, at + ": prerequisite " + required);
                                 }
                             }
-                            if (prev != null) CollectionAssert.IsSubsetOf(prev, owned, at + ": a step up never takes a skill away");
+                            if (prev != null)
+                            {
+                                foreach (KeyValuePair<string, int> kv in prev)
+                                    Assert.GreaterOrEqual(SkillTree.LevelOf(kv.Key, owned), kv.Value, at + ": a step up never takes a level away");
+                            }
                             prev = owned;
                             if (credits == 90 && k == 0) totalAtZero += SkillTree.CostOf(owned);
                             if (credits == 90 && k == 10) totalAtOne += SkillTree.CostOf(owned);

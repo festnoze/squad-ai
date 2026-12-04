@@ -4,7 +4,7 @@
 //   halo quad that comes first in the index buffer.
 // - The shader compiles for GLES3, Vulkan and Direct3D 11 (editor only; ShaderCheck compiles only for the editor's API).
 // - The world coin over a round in play of each biome, a pearl crossing it, at spins 0, 45 and 90 degrees:
-//   TestResults/coin_<liquid|fire|electric>_<0|45|90>.png. The same frame is rendered twice by hand, with and without the
+//   TestResults/coin_<liquid|fire|electric|air|virus>_<0|45|90>.png. The same frame is rendered twice by hand, with and without the
 //   coin, so every differing pixel is the coin's: enough of them around the coin, almost none elsewhere, warm (gold) on
 //   average, and its dark halo darkens the ring just outside it. The flat fallback is drawn the same way
 //   (TestResults/coin_fallback.png).
@@ -186,7 +186,7 @@ public sealed class CoinShotTests
             EuropeCatalog.Country france = System.Array.Find(EuropeCatalog.Load().countries, c => c.code == "FR");
             Assert.That(france, Is.Not.Null);
 
-            foreach (BiomeId biome in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric })
+            foreach (BiomeId biome in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus })
             {
                 if (GameDirector.Instance != null)
                 {

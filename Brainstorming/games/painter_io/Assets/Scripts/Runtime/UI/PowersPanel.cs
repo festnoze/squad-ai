@@ -164,6 +164,7 @@ namespace PainterIO.Runtime
             backdropButton.targetGraphic = backdrop;
             backdropButton.navigation = new Navigation { mode = Navigation.Mode.None };   // arrows steer the pawn, never the UI
             UiKit.Wire(backdropButton, "Close power help", CloseHelp);
+            UiCursor.Hint(backdrop.gameObject, UiCursorKind.Arrow, UiCursorKind.Arrow);   // a tap outside the dialog: no hand
             helpOverlay = backdrop.gameObject;
             helpDialog = UiKit.Rect("Power help dialog", backdrop.transform);
             UiKit.Place(helpDialog, UiKit.Center, Vector2.zero, new Vector2(880f, 1050f));

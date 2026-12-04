@@ -30,5 +30,13 @@ namespace PainterIO.Core
 
         /// <summary>Rule v2.6 (start effects): per player index, seconds of Shield active from t = 0 (PlayerState.ShieldEnd = the value). Same rules as StartBoostSeconds.</summary>
         public double[] StartShieldSeconds;
+
+        /// <summary>
+        /// Rule v2.9 (continue after a rewarded ad, contract 38): per player index, true when that player can be revived
+        /// (Simulation.Revive). At the elimination of such a player the Simulation records the cells of its domain just
+        /// before it (cheap: one array, only for these players, only then). Null = nobody: the round is bit-identical to
+        /// one without the feature (nothing recorded, nothing hashed). A shorter array leaves the other players unflagged.
+        /// </summary>
+        public bool[] Revivable;
     }
 }

@@ -1,8 +1,19 @@
 // Skill tree screen (designer request 2026-12-03): pan and zoom of the tree. Mobile: one finger drags the tree, two fingers
-// pinch to zoom (toward their middle). Windows: the left mouse button held drags it, the wheel zooms toward the cursor. A
-// tap or click on a node still opens its card: a pointer that moved less than DragThreshold is a tap, a pinch never is.
+// pinch to zoom (toward their middle). Windows: the left OR the right mouse button held drags it, the wheel zooms toward the
+// cursor. A tap or a left click on a node still opens its card: a pointer that moved less than DragThreshold is a tap; a
+// pinch and a right button drag never select anything.
 // The pattern of EuropeMapGestures (the Europe map): the component sits on the tree's viewport and owns the pointers that
-// start on it, nodes included (a node is a Button, which has no drag handler, so its drags reach the viewport).
+// start on it, nodes included (a node is a Button, which has no drag handler, so its drags reach the viewport), and the
+// wheel events over it (a node has no scroll handler either, so the scroll reaches the viewport too).
+//
+// Fix of 2026-12-03 (the designer saw no drag on Windows), three causes:
+// - the pan was clamped "centred along an axis where the tree is smaller than the view": at the default zoom the tree
+//   fits the view, so a drag moved nothing until the player zoomed in. ClampPan is now a soft limit (KeepShare);
+// - the pointers were forgotten every frame: the Input System UI module keeps ONE PointerEventData per mouse (and per
+//   touch) for its three buttons and swaps each button's state in and out of it, so after its update the object holds
+//   the MIDDLE button's state (pointerDrag null) and the "released" test on it dropped the left button's pointer before
+//   its next drag event. A pointer is now keyed by id and button and its release is read from the device (Tick);
+// - the right button was ignored.
 //
 // SkillTreeView holds the math as pure static functions (EditMode tests): the clamps of the zoom and of the pan, the zoom
 // toward a point, the tap / drag threshold, the wheel and the smoothing. Coordinates are the viewport's local space
@@ -13,6 +24,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 
 namespace PainterIO.Runtime
 {
@@ -33,6 +45,11 @@ namespace PainterIO.Runtime
         public const float FlingDeceleration = 0.135f;
         /// <summary>A fling slower than this (units per second) stops.</summary>
         public const float FlingStop = 20f;
+        /// <summary>
+        /// The soft pan limit: on each axis the tree's bounds always cover at least this share of the view (all of the
+        /// tree when it is smaller than that), so the tree can be dragged freely, at every zoom, but never lost.
+        /// </summary>
+        public const float KeepShare = 0.4f;
 
         /// <summary>The scale at which the whole content fits the view (the smaller of the two axes).</summary>
         public static float FitScale(Vector2 content, Vector2 view)
@@ -58,10 +75,34 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// The pan kept so the tree can never be lost: along an axis where the scaled content is larger than the view,
-        /// its edges never come inside the view's edges; along an axis where it is smaller, it stays centred.
+        /// How far the pan may go from the centre along one axis: the scaled content [pan - extent / 2, pan + extent / 2]
+        /// keeps an overlap of KeepShare x view with the view [-view / 2, view / 2] (all of the content when it is smaller
+        /// than that), so the limit is (extent + view) / 2 - min(KeepShare x view, extent).
+        /// </summary>
+        public static float PanLimit(float content, float scale, float view)
+        {
+            float extent = Mathf.Max(0f, content * scale);
+            return Mathf.Max(0f, (extent + view) * 0.5f - Mathf.Min(KeepShare * view, extent));
+        }
+
+        /// <summary>
+        /// The soft pan limit (what a drag, a fling and a zoom keep): free as long as the tree's bounds still cover
+        /// KeepShare of the view on each axis; no snap back toward the centre.
         /// </summary>
         public static Vector2 ClampPan(Vector2 pan, Vector2 content, float scale, Vector2 view)
+        {
+            float limitX = PanLimit(content.x, scale, view.x);
+            float limitY = PanLimit(content.y, scale, view.y);
+            float x = float.IsNaN(pan.x) ? 0f : Mathf.Clamp(pan.x, -limitX, limitX);
+            float y = float.IsNaN(pan.y) ? 0f : Mathf.Clamp(pan.y, -limitY, limitY);
+            return new Vector2(x, y);
+        }
+
+        /// <summary>
+        /// The pan of the default view: along an axis where the scaled content is larger than the view, its edges stay
+        /// outside the view's edges; along an axis where it is smaller, it is centred (the whole tree in view).
+        /// </summary>
+        public static Vector2 CoverPan(Vector2 pan, Vector2 content, float scale, Vector2 view)
         {
             float limitX = Mathf.Max(0f, (content.x * scale - view.x) * 0.5f);
             float limitY = Mathf.Max(0f, (content.y * scale - view.y) * 0.5f);
@@ -99,11 +140,22 @@ namespace PainterIO.Runtime
             return (current - start).sqrMagnitude >= threshold * threshold;
         }
 
-        /// <summary>The zoom factor of a mouse wheel reading (Mouse.scroll.y of one frame): above 1 zooms in, 1 for nothing.</summary>
+        /// <summary>The zoom factor of a raw mouse wheel reading (Mouse.scroll.y of one frame): above 1 zooms in, 1 for nothing.</summary>
         public static float WheelFactor(float scrollY)
         {
             float steps = EuropeMapGestures.WheelSteps(scrollY);
             return steps == 0f ? 1f : Mathf.Pow(ZoomPerWheelStep, steps);
+        }
+
+        /// <summary>
+        /// The zoom factor of a wheel event measured in notches (BaseInputModule.ConvertPointerEventScrollDeltaToTicks of
+        /// the scroll event's delta): up zooms in, at most EuropeMapGestures.MaxWheelNotches notches at once.
+        /// </summary>
+        public static float WheelTicksFactor(float ticks)
+        {
+            if (float.IsNaN(ticks) || ticks == 0f) return 1f;
+            float notches = Mathf.Clamp(ticks, -EuropeMapGestures.MaxWheelNotches, EuropeMapGestures.MaxWheelNotches);
+            return Mathf.Pow(ZoomPerWheelStep, notches * EuropeMapGestures.WheelStepsPerNotch);
         }
 
         /// <summary>The scale of a pinch whose fingers went from 'fromDistance' to 'toDistance' apart (unchanged for a degenerate pinch).</summary>
@@ -129,14 +181,20 @@ namespace PainterIO.Runtime
         }
     }
 
-    /// <summary>Owns the pointers that start on the skill tree, keeping taps, drags and pinches separate.</summary>
+    /// <summary>Owns the pointers that start on the skill tree, keeping taps, drags and pinches separate; takes the wheel over it.</summary>
     public sealed class SkillTreeGestures : MonoBehaviour, IInitializePotentialDragHandler, IBeginDragHandler, IDragHandler,
-        IEndDragHandler, IPointerUpHandler
+        IEndDragHandler, IPointerUpHandler, IScrollHandler
     {
+        private enum Source { Other, Device, Touch }
+
         private sealed class Pointer
         {
             public Vector2 Start, Last;
-            public bool Consumed;
+            public bool Consumed, Moved;
+            public PointerEventData.InputButton Button;
+            public Source Source;
+            public int TouchId;
+            public UnityEngine.InputSystem.Pointer Device;
             public PointerEventData Data;
             public GameObject Pressed;
         }
@@ -159,9 +217,9 @@ namespace PainterIO.Runtime
         /// rect: the viewport (the area that takes the gestures). blocked: true while a popup is open (no gesture).
         /// panBy(delta): move the content by a viewport-space delta. zoomAt(factor, focus): zoom by a factor toward a
         /// viewport-space point (the wheel asks for a smooth zoom, a pinch for an immediate one, see WheelZoom).
-        /// tapOn(object): a press that moved a little (a drag started under the threshold) and was released: the screen
-        /// opens the node under it (a press that did not move at all is a plain Button click). flingWith(velocity): a
-        /// drag released while moving, viewport units per second.
+        /// tapOn(object): a left press that moved a little (a drag started under the threshold) and was released: the
+        /// screen opens the node under it (a press that did not move at all is a plain Button click).
+        /// flingWith(velocity): a drag released while moving, viewport units per second.
         /// </summary>
         public void Initialize(RectTransform rect, Func<bool> isBlocked, Action<Vector2> panBy, Action<float, Vector2> zoomAt,
                                Action<GameObject> tapOn, Action<Vector2> flingWith)
@@ -179,25 +237,46 @@ namespace PainterIO.Runtime
 
         private bool Blocked => blocked != null && blocked();
 
+        /// <summary>The left and the right button drag; the middle button is not a gesture of the tree.</summary>
+        private static bool Drags(PointerEventData.InputButton button)
+        {
+            return button == PointerEventData.InputButton.Left || button == PointerEventData.InputButton.Right;
+        }
+
+        private static int Key(PointerEventData e) => e.pointerId * 4 + (int)e.button;
+
         public void OnInitializePotentialDrag(PointerEventData e)
         {
             // Every movement reaches OnDrag at once; this component tells a tap from a drag (SkillTreeView.IsDrag).
             e.useDragThreshold = false;
-            if (e.button != PointerEventData.InputButton.Left || area == null || Blocked) return;
-            pointers[e.pointerId] = new Pointer
+            if (!Drags(e.button) || area == null || Blocked) return;
+            var pointer = new Pointer
             {
-                Start = e.position, Last = e.position, Data = e, Pressed = e.pointerPressRaycast.gameObject,
+                Start = e.position, Last = e.position, Button = e.button, Pressed = e.pointerPressRaycast.gameObject, Data = e,
             };
+            if (e is ExtendedPointerEventData ext)
+            {
+                if (ext.pointerType == UIPointerType.Touch)
+                {
+                    pointer.Source = Source.Touch;
+                    pointer.TouchId = ext.touchId;
+                }
+                else if (ext.pointerType == UIPointerType.MouseOrPen && ext.device is UnityEngine.InputSystem.Pointer device)
+                {
+                    pointer.Source = Source.Device;
+                    pointer.Device = device;
+                }
+            }
+            // A right press never selects: its Button ignores it, and it never becomes a tap here.
+            if (e.button != PointerEventData.InputButton.Left) pointer.Consumed = true;
+            pointers[Key(e)] = pointer;
             velocity = Vector2.zero;
             if (pointers.Count >= 2)
             {
                 // A pinch never selects: not by this component, and not by the Button of a node a finger rests on
                 // without moving (the input module only clicks a pointer still eligible for a click).
-                foreach (Pointer pointer in pointers.Values)
-                {
-                    pointer.Consumed = true;
-                    if (pointer.Data != null) pointer.Data.eligibleForClick = false;
-                }
+                foreach (Pointer p in pointers.Values) p.Consumed = true;
+                e.eligibleForClick = false;
                 Pinch(out pinchDistance, out pinchCentre);
             }
         }
@@ -208,7 +287,7 @@ namespace PainterIO.Runtime
 
         public void OnDrag(PointerEventData e)
         {
-            if (!pointers.TryGetValue(e.pointerId, out Pointer pointer)) return;
+            if (!pointers.TryGetValue(Key(e), out Pointer pointer)) return;
             if (Blocked)
             {
                 ResetPointers();
@@ -218,6 +297,7 @@ namespace PainterIO.Runtime
             pointer.Last = e.position;
             if (pointers.Count >= 2)
             {
+                e.eligibleForClick = false;
                 Pinch(out float distance, out Vector2 centre);
                 if (pinchDistance > 1f && distance > 1f)
                 {
@@ -230,8 +310,15 @@ namespace PainterIO.Runtime
                 return;
             }
 
-            if (!pointer.Consumed && !SkillTreeView.IsDrag(pointer.Start, e.position, SkillTreeView.DragThreshold(Screen.dpi))) return;
-            if (!pointer.Consumed) previous = pointer.Start;
+            bool beyond = SkillTreeView.IsDrag(pointer.Start, e.position, SkillTreeView.DragThreshold(Screen.dpi));
+            if (pointer.Button == PointerEventData.InputButton.Left && !pointer.Consumed && !beyond) return;
+            if (!pointer.Consumed || (pointer.Button != PointerEventData.InputButton.Left && !pointer.Moved))
+            {
+                // The first movement past the threshold (a right drag pans from its first movement): the drag starts from
+                // the press point, so the tree follows the pointer exactly.
+                previous = pointer.Start;
+                pointer.Moved = true;
+            }
             pointer.Consumed = true;
             if (ToLocal(previous, out Vector2 a) && ToLocal(e.position, out Vector2 b))
             {
@@ -253,13 +340,27 @@ namespace PainterIO.Runtime
             if (!e.dragging) Release(e, false);
         }
 
+        /// <summary>The mouse wheel over the tree (over a node too: a Button has no scroll handler): zooms toward the pointer.</summary>
+        public void OnScroll(PointerEventData e)
+        {
+            if (area == null || Blocked || !ToLocal(e.position, out Vector2 focus)) return;
+            float ticks = e.scrollDelta.y;
+            BaseInputModule module = EventSystem.current != null ? EventSystem.current.currentInputModule : null;
+            if (module != null) ticks = module.ConvertPointerEventScrollDeltaToTicks(e.scrollDelta).y;
+            float factor = SkillTreeView.WheelTicksFactor(ticks);
+            if (factor == 1f) return;
+            WheelZoom = true;
+            zoomAt?.Invoke(factor, focus);
+        }
+
         private void Release(PointerEventData e, bool mayTap)
         {
-            if (!pointers.TryGetValue(e.pointerId, out Pointer pointer)) return;
-            pointers.Remove(e.pointerId);
+            if (!pointers.TryGetValue(Key(e), out Pointer pointer)) return;
+            pointers.Remove(Key(e));
             if (pointers.Count == 0)
             {
-                if (!pointer.Consumed && mayTap && !Blocked) tapOn?.Invoke(pointer.Pressed);
+                bool tap = !pointer.Consumed && mayTap && pointer.Button == PointerEventData.InputButton.Left;
+                if (tap && !Blocked) tapOn?.Invoke(pointer.Pressed);
                 else if (pointer.Consumed && velocity.sqrMagnitude > SkillTreeView.FlingStop * SkillTreeView.FlingStop) fling?.Invoke(velocity);
                 velocity = Vector2.zero;
             }
@@ -307,29 +408,48 @@ namespace PainterIO.Runtime
         private readonly List<int> stale = new List<int>();
 
         /// <summary>
-        /// Each frame (SkillTreeScreen.Tick): forgets the pointers that were released without an event reaching this
-        /// component (a node pressed and released without moving: its Button clicked), and zooms with the mouse wheel
-        /// toward the cursor while it is over the tree and nothing blocks.
+        /// Each frame (SkillTreeScreen.Tick): forgets the pointers released without an event reaching this component (a
+        /// node pressed and released without moving: its Button clicked). The release is read from the device (the mouse
+        /// button, the touch), never from the PointerEventData, which the input module shares between the three buttons
+        /// of a pointer. A pointer of unknown origin (a test's own PointerEventData) ends when its drag handler is cleared.
         /// </summary>
         public void Tick(float dt)
         {
             stale.Clear();
             foreach (KeyValuePair<int, Pointer> kv in pointers)
             {
-                // The input module clears pointerDrag when the pointer is released.
-                if (kv.Value.Data == null || kv.Value.Data.pointerDrag != gameObject) stale.Add(kv.Key);
+                if (!StillPressed(kv.Value)) stale.Add(kv.Key);
             }
             for (int k = 0; k < stale.Count; k++) pointers.Remove(stale[k]);
             if (pointers.Count < 2) pinchDistance = 0f;
+        }
 
-            Mouse mouse = Mouse.current;
-            if (mouse == null || area == null || Blocked) return;
-            float factor = SkillTreeView.WheelFactor(mouse.scroll.ReadValue().y);
-            if (factor == 1f) return;
-            Vector2 cursor = mouse.position.ReadValue();
-            if (!RectTransformUtility.RectangleContainsScreenPoint(area, cursor, null) || !ToLocal(cursor, out Vector2 focus)) return;
-            WheelZoom = true;
-            zoomAt?.Invoke(factor, focus);
+        private static bool StillPressed(Pointer pointer)
+        {
+            switch (pointer.Source)
+            {
+                case Source.Device:
+                {
+                    if (pointer.Device == null || !pointer.Device.added) return false;
+                    if (pointer.Device is Mouse mouse)
+                        return pointer.Button == PointerEventData.InputButton.Right ? mouse.rightButton.isPressed : mouse.leftButton.isPressed;
+                    return pointer.Device.press.isPressed;
+                }
+                case Source.Touch:
+                {
+                    Touchscreen screen = Touchscreen.current;
+                    if (screen == null) return false;
+                    foreach (var touch in screen.touches)
+                    {
+                        if (touch.touchId.ReadValue() == pointer.TouchId && touch.press.isPressed) return true;
+                    }
+                    return false;
+                }
+                default:
+                    // Not from the Input System UI module (a test's own PointerEventData, not shared between buttons):
+                    // released once its drag handler is cleared, as a module clears it on release.
+                    return pointer.Data != null && pointer.Data.pointerDrag != null;
+            }
         }
     }
 }

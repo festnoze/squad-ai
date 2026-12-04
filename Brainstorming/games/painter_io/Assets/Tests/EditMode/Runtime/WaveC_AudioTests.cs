@@ -27,7 +27,7 @@ namespace PainterIO.Tests
         private const int Rate = SfxSynth.SampleRate;
         private const float Frame = 1f / 60f;
 
-        private static readonly BiomeId[] Biomes = { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric };
+        private static readonly BiomeId[] Biomes = { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus };
 
         // ------------------------------------------------------------------------------------------------------------
         // robust-03 / perf-07: background synthesis.
@@ -51,7 +51,7 @@ namespace PainterIO.Tests
         [Test]
         public void WaveC_SetsSynthesizedInParallelOnWorkersAreIdentical()
         {
-            // Three sets on three workers at once, twice: no shared mutable state between the synthesizers.
+            // Every set on its own workers at once, twice: no shared mutable state between the synthesizers.
             var expected = new ulong[Biomes.Length];
             for (int i = 0; i < Biomes.Length; i++) expected[i] = GeneratorHash(Biomes[i]);
             for (int round = 0; round < 2; round++)
@@ -73,12 +73,14 @@ namespace PainterIO.Tests
         [Test]
         public void WaveC_BackgroundBuiltFireAndElectricSetsHaveTheSamplesOfBuild()
         {
+            // Every biome but Liquid is synthesized in the background at startup (Fire, Electric, Air, Virus).
+            BiomeId[] backgroundBiomes = { BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus };
             var loader = new SfxClipSetLoader(BiomeTheme.Count);
             var background = new ISfxClipSet[BiomeTheme.Count];
             var owned = new List<AudioClip>();
             try
             {
-                foreach (BiomeId biome in new[] { BiomeId.Fire, BiomeId.Electric })
+                foreach (BiomeId biome in backgroundBiomes)
                 {
                     Assert.IsTrue(loader.Start((int)biome, (ISplitSfxClipSet)Sfx.CreateClipSet(biome), Rate), biome + " starts");
                     Assert.IsTrue(loader.IsPending((int)biome));
@@ -103,9 +105,9 @@ namespace PainterIO.Tests
                     else Thread.Sleep(1);
                     Assert.Less(watch.ElapsedMilliseconds, 60000, "the background sets never completed");
                 }
-                Assert.That(steps, Is.GreaterThanOrEqualTo(2 * SfxClipSamples.SlotCount), "one clip per Step");
+                Assert.That(steps, Is.GreaterThanOrEqualTo(backgroundBiomes.Length * SfxClipSamples.SlotCount), "one clip per Step");
 
-                foreach (BiomeId biome in new[] { BiomeId.Fire, BiomeId.Electric })
+                foreach (BiomeId biome in backgroundBiomes)
                 {
                     ISfxClipSet bg = background[(int)biome];
                     Assert.IsNotNull(bg, biome + " completed");
@@ -253,6 +255,10 @@ namespace PainterIO.Tests
                 }
             }
             Assert.AreEqual((int)Math.Round(4.0 * Rate), ElectricSfx.Synthesize(ElectricSfx.Clip.Ambient, Rate).Length, "the hum keeps its 4 s loop");
+            Assert.AreEqual((int)Math.Round(AirSfx.AmbientLoopSeconds * Rate), AirSfx.Generate(AirSfx.Clip.Wind, Rate).Length, "the wind bed loops over 4 s");
+            Assert.AreEqual((int)Math.Round(VirusSfx.AmbientLoopSeconds * Rate), VirusSfx.Generate(VirusSfx.Clip.Bed, Rate).Length, "the virus bed loops over 4 s");
+            Assert.AreEqual(4.0, AirSfx.AmbientLoopSeconds, 1e-9);
+            Assert.AreEqual(4.0, VirusSfx.AmbientLoopSeconds, 1e-9);
         }
 
         // ------------------------------------------------------------------------------------------------------------
@@ -368,6 +374,10 @@ namespace PainterIO.Tests
                 yield return new Named { Name = "F." + c, Samples = FireSfx.Generate(c, Rate), Loop = FireSfx.IsLoop(c) };
             foreach (ElectricSfx.Clip c in Enum.GetValues(typeof(ElectricSfx.Clip)))
                 yield return new Named { Name = "E." + c, Samples = ElectricSfx.Synthesize(c, Rate), Loop = ElectricSfx.IsLoop(c) };
+            foreach (AirSfx.Clip c in Enum.GetValues(typeof(AirSfx.Clip)))
+                yield return new Named { Name = "A." + c, Samples = AirSfx.Generate(c, Rate), Loop = AirSfx.IsLoop(c) };
+            foreach (VirusSfx.Clip c in Enum.GetValues(typeof(VirusSfx.Clip)))
+                yield return new Named { Name = "V." + c, Samples = VirusSfx.Generate(c, Rate), Loop = VirusSfx.IsLoop(c) };
         }
 
         /// <summary>The hash a set's samples must have: its synchronous generators chained in slot order.</summary>
@@ -383,6 +393,12 @@ namespace PainterIO.Tests
                         break;
                     case BiomeId.Electric:
                         s.Set((SfxSlot)k, ElectricSfx.Synthesize((ElectricSfx.Clip)k, Rate));
+                        break;
+                    case BiomeId.Air:
+                        s.Set((SfxSlot)k, AirSfx.Generate((AirSfx.Clip)k, Rate));
+                        break;
+                    case BiomeId.Virus:
+                        s.Set((SfxSlot)k, VirusSfx.Generate((VirusSfx.Clip)k, Rate));
                         break;
                     default:
                         SfxId? id = LiquidSfx.LiquidId((SfxSlot)k);

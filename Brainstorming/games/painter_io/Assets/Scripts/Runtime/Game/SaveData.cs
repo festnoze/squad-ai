@@ -3,7 +3,6 @@
 // Wave D-2 (traits-infra, docs/BIOME_TRAITS.md section 5): BiomeRulesOn (the Options toggle "Regles des biomes", OFF =
 // "Regles classiques") and TraitMatrix (the hidden trait matrix, canonical text of BiomeTraitTable, "" = the table) with
 // ResetTraitMatrix; TuningModified also covers a matrix that differs from the table (BiomeRulesOn does not).
-// Contract 34: CountryScale (the area factor of country rounds, 1 / 2 / 3 / 5; a normal option).
 // Rule v2.0 (contract 35, powers): the biome holds no power any more. Every power is saved by PowerSettings through the generic
 // GetPower* / SetPower* accessors below (keys "pio.Pw.<name>"); LassoOn and SparkFactor now read and write that storage, BiomeRulesOn
 // and TraitMatrix are retired from gameplay (kept only so the old menu code compiles), and TuningModified is always false (a power
@@ -54,6 +53,7 @@ namespace PainterIO.Runtime
         private static readonly BoolPref hapticsOn = new BoolPref("HapticsOn", true);
         private static readonly BoolPref autoZoomOn = new BoolPref("AutoZoomOn", DefaultAutoZoomOn);
         private static readonly BoolPref charactersOn = new BoolPref("CharactersOn", true);
+        private static readonly BoolPref skillTreeShowLocked = new BoolPref("SkillTreeShowLocked", false);   // hidden by default (designer, 2026-12-04)
         private static readonly IntPref language = new IntPref("Language", 0, 0, 1);
         private static readonly IntPref quality = new IntPref("Quality", 0, 0, 3);
         private static readonly IntPref colorIndex = new IntPref("ColorIndex", 0, 0, 3);
@@ -70,7 +70,6 @@ namespace PainterIO.Runtime
         private static readonly FloatPref ringDelay = new FloatPref("RingDelay", (float)Tuning.LassoFirstSpawn, RingDelayMin, RingDelayMax);
         private static readonly BoolPref biomeRulesOn = new BoolPref("BiomeRulesOn", true);
         private static readonly StringPref traitMatrix = new StringPref("TraitMatrix", "", BiomeTraitTable.CanonicalMatrix);
-        private static readonly IntPref countryScale = new IntPref("CountryScale", global::PainterIO.Runtime.CountryScale.Default, 1, 8);
         private static readonly FloatPref cameraZoom = new FloatPref("CameraZoomV3", DefaultCameraZoom, MinCameraZoom, MaxCameraZoom);
         private static bool cameraZoomMigrated;
         private static readonly IntPref miniMapSize = new IntPref("MiniMapSize", MiniMap.DefaultSize, 0, 2);
@@ -84,16 +83,6 @@ namespace PainterIO.Runtime
 
         /// <summary>The picture of the free ground (GroundPictures: "random", "auto", "classic" or the file name of a picture).</summary>
         public static string GroundPicture { get => groundPicture.Get(); set => Set(groundPicture, value ?? GroundPictures.DefaultChoice); }
-
-        /// <summary>
-        /// Contract 34: the area factor of country rounds (CountryScale.Choices 1 / 2 / 3 / 5, default 1; a stored value
-        /// reads as its nearest choice). A normal option (not a test setting: TuningModified ignores it).
-        /// </summary>
-        public static int CountryScale
-        {
-            get => global::PainterIO.Runtime.CountryScale.Snap(countryScale.Get());
-            set => Set(countryScale, global::PainterIO.Runtime.CountryScale.Snap(value));
-        }
 
         /// <summary>Gameplay zoom, from 1 to 3.</summary>
         public static float CameraZoom
@@ -124,6 +113,12 @@ namespace PainterIO.Runtime
 
         public static bool AutoZoomOn { get => autoZoomOn.Get(); set => Set(autoZoomOn, value); }
         public static bool CharactersOn { get => charactersOn.Get(); set => Set(charactersOn, value); }
+
+        /// <summary>
+        /// Skill tree screen: true (default) shows every node; false hides the locked ones, so only the owned nodes and
+        /// the nodes that can be bought next show (the button at the top of the screen).
+        /// </summary>
+        public static bool SkillTreeShowLocked { get => skillTreeShowLocked.Get(); set => Set(skillTreeShowLocked, value); }
 
         /// <summary>
         /// The music level, 0..1 (Options "Musique"; default 1 = the music as loud as before the sliders). MusicPlayer
@@ -230,7 +225,8 @@ namespace PainterIO.Runtime
         /// <summary>0..3, default 0 (the human's palette color).</summary>
         public static int ColorIndex { get => colorIndex.Get(); set => Set(colorIndex, value); }
 
-        /// <summary>Contract 25.1: the biome picked in the menu (BiomeId as int: 0 Liquid (default), 1 Fire, 2 Electric).</summary>
+        /// <summary>Contract 25.1: the biome picked in the menu (BiomeId as int: 0 Liquid (default), 1 Fire, 2 Electric, 3 Air,
+        /// 4 Virus; ranged on BiomeTheme.Count - 1, so a stored 3 or 4 survives a restart).</summary>
         public static int Biome { get => biome.Get(); set => Set(biome, value); }
 
         /// <summary>Best human area percent (alive at round end, or FinalCells when eliminated).</summary>
@@ -358,7 +354,6 @@ namespace PainterIO.Runtime
                 Biome = 0;
                 RoundSeconds = DefaultRoundSeconds;
                 RingDelay = (float)Tuning.LassoFirstSpawn;
-                CountryScale = global::PainterIO.Runtime.CountryScale.Default;
                 BiomeRulesOn = true;
                 TraitMatrix = "";
                 PowerSettings.ResetToDefaults();
@@ -389,9 +384,10 @@ namespace PainterIO.Runtime
             quality.Invalidate(); colorIndex.Invalidate(); biome.Invalidate(); bestArea.Invalidate(); wins.Invalidate();
             roundsPlayed.Invalidate(); tutExitDone.Invalidate(); tutCutDone.Invalidate(); tutLassoDone.Invalidate();
             tutSelfCrossDone.Invalidate(); roundSeconds.Invalidate(); ringDelay.Invalidate();
-            biomeRulesOn.Invalidate(); traitMatrix.Invalidate(); countryScale.Invalidate(); cameraZoom.Invalidate(); charactersOn.Invalidate();
+            biomeRulesOn.Invalidate(); traitMatrix.Invalidate(); cameraZoom.Invalidate(); charactersOn.Invalidate();
             miniMapSize.Invalidate();
             groundPicture.Invalidate();
+            skillTreeShowLocked.Invalidate();
             cameraZoomMigrated = false;
             volumesMigrated = false;
             mutedMusic = mutedSfx = -1f;

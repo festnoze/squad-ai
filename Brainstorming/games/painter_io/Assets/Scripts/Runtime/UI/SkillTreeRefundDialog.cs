@@ -1,6 +1,7 @@
 // Skill tree screen (docs/skills/SKILLS_CONTRACT.md section 7): the confirmation of the refund of ONE owned node, shown
 // over its card when other owned nodes need that node (SkillProgress.RefundSet has more than one node). It lists every
-// node that will be refunded, each with its cost, and offers Cancel (back to the card) and Refund with the total and the
+// node that will be refunded, each with the credits it gives back (rule v2.13, SkillProgress.RefundCredits: one level of
+// the node, every level of the nodes that need it), and offers Cancel (back to the card) and Refund with the total and the
 // credit token. A tap outside the dialog cancels. The refund itself is done by the screen (its confirm callback), which
 // also closes the card.
 using System;
@@ -99,7 +100,7 @@ namespace PainterIO.Runtime
             for (int k = 0; k < set.Count; k++)
             {
                 nodes.Add(set[k]);
-                Total += set[k].Cost;
+                Total += SkillProgress.RefundCredits(set[k], node);   // rule v2.13: one level of the node, every level of the others
             }
             overlay.SetActive(true);
             overlay.transform.SetAsLastSibling();   // over the card
@@ -132,7 +133,7 @@ namespace PainterIO.Runtime
                 if (!used) continue;
                 rows[k].Label.text = SkillTreeFormat.NodeLabel(nodes[k]);
                 rows[k].Label.color = UiKit.Lighten(SkillTreeArt.BranchColor(nodes[k].Branch), 0.25f);
-                rows[k].Cost.text = nodes[k].Cost.ToString(culture);
+                rows[k].Cost.text = SkillProgress.RefundCredits(nodes[k], Node).ToString(culture);
             }
             Layout();
         }

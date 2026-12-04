@@ -1,7 +1,10 @@
 {
-  "_comment": "Painter.io ads (docs/ADS.md). A key left out keeps its code default (Assets/Scripts/Runtime/Monetization/AdConfig.cs). provider: none | simulated | admob. The simulated provider is a development stand-in (no SDK, no real ad). Before release: install the Google Mobile Ads plugin, add the scripting define symbol PIO_ADS_ADMOB, set provider to admob and replace the TEST ids below by the real ones.",
+  "_comment": "Painter.io ads (docs/ADS.md). A key left out keeps its code default (Assets/Scripts/Runtime/Monetization/AdConfig.cs).",
   "enabled": true,
-  "provider": "simulated",
+
+  "_modeComment": "mode is THE switch: simulated | test | real. simulated: the development stand-in (no SDK, no network, no real ad). test: the real SDK of 'provider' with Google's TEST ad units (test ads, no revenue, no AdMob account needed). real: the real ad units of the admob block below (release only). provider: the network of the test and real modes, admob | none. Windows and the editor have no ad SDK: with simulatedOnDesktop true they show the stand-in in every mode.",
+  "mode": "test",
+  "provider": "admob",
   "simulatedOnDesktop": true,
 
   "_interstitialComment": "The interstitial shows when the player leaves the results of a round. Never before the player's 4th round, at most one every 2 eligible round ends, 150 s between two ads, nothing in the first 90 s of a session, nothing after a round shorter than 20 s. placement: both | win | fail. maxAdsPerSession 0 = no cap.",
@@ -20,6 +23,10 @@
   "helpDifficultyPoints": 25,
   "helpMinDifficultyPercent": 5,
 
+  "_continueComment": "rewardedContinue: on the defeat screen of a real round, CONTINUER revives the player after a rewarded ad watched to the end (placement reward_continue), at every death, no limit. The button stays continueSeconds (3 to 30) with its countdown. No interstitial follows a claimed continue.",
+  "rewardedContinue": true,
+  "continueSeconds": 10,
+
   "_audienceComment": "ageTreatment: unspecified | teen | child (AdMob AgeRestrictedTreatment). maxAdContentRating: G | PG | T | MA. Target audience decided 2026-12-02: all ages. The game has no age screen, so every player is treated as a child (Google Play Families policy): child + G, no personalised ads, no consent form.",
   "ageTreatment": "child",
   "maxAdContentRating": "G",
@@ -28,9 +35,9 @@
   "simulatedSkippableAfter": 3,
 
   "admob": {
-    "_comment": "Google's official TEST ids (development only, never for release). The app id also goes in Assets > Google Mobile Ads > Settings.",
-    "appId": "ca-app-pub-3940256099942544~3347511713",
-    "interstitialAdUnitId": "ca-app-pub-3940256099942544/1033173712",
-    "rewardedAdUnitId": "ca-app-pub-3940256099942544/5224354917"
+    "_comment": "The REAL ids, read in mode real only (empty until the AdMob account exists: the real mode then shows no ad). The test mode uses Google's TEST ids, which are in the code (AdConfig.GoogleTestIds). The real app id must also replace the test one in Assets > Google Mobile Ads > Settings before a release build.",
+    "appId": "",
+    "interstitialAdUnitId": "",
+    "rewardedAdUnitId": ""
   }
 }

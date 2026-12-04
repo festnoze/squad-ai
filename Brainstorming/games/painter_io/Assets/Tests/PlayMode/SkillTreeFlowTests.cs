@@ -48,7 +48,7 @@ public sealed class SkillTreeFlowTests
             yield return null;
             Assert.That(ui.IsSkillTreeOpen, Is.True, "the button opens the tree");
             Assert.That(ui.Tree, Is.Not.Null);
-            SkillNode conduction = SkillTree.Find("conduction-1");
+            SkillNode conduction = SkillTree.Find("conduction");
             Assert.That(SkillProgress.Credits, Is.EqualTo(0), "a new campaign has no credit");
             Assert.That(PowerSettings.BotDifficulty(), Is.EqualTo(0.0), "rule v2.2: the first country is played at 0 percent");
             Assert.That(SkillProgress.CanBuy(conduction), Is.False);
@@ -60,17 +60,18 @@ public sealed class SkillTreeFlowTests
             Assert.That(ui.IsSkillTreeOpen, Is.False);
             Assert.That(ui.Menu.Visible, Is.True);
 
-            // 2. A first win gives the credits of one start node; buying it unlocks the next level.
+            // 2. A first win gives the credits of one level of a start node (rule v2.13: Vitesse interne level 1).
             EuropeProgress.RecordWin("FR");
             Assert.That(SkillProgress.Credits, Is.EqualTo(SkillTree.CreditsPerWin));
             int countries = EuropeCatalog.Load().countries.Length;
             Assert.That(PowerSettings.BotDifficulty(), Is.EqualTo(1.0 / (countries - 1)).Within(1e-9), "each conquest raises the difficulty");
             Assert.That(PowerSettings.AutoDifficultyActive(), Is.True);
-            Assert.That(SkillProgress.StateOf(SkillTree.Find("conduction-2")), Is.EqualTo(SkillState.Locked));
+            Assert.That(SkillProgress.StateOf(conduction), Is.EqualTo(SkillState.Available));
             Assert.That(SkillProgress.Buy(conduction), Is.True);
             Assert.That(SkillProgress.Credits, Is.EqualTo(0));
             Assert.That(SkillProgress.StateOf(conduction), Is.EqualTo(SkillState.Owned));
-            Assert.That(SkillProgress.StateOf(SkillTree.Find("conduction-2")), Is.EqualTo(SkillState.Available));
+            Assert.That(SkillProgress.LevelOf(conduction), Is.EqualTo(1));
+            Assert.That(SkillProgress.CanBuy(conduction), Is.False, "level 2 costs 3 more credits");
 
             // 3. A country round plays each participant's own skills; no field bonus exists while the human owns none.
             ui.OpenEurope();
@@ -81,7 +82,7 @@ public sealed class SkillTreeFlowTests
             Assert.That(director.State, Is.EqualTo(GameState.Playing));
             Simulation sim = director.Session.Sim;
             Assert.That(sim.PerPlayerSkills, Is.True, "a tree round gives every player its own skills");
-            Assert.That(sim.Config.Skills[0].HomeSpeedFactor, Is.EqualTo(1.15).Within(1e-9), "the human plays what it bought");
+            Assert.That(sim.Config.Skills[0].HomeSpeedFactor, Is.EqualTo(1.2).Within(1e-9), "the human plays what it bought (rule v2.13: 1 + 0.2 n)");
             Assert.That(sim.Config.Skills[0].SelfCross, Is.False);
             for (int i = 1; i < sim.Players.Count; i++)
             {
@@ -148,8 +149,13 @@ public sealed class SkillTreeFlowTests
         yield return null;
     }
 
-    // The card of an owned node refunds it: at once when no other owned node needs it, after a confirmation listing
-    // everything that goes with it otherwise. Cancel goes back to the card; Refund closes the confirmation and the card.
+    // Rule v2.13 (EVOLVING_SKILLS section 7). The card of an EVOLVING node: its main button reads "Acheter" at level 0 and
+    // "Améliorer" afterwards and buys one level, and the card stays open on the new level (it closed after a purchase
+    // before rule v2.13: the line "current -> next" now moves under the player's eyes); a SEPARATE button refunds one level
+    // (it was the same button, turned into Refund when the node could not be bought): at once while the node stays at
+    // level 1 or more or nothing needs it (the card stays open), after a confirmation listing everything that goes with it
+    // when it goes back to level 0. Cancel goes back to the card; Refund closes the confirmation and the card. The card of
+    // a UNIQUE node is as before: Buy, then Refund on the same button, the card closing after each.
     [UnityTest]
     public IEnumerator CardRefundsOneNodeAndAsksWhenOthersNeedIt()
     {
@@ -171,62 +177,89 @@ public sealed class SkillTreeFlowTests
             UiRoot ui = UiRoot.Instance;
             yield return null;
             foreach (string code in new[] { "FR", "BE", "LU", "DE", "CH" }) EuropeProgress.RecordWin(code);
-            int earned = 5 * SkillTree.CreditsPerWin;
-            SkillNode conduction1 = SkillTree.Find("conduction-1"), conduction2 = SkillTree.Find("conduction-2"), boost1 = SkillTree.Find("boost-1");
-            int all = conduction1.Cost + conduction2.Cost + boost1.Cost;
-            Assert.That(earned, Is.GreaterThanOrEqualTo(all), "the test can afford its three nodes");
+            int earned = 5 * SkillTree.CreditsPerWin;   // 15
+            // Rule v2.13: the Bonus node (6 per level) and two lines that need it (3 and 4 per level).
+            SkillNode bonus = SkillTree.Find("bonus"), boost = SkillTree.Find("boost-duration"), shield = SkillTree.Find("shield-duration");
+            Assert.That(earned, Is.EqualTo(2 * bonus.Cost + boost.Cost), "two bonus levels and a speed bonus level spend every credit");
             ui.OpenSkillTree();
             yield return null;
             SkillTreeScreen tree = ui.Tree;
 
-            // An available node: the card's button buys it and the card closes.
-            tree.OpenCard(conduction1);
+            // An available evolving node: "Acheter", no refund button; the main button buys a level and the card stays open.
+            SkillTreeCard card = tree.Card;
+            tree.OpenCard(bonus);
             yield return null;
-            tree.Card.ActionButton.onClick.Invoke();
-            Assert.That(SkillProgress.Owns("conduction-1"), Is.True, "the button of an available node buys it");
-            Assert.That(tree.CardOpen, Is.False);
-            Assert.That(SkillProgress.Buy(conduction2), Is.True);
-            Assert.That(SkillProgress.Buy(boost1), Is.True);
-            Assert.That(SkillProgress.Credits, Is.EqualTo(earned - all));
+            Assert.That(card.ActionLabel, Is.EqualTo("Acheter"));
+            Assert.That(card.RefundShown, Is.False, "nothing to refund at level 0");
+            card.ActionButton.onClick.Invoke();
+            Assert.That(SkillProgress.LevelOf(bonus), Is.EqualTo(1), "the button of an available node buys it");
+            Assert.That(tree.CardOpen, Is.True, "the card of an evolving node stays open on its new level");
+            Assert.That(card.ActionLabel, Is.EqualTo("Améliorer"));
+            Assert.That(card.Subtitle, Does.EndWith("Niveau 1"));
+            Assert.That(card.RefundShown, Is.True);
+            card.ActionButton.onClick.Invoke();
+            Assert.That(SkillProgress.LevelOf(bonus), Is.EqualTo(2), "Améliorer raises the level again");
+            Assert.That(card.CurrentValue, Is.EqualTo("20 s"));
+            Assert.That(card.NextValue, Is.EqualTo("15 s"));
+            Assert.That(SkillProgress.Buy(boost), Is.True);
+            Assert.That(SkillProgress.Credits, Is.EqualTo(0));
+            Assert.That(card.ActionButton.interactable, Is.False, "not enough credits for another level: the disabled look");
+            Assert.That(card.ActionShown, Is.True, "still shown (the field bonus has no safety stop since 2026-12-04)");
 
-            // A node no owned node needs: refunded at once, the card closes, no confirmation.
-            Assert.That(SkillProgress.RefundValue(conduction2), Is.EqualTo(conduction2.Cost));
-            tree.OpenCard(conduction2);
-            yield return null;
-            Assert.That(tree.Card.ActionButton.interactable, Is.True, "the button of an owned node is a refund button");
-            tree.Card.ActionButton.onClick.Invoke();
+            // The refund button gives one level of a node at level 2 back at once (nothing loses its prerequisite); the
+            // card stays open on level 1.
+            Assert.That(SkillProgress.RefundValue(bonus), Is.EqualTo(bonus.Cost), "one level");
+            card.RefundButton.onClick.Invoke();
             Assert.That(tree.NodeRefund.IsOpen, Is.False);
-            Assert.That(tree.CardOpen, Is.False, "the card closes after the refund");
-            Assert.That(SkillProgress.Owns("conduction-2"), Is.False);
-            Assert.That(SkillProgress.Owns("conduction-1"), Is.True, "the other nodes stay");
-            Assert.That(SkillProgress.Credits, Is.EqualTo(earned - conduction1.Cost - boost1.Cost));
+            Assert.That(tree.CardOpen, Is.True, "the card stays open after one level refunded");
+            Assert.That(SkillProgress.LevelOf(bonus), Is.EqualTo(1));
+            Assert.That(SkillProgress.LevelOf(boost), Is.EqualTo(1), "the other nodes stay");
+            Assert.That(SkillProgress.Credits, Is.EqualTo(bonus.Cost));
+            Assert.That(SkillProgress.Buy(shield), Is.True);
+            Assert.That(SkillProgress.Credits, Is.EqualTo(bonus.Cost - shield.Cost));
 
-            // A node another owned node needs: the confirmation lists both and shows the total; nothing is refunded yet.
-            tree.OpenCard(conduction1);
-            yield return null;
-            tree.Card.ActionButton.onClick.Invoke();
-            Assert.That(tree.NodeRefund.IsOpen, Is.True, "boost-1 needs conduction-1: the refund asks first");
+            // The last level of a node others need: the confirmation lists them all and shows the total; nothing is refunded yet.
+            card.RefundButton.onClick.Invoke();
+            Assert.That(tree.NodeRefund.IsOpen, Is.True, "the bonus lines need the bonus node: the refund asks first");
             Assert.That(tree.CardOpen, Is.True, "the card stays under the confirmation");
-            Assert.That(tree.NodeRefund.Nodes.Count, Is.EqualTo(2));
-            Assert.That(tree.NodeRefund.Nodes[0].Id, Is.EqualTo("conduction-1"));
-            Assert.That(tree.NodeRefund.Nodes[1].Id, Is.EqualTo("boost-1"));
-            Assert.That(tree.NodeRefund.Total, Is.EqualTo(conduction1.Cost + boost1.Cost));
-            Assert.That(SkillProgress.Owns("conduction-1"), Is.True);
+            Assert.That(tree.NodeRefund.Nodes.Count, Is.EqualTo(3));
+            Assert.That(tree.NodeRefund.Nodes[0].Id, Is.EqualTo("bonus"));
+            Assert.That(tree.NodeRefund.Nodes[1].Id, Is.EqualTo("boost-duration"));
+            Assert.That(tree.NodeRefund.Nodes[2].Id, Is.EqualTo("shield-duration"));
+            Assert.That(tree.NodeRefund.Total, Is.EqualTo(bonus.Cost + boost.Cost + shield.Cost));
+            Assert.That(SkillProgress.Owns("bonus"), Is.True);
 
             // Cancel: back to the card, nothing changed.
             tree.NodeRefund.CancelButton.onClick.Invoke();
             Assert.That(tree.NodeRefund.IsOpen, Is.False);
             Assert.That(tree.CardOpen, Is.True, "cancel goes back to the card");
-            Assert.That(SkillProgress.Owns("boost-1"), Is.True);
+            Assert.That(SkillProgress.Owns("boost-duration"), Is.True);
 
             // Refund: everything listed is given back, the confirmation and the card both close.
-            tree.Card.ActionButton.onClick.Invoke();
+            card.RefundButton.onClick.Invoke();
             Assert.That(tree.NodeRefund.IsOpen, Is.True);
             tree.NodeRefund.ConfirmButton.onClick.Invoke();
             Assert.That(tree.NodeRefund.IsOpen, Is.False, "the confirmation closes");
             Assert.That(tree.CardOpen, Is.False, "and so does the card under it");
-            Assert.That(SkillProgress.OwnedIds.Count, Is.EqualTo(0));
+            Assert.That(SkillProgress.NodeLevels.Count, Is.EqualTo(0));
             Assert.That(SkillProgress.Credits, Is.EqualTo(earned));
+
+            // A unique node, as before: "Acheter" buys it and the card closes; once owned the same button refunds it.
+            SkillNode selfCross = SkillTree.Find("selfcross-1");
+            tree.OpenCard(selfCross);
+            yield return null;
+            Assert.That(card.ActionLabel, Is.EqualTo("Acheter"));
+            Assert.That(card.RefundShown, Is.False, "a unique node has no separate refund button");
+            card.ActionButton.onClick.Invoke();
+            Assert.That(SkillProgress.Owns("selfcross-1"), Is.True);
+            Assert.That(tree.CardOpen, Is.False, "the card of a unique node closes after the purchase");
+            tree.OpenCard(selfCross);
+            yield return null;
+            Assert.That(card.ActionLabel, Is.EqualTo("Rembourser"));
+            Assert.That(card.ActionButton.interactable, Is.True);
+            card.ActionButton.onClick.Invoke();
+            Assert.That(SkillProgress.Owns("selfcross-1"), Is.False);
+            Assert.That(tree.CardOpen, Is.False);
         }
         finally
         {

@@ -352,11 +352,13 @@ public sealed class BonusLevelFlowTests
         EuropeProgress.ResetProgress();
         BonusLevelProgress.Reset();
         SaveData.ResetTestSettings();
+        BonusLevelSession.ForcedMode = BonusLevelMode.Field;   // these flows play the open field of rule v2.7 (v2.11 added other games)
     }
 
     /// <summary>Empties the test keys (the campaign reset still lands on the test bonus key), then restores the real keys.</summary>
     private static void Restore()
     {
+        BonusLevelSession.ForcedMode = null;
         EuropeProgress.ResetProgress();
         BonusLevelProgress.Reset();
         PlayerPrefs.DeleteKey(CampaignKey);

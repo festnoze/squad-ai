@@ -1,13 +1,13 @@
 # Menu screenshots of the logo per biome and aspect from a built player (DevShot), stopped once menu.png is written.
 # Usage: pwsh -NoProfile -File tools/logo/menu_shots.ps1 -Exe Build/logo/PainterIO.exe -Out docs/waveD/shots/logo/menu
-#        [-Biomes liquid,fire,electric] [-Sizes 540x960,1080x2400]
+#        [-Biomes liquid,fire,electric,air,virus] [-Sizes 540x960,1080x2400]
 # Windows taller or wider than the monitor are opened small and moved to the wanted client size with MoveWindow right
 # after they appear (the trick of docs/waveC/shots/final/tools/shots.ps1), before DevShot's 2 s menu capture.
 # A run whose menu shot was not taken in the Menu state (a stray input started a round) is retried once.
 param(
     [string]$Exe = "Build/logo/PainterIO.exe",
     [string]$Out = "docs/waveD/shots/logo/menu",
-    [string[]]$Biomes = @("liquid", "fire", "electric"),
+    [string[]]$Biomes = @("liquid", "fire", "electric", "air", "virus"),
     [string[]]$Sizes = @("540x960", "1080x2400", "1080x2520", "900x1200", "1280x720"),
     [int]$TimeoutSeconds = 40
 )

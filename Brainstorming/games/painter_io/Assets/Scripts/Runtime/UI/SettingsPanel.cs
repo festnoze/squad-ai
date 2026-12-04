@@ -1,9 +1,10 @@
 // Owned by B4. Contract 15.2: the Options panel (opened from the menu). Musique and Bruitages (two volume sliders with a
 // speaker icon, UiVolumeSlider, since 2026-12-02; they replaced the "Son" switch), Vibrations, Langue FR/EN, Qualité
 // Auto/Haute/Moyenne/Basse, the zoom, the size of the in-round mini-map (Petite/Moyenne/Grande), the ground picture, the
-// round settings (round time 5/10/15 min, country size x1/x2/x3/x5: back here from the skills page on 2026-12-02) and a
-// version label. Closing the panel flushes SaveData.
-// Rule v2.0 (contract 35, docs/powers_ui.json): every power and rule (lasso, spark speed, round time, country size, ...) moved
+// round time (5/10/15 min, back here from the skills page on 2026-12-02) and a version label. Closing the panel flushes
+// SaveData. The country size row (x1/x2/x3/x5) was removed on 2026-12-04: each country now has its own play area
+// (docs/COUNTRY_SIZE.md).
+// Rule v2.0 (contract 35, docs/powers_ui.json): every power and rule (lasso, spark speed, round time, ...) moved
 // to the Powers page (PowersPanel, opened from the menu), so the hidden test settings, the "Règles des biomes" switch, the trait
 // matrix button and the lasso switch are gone from here.
 using System.Collections.Generic;
@@ -30,7 +31,7 @@ namespace PainterIO.Runtime
         private UiVolumeSlider keyFocus;
         private int seenPresses;
         public const float VolumeLabelFontSize = 42f;
-        private readonly UiSegments language, quality, zoom, miniMap, roundTime, countrySize;
+        private readonly UiSegments language, quality, zoom, miniMap, roundTime;
         private readonly RectTransform closeRect;
         private readonly CanvasGroup panelGroup;
         // Ads (docs/ADS.md): the privacy button sits beside "Reset all" when the ad provider offers a consent form.
@@ -78,7 +79,7 @@ namespace PainterIO.Runtime
                                      196f, 92f, i => SaveData.Quality = i);
             y -= RowHeight;
             autoZoom = Switch(panel, "options.auto_zoom", ref y, v => SaveData.AutoZoomOn = v);
-            zoom = Segments(panel, "options.zoom", ref y, new[] { "options.country_size_1", "options.country_size_2", "options.country_size_3" }, 100f,
+            zoom = Segments(panel, "options.zoom", ref y, new[] { "options.zoom_1", "options.zoom_2", "options.zoom_3" }, 100f,
                             i => { SaveData.AutoZoomOn = false; autoZoom.Set(false); SaveData.CameraZoom = ZoomChoices[i]; });
             zoomLabel = rowLabels[rowLabels.Count - 1].Key;
             miniMap = Segments(panel, "options.minimap", ref y, new[] { "options.minimap_small", "options.minimap_medium", "options.minimap_large" }, 170f,
@@ -91,14 +92,12 @@ namespace PainterIO.Runtime
             groundLabel.resizeTextMinSize = 24;
             groundLabel.resizeTextMaxSize = 38;
             y -= RowHeight;
-            // The round settings (they were rows of the skills page until 2026-12-02).
+            // The round time (a row of the skills page until 2026-12-02). Last row: the panel height follows y, so it
+            // shrank by one RowHeight when the country size row below it was removed (2026-12-04).
             roundTime = Segments(panel, "options.round_time", ref y, new[] { "options.round_5", "options.round_10", "options.round_15" }, 130f,
                                  i => SaveData.RoundSeconds = SaveData.RoundSecondsChoices[i]);
             // Its label is the longest of the panel: a smaller size keeps it clear of the three segments.
             rowLabels[rowLabels.Count - 1].Key.fontSize = 40;
-            countrySize = Segments(panel, "options.country_size", ref y,
-                                   new[] { "options.country_size_1", "options.country_size_2", "options.country_size_3", "options.country_size_5" }, 100f,
-                                   i => SaveData.CountryScale = CountryScale.Choices[i]);
 
             y -= 68f;
             Button reset = UiKit.Btn(panel, "Reset all", new Vector2(450f, 88f), UiKit.NavyLight, 44f, 40, UiKit.Light, OpenReset, out resetLabel);
@@ -132,6 +131,7 @@ namespace PainterIO.Runtime
             backdropButton.targetGraphic = backdrop;
             backdropButton.navigation = new Navigation { mode = Navigation.Mode.None };   // arrows steer the pawn, never the UI
             UiKit.Wire(backdropButton, "Cancel reset", CancelReset);
+            UiCursor.Hint(backdrop.gameObject, UiCursorKind.Arrow, UiCursorKind.Arrow);   // a tap outside the dialog: no hand
             resetOverlay = backdrop.gameObject;
             resetDialog = UiKit.Rect("Reset confirmation", backdrop.transform);
             UiKit.Place(resetDialog, UiKit.Center, Vector2.zero, new Vector2(880f, 580f));
@@ -170,7 +170,6 @@ namespace PainterIO.Runtime
             zoom.Relabel();
             miniMap.Relabel();
             roundTime.Relabel();
-            countrySize.Relabel();
             Refresh();
         }
 
@@ -211,7 +210,6 @@ namespace PainterIO.Runtime
             for (int i = 1; i < SaveData.RoundSecondsChoices.Length; i++)
                 if (Mathf.Abs(SaveData.RoundSeconds - SaveData.RoundSecondsChoices[i]) < Mathf.Abs(SaveData.RoundSeconds - SaveData.RoundSecondsChoices[round])) round = i;
             roundTime.Select(round);
-            countrySize.Select(CountryScale.IndexOf(SaveData.CountryScale));
             RefreshZoom();
             RefreshPrivacy();
         }
@@ -261,9 +259,8 @@ namespace PainterIO.Runtime
 
         public bool ResetConfirmationOpen => resetOverlay.activeSelf;
 
-        /// <summary>The round time and country size rows (tests).</summary>
+        /// <summary>The round time row (tests).</summary>
         public UiSegments RoundTime => roundTime;
-        public UiSegments CountrySize => countrySize;
 
         /// <summary>Enter / Space: Close. Nothing while the reset confirmation is open (a reset is never confirmed from the keyboard).</summary>
         public override bool PrimaryAction()

@@ -64,7 +64,7 @@ Aucun compte n'est nécessaire : les deux `ads.json` contiennent déjà les iden
 | C3 | Résoudre les dépendances Android (outil EDM4U livré avec le plugin) | Claude | C'est l'étape la plus fragile avec Unity 6 : conflits de versions Gradle possibles |
 | C4 | Compiler `AdMobAdProvider.cs` et corriger les écarts d'API | Claude | L'adaptateur a été écrit d'après la documentation, sans le SDK |
 | C5 | Vérifier les exigences Android : API minimale 24, API cible 35 ou plus | Claude | Le projet est à 25 en minimal, la cible suit le SDK installé |
-| C6 | `ads.json` : `"provider": "admob"` avec les identifiants de test | Claude | |
+| C6 | `ads.json` : `"mode": "test"` (les identifiants de test de Google sont dans le code) | Claude | Fait le 2026-12-04. `"mode"` vaut `simulated`, `test` ou `real` : voir `painter_io/docs/ADS.md`, section "The mode" |
 | C7 | Construire un APK de test | Toi (ta préférence pour ce jeu), ou Claude sur demande | |
 | C8 | Installer sur ton téléphone et vérifier (liste ci-dessous) | Toi | Si le téléphone est branché en USB avec le débogage activé, je lis les journaux |
 

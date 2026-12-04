@@ -47,7 +47,7 @@ namespace PainterIO.Runtime
         /// <summary>
         /// Rule v2.0: the icon of a row of the powers page (PowerIds). The seven biome powers, the two bonuses, the spark speed
         /// and the round clock reuse the trait drawings; the bomb bonus (rule v2.5), the lasso, border ride, severed domain,
-        /// bridge band, conquest goal, country size and bot difficulty have their own simple shapes. Cached; never null (an unknown id gets the plain dot).
+        /// bridge band, conquest goal and bot difficulty have their own simple shapes. Cached; never null (an unknown id gets the plain dot).
         /// </summary>
         public static Sprite ForPower(string powerId)
         {
@@ -163,7 +163,6 @@ namespace PainterIO.Runtime
                 case PowerIds.SeveredDomain: return SeveredIcon;
                 case PowerIds.BridgeBand: return BridgeIcon;
                 case PowerIds.ConquestGoal: return GoalIcon;
-                case PowerIds.CountryScale: return ScaleIcon;
                 case PowerIds.BotDifficulty: return BotIcon;
                 default: return Dot;
             }
@@ -234,14 +233,6 @@ namespace PainterIO.Runtime
         {
             var c = new Vector2(0.5f, 0.5f);
             return Mathf.Min(Ring(p, c, 0.36f, 0.05f), Circle(p, c, 0.13f));
-        }
-
-        /// <summary>A small filled square inside a big outlined one: the size of the countries.</summary>
-        private static float ScaleIcon(Vector2 p)
-        {
-            float big = Mathf.Abs(Box(p, new Vector2(0.5f, 0.5f), new Vector2(0.38f, 0.38f))) - 0.04f;
-            float small = Box(p, new Vector2(0.33f, 0.33f), new Vector2(0.14f, 0.14f));
-            return Mathf.Min(big, small);
         }
 
         /// <summary>A robot head: the bots.</summary>

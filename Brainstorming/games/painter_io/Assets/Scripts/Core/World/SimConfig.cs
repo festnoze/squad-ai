@@ -37,6 +37,18 @@ namespace PainterIO.Core
     }
 
     /// <summary>
+    /// Rule v2.14 (contract 7 step 4): what a return does with a hole of the returner's domain that its trail entered
+    /// (SimConfig.EnteredHole).
+    /// </summary>
+    public enum EnteredHoleRule
+    {
+        /// <summary>The behaviour before v2.14, bit-identical: a hole enclosed by own domain alone is never captured.</summary>
+        Off = 0,
+        /// <summary>The default: the hole the trail entered is captured whole, on both sides of the trail.</summary>
+        Capture = 1,
+    }
+
+    /// <summary>
     /// Rule v1.8 (contract 32, designer request "the domain must always stay contiguous"): whether the single-domain
     /// guarantee of rule v1.6 holds in every round type (SimConfig.SingleDomain).
     /// </summary>
@@ -92,6 +104,20 @@ namespace PainterIO.Core
         public double PawnSpeed = Tuning.PawnSpeed;
         public double TurnRateDeg = Tuning.TurnRateDeg;
         public double BorderHoldAngleDeg = Tuning.BorderHoldAngleDeg;
+
+        /// <summary>
+        /// Rule v2.11 (bonus runner): a speed ramp shared by every pawn. The tick speed is multiplied by SpeedRampAt(tick
+        /// start time): SpeedRampStart at t = 0, growing linearly to SpeedRampEnd at t = SpeedRampSeconds, then constant.
+        /// SpeedRampSeconds 0 (the default) = no ramp: the factor is never read and the round is bit-identical.
+        /// </summary>
+        public double SpeedRampStart = 1.0, SpeedRampEnd = 1.0, SpeedRampSeconds = 0.0;
+
+        /// <summary>
+        /// Rule v2.11 (bonus loop level): a collectible lying on a cell owned by a living player is picked up by that player
+        /// at the end of the tick (CollectibleField.RunDomain), so enclosing items in a captured loop takes them all at once.
+        /// False (the default): items are only picked up by a head.
+        /// </summary>
+        public bool CollectByDomain;
 
         // Contacts and La Revanche (R10 to R13).
         public double HeadRadius = Tuning.HeadRadius;
@@ -186,6 +212,13 @@ namespace PainterIO.Core
         /// (the guarantee only on the KillInheritance path). Not hashed.
         /// </summary>
         public SingleDomainRule SingleDomain = SingleDomainRule.On;
+
+        /// <summary>
+        /// Rule v2.14 (contract 7 step 4, designer bug report 2026-12-04): Capture (default) makes a return whose trail
+        /// entered a hole of the returner's domain (cells enclosed by own domain alone) capture that hole whole. Off
+        /// restores the behaviour before v2.14 exactly: such a return captures nothing of the hole. Not hashed.
+        /// </summary>
+        public EnteredHoleRule EnteredHole = EnteredHoleRule.Capture;
 
         /// <summary>
         /// Rule v1.9 (contract 33): border ride switch. Off (the Core default) is bit-identical to the simulation before
@@ -363,6 +396,20 @@ namespace PainterIO.Core
 
         /// <summary>Rule v2.6: collectible pickup distance: HeadRadius + CollectibleRadius.</summary>
         public double CollectiblePickupRadius => HeadRadius + CollectibleRadius;
+
+        /// <summary>Rule v2.11: true when the round has a speed ramp (SpeedRampSeconds &gt; 0).</summary>
+        public bool HasSpeedRamp => SpeedRampSeconds > 0.0;
+
+        /// <summary>Rule v2.11: the speed ramp factor at sim time t (1 without a ramp).</summary>
+        public double SpeedRampAt(double t)
+        {
+            if (!HasSpeedRamp) return 1.0;
+            double u = t <= 0.0 ? 0.0 : t >= SpeedRampSeconds ? 1.0 : t / SpeedRampSeconds;
+            return SpeedRampStart + (SpeedRampEnd - SpeedRampStart) * u;
+        }
+
+        /// <summary>Rule v2.11: the largest factor the speed ramp reaches (1 without a ramp).</summary>
+        public double SpeedRampMax => HasSpeedRamp ? Math.Max(SpeedRampStart, SpeedRampEnd) : 1.0;
 
         /// <summary>Tick duration in seconds.</summary>
         public double Dt => 1.0 / TickRate;

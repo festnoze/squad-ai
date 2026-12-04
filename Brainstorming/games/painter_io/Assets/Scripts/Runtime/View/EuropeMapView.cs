@@ -16,16 +16,26 @@ namespace PainterIO.Runtime
     /// Every flag shares one cloth mesh, one pole mesh and one material: the cloth waves in the vertex shader
     /// (EuropeMap.shader) and each flag gets its texture and wave phase through a MaterialPropertyBlock, so nothing is
     /// rebuilt on the CPU per frame.
+    /// Each time the Pays screen opens, an intro (PlayIntro) sweeps the camera from the widest zoom at a grazing IntroTilt
+    /// down to the arrival framing at DefaultTilt; above the horizon of the curved map a sky quad (EuropeSky.shader) draws
+    /// the atmosphere and the stars.
     /// </summary>
     public sealed class EuropeMapView : MonoBehaviour
     {
         private const float MapScale = 0.01f;
         private const float LandHeight = 0.52f;
-        private const float CameraTiltFromVertical = 35f;
+        private const float CameraTiltFromVertical = 40f;   // designer, 2026-12-04 (35 before)
         /// <summary>The camera tilt when the map opens, in degrees from the vertical (0 = seen from straight above).</summary>
         public const float DefaultTilt = CameraTiltFromVertical;
         /// <summary>Range of the tilt the keyboard can set (PC): from the top view to a low, grazing view.</summary>
         public const float MinTilt = 0f, MaxTilt = 65f;
+        /// <summary>
+        /// Opening intro (PlayIntro, designer 2026-12-04): the camera starts at the widest zoom (MaxZoomOutSize) with this
+        /// almost grazing tilt (beyond MaxTilt: only the intro goes there) and reaches the arrival pose (the framing of the
+        /// selection, or of the revealed flags, at DefaultTilt) in IntroSeconds of unscaled time.
+        /// </summary>
+        public const float IntroTilt = 85f;
+        public const float IntroSeconds = 1.5f;
         private const float CameraYaw = -8f;
         // A broad spherical cap keeps Europe recognisable while giving the horizon depth.
         private const float CurvatureRadius = 110f;
@@ -103,6 +113,24 @@ namespace PainterIO.Runtime
         public const float RevealSeconds = RevealRiseSeconds + RevealStagger;
         /// <summary>The camera keeps framing the revealed flags this long after the last one rose.</summary>
         public const float RevealHoldSeconds = 0.9f;
+        /// <summary>RevealStart of a flag whose reveal waits for the end of the intro (re-timed by StartDeferredReveal).</summary>
+        private const float RevealAfterIntro = 1e9f;
+
+        /// <summary>The sky quad (EuropeSky.shader): its distance in front of the camera (inside farClipPlane) and its overscan.</summary>
+        private const float SkyDistance = 220f;
+        private const float SkyOverscan = 1.04f;
+        /// <summary>Shader names of the sky quad and of the full screen backdrop (both include EuropeSkyCommon.hlsl).</summary>
+        public const string SkyShaderName = "PainterIO/EuropeSky", BackdropShaderName = "PainterIO/EuropeSkyBackdrop";
+        private static readonly int SkyGround = Shader.PropertyToID("_Ground");
+        private static readonly int SkyOrigin = Shader.PropertyToID("_Origin");
+        private static readonly int SkyCamPos = Shader.PropertyToID("_CamPos");
+        private static readonly int SkyCamRight = Shader.PropertyToID("_CamRight");
+        private static readonly int SkyCamUp = Shader.PropertyToID("_CamUp");
+        private static readonly int SkyForward = Shader.PropertyToID("_Forward");
+        private static readonly int SkyView = Shader.PropertyToID("_View");
+        private static readonly int SkyPicture = Shader.PropertyToID("_Picture");
+        private static readonly int SkyRadius = Shader.PropertyToID("_Radius");
+        private static readonly int SkyOverscanId = Shader.PropertyToID("_Overscan");
 
         private sealed class Pin
         {
@@ -140,8 +168,58 @@ namespace PainterIO.Runtime
         private Vector3 focusCenter, viewCenter;
         private float focusSize, viewSize;
         private float tilt = DefaultTilt;
+        // Opening intro: start time (-1 = not playing), held on its first frame (probes), start pose, and the flags whose
+        // reveal waits for its end.
+        private float introStart = -1f;
+        private bool introHeld;
+        private Vector3 introFromCenter;
+        private float introFromSize;
+        private readonly List<int> deferredReveal = new List<int>();
+        private Material skyMaterial;
+        private MeshRenderer sky;
+        // The full screen backdrop of the country screen (AttachBackdrop): its Image, the map picture's rect, its material.
+        private UnityEngine.UI.Graphic backdrop;
+        private RectTransform picture;
+        private Material backdropMaterial;
+        private bool backdropSky;
+        private readonly Vector3[] corners = new Vector3[4];
+        private float viewportPixels;   // screen pixels of the map viewport's height (SetAspect), 0 when unknown
 
         public RenderTexture Display => display;
+
+        /// <summary>True while the opening intro (PlayIntro) moves the camera; FinishIntro or any gesture ends it.</summary>
+        public bool IntroPlaying => introStart >= 0f;
+
+        /// <summary>True while the intro is held on its first frame (HoldIntro, probes).</summary>
+        public bool IntroHeld => introHeld;
+
+        /// <summary>Half height of the orthographic view shown now (map units).</summary>
+        public float ViewSize => viewSize;
+
+        /// <summary>Half height the camera is heading for: the framing of the selection (or of a reveal, or a gesture zoom).</summary>
+        public float TargetViewSize => focusSize;
+
+        /// <summary>Centre of the view shown now, and the centre the camera is heading for (world).</summary>
+        public Vector3 ViewCenter => viewCenter;
+        public Vector3 TargetViewCenter => focusCenter;
+
+        /// <summary>
+        /// The widest view a pinch or the mouse wheel can reach (Zoom's limit), for the current aspect and the framing tilt
+        /// (the arrival tilt during the intro). The intro starts there.
+        /// </summary>
+        public float MaxZoomOutSize => HalfHeight(overview, 1.10f, 1.0f);
+
+        /// <summary>The sky behind the map (EuropeSky.shader), null when the shader is missing.</summary>
+        public Renderer Sky => sky;
+
+        /// <summary>True when part of the view looks above the horizon, so the sky quad is drawn (enabled).</summary>
+        public bool SkyVisible => sky != null && sky.enabled;
+
+        /// <summary>
+        /// True when the attached full screen backdrop shows the sky (its Image has the EuropeSkyBackdrop material): part
+        /// of the screen around the map, extended along the same camera rays, looks above the horizon.
+        /// </summary>
+        public bool BackdropSkyVisible => backdropSky;
 
         /// <summary>Width / height of the render texture (follows the screen's map viewport).</summary>
         public float Aspect => aspect;
@@ -222,7 +300,7 @@ namespace PainterIO.Runtime
 
             mapCamera = new GameObject("Europe camera").AddComponent<Camera>();
             mapCamera.transform.SetParent(transform, false);
-            mapCamera.transform.rotation = Quaternion.Euler(90f - tilt, CameraYaw, 0);
+            mapCamera.transform.rotation = CameraRotation(tilt);
             mapCamera.clearFlags = CameraClearFlags.SolidColor;
             mapCamera.backgroundColor = OceanBackground;
             mapCamera.orthographic = true;
@@ -240,6 +318,7 @@ namespace PainterIO.Runtime
             BuildSharedMeshes();
             BuildRing();
             BuildGlowRenderer();
+            BuildSky();
             for (int i = 0; i < entries.Length; i++) RefreshCountry(i);
             focusCenter = viewCenter = overview.center;
             focusSize = viewSize = HalfHeight(overview, 1.10f, 1.0f);
@@ -260,18 +339,24 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>The flags of these list indices rise one after the other (RevealStagger apart), their land flashing.</summary>
-        /// <remarks>The camera frames all of them (and the selection) until RevealHoldSeconds after the last one rose.</remarks>
+        /// <remarks>
+        /// The camera frames all of them (and the selection) until RevealHoldSeconds after the last one rose. During the
+        /// opening intro the flags stay hidden and only start rising when it ends (StartDeferredReveal); the intro then
+        /// lands on that framing.
+        /// </remarks>
         public void PlayReveal(IReadOnlyList<int> indices)
         {
             float now = Time.unscaledTime;
+            bool defer = IntroPlaying;
             int k = 0;
             Bounds frame = default;
             foreach (int i in indices)
             {
                 if (i < 0 || i >= entries.Length || states[i] != CountryProgress.Unlocked) continue;
                 Pin pin = GetPin(i);
-                pin.RevealStart = now + k * RevealStagger;
+                pin.RevealStart = defer ? RevealAfterIntro : now + k * RevealStagger;
                 pin.Root.localScale = Vector3.zero;
+                if (defer) deferredReveal.Add(i);
                 Bounds bounds = LandBounds(i);
                 if (k == 0) frame = bounds;
                 else frame.Encapsulate(bounds);
@@ -279,7 +364,7 @@ namespace PainterIO.Runtime
             }
             if (k == 0) return;
             if (selected >= 0) frame.Encapsulate(LandBounds(selected));
-            revealFrameUntil = now + (k - 1) * RevealStagger + RevealRiseSeconds + RevealHoldSeconds;
+            revealFrameUntil = defer ? RevealAfterIntro : now + (k - 1) * RevealStagger + RevealRiseSeconds + RevealHoldSeconds;
             float full = HalfHeight(overview, 1.10f, 1.0f);
             focusSize = Mathf.Clamp(HalfHeight(frame, 1.15f, FocusMargin + PoleHeight * 0.5f), MinFocusSize, full);
             focusCenter = new Vector3(frame.center.x, SurfaceHeight(frame.center.x - transform.position.x, frame.center.z - transform.position.z) + transform.position.y + LandHeight + PoleHeight * 0.4f, frame.center.z);
@@ -296,6 +381,7 @@ namespace PainterIO.Runtime
         /// <summary>Close framing of the selected country's flag (EuropeShot frames); false goes back to the region view.</summary>
         public void SetCloseUp(bool on)
         {
+            FinishIntro();
             closeUp = on;
             if (selected >= 0) Focus(selected);
         }
@@ -508,6 +594,153 @@ namespace PainterIO.Runtime
             go.SetActive(false);
         }
 
+        // ------------------------------------------------------------------------------------------------------------
+        // Sky: atmosphere and stars above the horizon of the curved map.
+
+        /// <summary>
+        /// A quad child of the camera, filling its view behind everything (EuropeSky.shader, queue Background, no depth
+        /// write). Each fragment is one camera ray (EuropeSkyCommon.hlsl): rays that meet the curved sea get the clear color
+        /// (OceanBackground), rays that pass above it get the atmosphere (by their clearance above the limb) and the stars.
+        /// </summary>
+        private void BuildSky()
+        {
+            var shader = Resources.Load<Shader>("Shaders/EuropeSky");
+            if (shader == null) return;   // the clear color above the horizon rather than a broken map
+            skyMaterial = new Material(shader) { name = "Europe sky" };
+            skyMaterial.SetColor(SkyGround, OceanBackground);
+            skyMaterial.SetFloat(SkyRadius, CurvatureRadius);
+            skyMaterial.SetFloat(SkyOverscanId, SkyOverscan);
+            var mesh = new Mesh { name = "Sky quad" };
+            mesh.SetVertices(new List<Vector3> { new Vector3(-0.5f, -0.5f, 0), new Vector3(0.5f, -0.5f, 0), new Vector3(0.5f, 0.5f, 0), new Vector3(-0.5f, 0.5f, 0) });
+            mesh.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+            mesh.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            meshes.Add(mesh);
+            var go = new GameObject("Sky") { layer = MapLayer };
+            go.transform.SetParent(mapCamera.transform, false);
+            go.transform.localPosition = new Vector3(0f, 0f, SkyDistance);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            sky = go.AddComponent<MeshRenderer>();
+            sky.sharedMaterial = skyMaterial;
+            sky.shadowCastingMode = ShadowCastingMode.Off;
+            sky.receiveShadows = false;
+            sky.lightProbeUsage = LightProbeUsage.Off;
+            sky.enabled = false;
+        }
+
+        /// <summary>
+        /// The country screen's full screen backdrop (its flat ocean colored Image) and the map picture's rect: while part
+        /// of the screen, extended along the same camera rays, looks above the horizon, the Image gets the
+        /// EuropeSkyBackdrop material and continues the map's sky around the viewport; otherwise its material is reset to
+        /// the default UI material, the flat color of before.
+        /// </summary>
+        public void AttachBackdrop(UnityEngine.UI.Graphic image, RectTransform mapPicture)
+        {
+            if (backdrop != null && backdropSky) backdrop.material = null;
+            backdrop = image;
+            picture = mapPicture;
+            backdropSky = false;
+            if (backdropMaterial == null)
+            {
+                var shader = Resources.Load<Shader>("Shaders/EuropeSkyBackdrop");
+                if (shader != null)
+                {
+                    backdropMaterial = new Material(shader) { name = "Europe sky backdrop" };
+                    backdropMaterial.SetColor(SkyGround, OceanBackground);
+                    backdropMaterial.SetFloat(SkyRadius, CurvatureRadius);
+                    backdropMaterial.SetFloat(SkyOverscanId, 1f);
+                }
+            }
+            UpdateSky();
+        }
+
+        /// <summary>
+        /// Fits the sky quad to the view, switches the sky of the quad and of the backdrop on or off, and feeds their
+        /// shaders the same values (ApplyView, so in the frame the camera moves). A sky is drawn only when a corner of its
+        /// area looks above the horizon: the rays that meet the sea form a convex region of the view plane, so with the
+        /// four corners on the sea the whole area is, and the map and the screen render exactly as without a sky.
+        /// </summary>
+        private void UpdateSky()
+        {
+            if (sky == null) return;
+            bool visible = SkyInPicture(-1f, -1f, 1f, 1f);
+            if (sky.enabled != visible) sky.enabled = visible;
+            bool behind = false;
+            if (backdrop != null && backdropMaterial != null && BackdropArea(out Vector4 viewport, out Vector2 min, out Vector2 max))
+            {
+                behind = SkyInPicture(min.x, min.y, max.x, max.y);
+                if (behind) backdropMaterial.SetVector(SkyPicture, viewport);
+            }
+            if (backdrop != null && behind != backdropSky) backdrop.material = behind ? backdropMaterial : null;
+            backdropSky = behind;
+            if (visible)
+            {
+                sky.transform.localScale = new Vector3(2f * viewSize * aspect * SkyOverscan, 2f * viewSize * SkyOverscan, 1f);
+                FeedSky(skyMaterial);
+            }
+            if (behind) FeedSky(backdropMaterial);
+        }
+
+        /// <summary>The camera values both sky shaders read (EuropeSkyCommon.hlsl): the same for the quad and the backdrop.</summary>
+        private void FeedSky(Material target)
+        {
+            Transform cam = mapCamera.transform;
+            float pixels = viewportPixels > 0f ? viewportPixels * 0.5f : (display != null ? display.height * 0.25f : 500f);
+            target.SetVector(SkyOrigin, transform.position);
+            target.SetVector(SkyCamPos, cam.position);
+            target.SetVector(SkyCamRight, cam.right);
+            target.SetVector(SkyCamUp, cam.up);
+            target.SetVector(SkyForward, cam.forward);
+            target.SetVector(SkyView, new Vector4(viewSize * aspect, viewSize, pixels, tilt));
+        }
+
+        /// <summary>True when a corner of this area of the picture (picture coordinates, -1..1 across the view) looks above the horizon.</summary>
+        private bool SkyInPicture(float xMin, float yMin, float xMax, float yMax)
+        {
+            Transform cam = mapCamera.transform;
+            Vector3 forward = cam.forward;
+            Vector3 origin = cam.position - transform.position;
+            Vector3 right = cam.right * (viewSize * aspect);
+            Vector3 up = cam.up * viewSize;
+            return !(RayMeetsSea(origin + right * xMin + up * yMin, forward) && RayMeetsSea(origin + right * xMax + up * yMin, forward)
+                     && RayMeetsSea(origin + right * xMin + up * yMax, forward) && RayMeetsSea(origin + right * xMax + up * yMax, forward));
+        }
+
+        /// <summary>
+        /// The map viewport in the root canvas space (centre, half size: what the backdrop shader's vertices are measured
+        /// in) and the backdrop's extent in picture coordinates. False while the layout is not there yet.
+        /// </summary>
+        private bool BackdropArea(out Vector4 viewport, out Vector2 min, out Vector2 max)
+        {
+            viewport = default;
+            min = max = default;
+            Canvas canvas = backdrop.canvas;
+            if (canvas == null || picture == null) return false;
+            Transform space = canvas.rootCanvas.transform;
+            picture.GetWorldCorners(corners);
+            Vector2 a = space.InverseTransformPoint(corners[0]), b = space.InverseTransformPoint(corners[2]);
+            Vector2 centre = (a + b) * 0.5f, half = (b - a) * 0.5f;
+            if (Mathf.Abs(half.x) < 0.001f || Mathf.Abs(half.y) < 0.001f) return false;
+            backdrop.rectTransform.GetWorldCorners(corners);
+            Vector2 c = space.InverseTransformPoint(corners[0]), d = space.InverseTransformPoint(corners[2]);
+            min = new Vector2((c.x - centre.x) / half.x, (c.y - centre.y) / half.y);
+            max = new Vector2((d.x - centre.x) / half.x, (d.y - centre.y) / half.y);
+            viewport = new Vector4(centre.x, centre.y, half.x, half.y);
+            return true;
+        }
+
+        /// <summary>
+        /// True when the line through this point (relative to the view's origin) along the direction meets the curved sea
+        /// (SurfaceHeight): its lowest clearance above the surface, c - b^2 / 4a as in Hit, is not positive.
+        /// </summary>
+        private static bool RayMeetsSea(Vector3 origin, Vector3 direction)
+        {
+            float a = (direction.x * direction.x + direction.z * direction.z) / (2f * CurvatureRadius);
+            if (a < 0.000001f) return true;   // a vertical line always meets it
+            float b = direction.y + (origin.x * direction.x + origin.z * direction.z) / CurvatureRadius;
+            float c = origin.y + (origin.x * origin.x + origin.z * origin.z) / (2f * CurvatureRadius);
+            return b * b - 4f * a * c >= 0f;
+        }
+
         /// <summary>
         /// The glow ribbon along every outer ring of the country, on its top face: three vertices per contour point (inner
         /// halo edge, contour, outer halo edge), all at the point itself, with the mitered outward direction as NORMAL and the
@@ -582,6 +815,7 @@ namespace PainterIO.Runtime
         public bool SetAspect(float widthOverHeight, float viewportWidth = 0f, float viewportHeight = 0f)
         {
             widthOverHeight = Mathf.Clamp(widthOverHeight, 0.4f, 2.5f);
+            if (viewportHeight > 0f) viewportPixels = viewportHeight;   // the stars' size on screen (FeedSky)
             // Supersampling smooths the cloth and its moving edges, even at the default window size.
             int limit = Mathf.Min(DisplayResolutionLimit, SystemInfo.maxTextureSize);
             int longestSide = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(viewportWidth, viewportHeight) * 2f / 64f) * 64,
@@ -604,11 +838,15 @@ namespace PainterIO.Runtime
             return true;
         }
 
-        /// <summary>Half height of the orthographic view that frames the bounds, for the current aspect.</summary>
+        /// <summary>
+        /// Half height of the orthographic view that frames the bounds, for the current aspect and the framing tilt: the
+        /// camera's tilt, or during the intro the arrival tilt, so every framing computed meanwhile is the arrival one.
+        /// </summary>
         private float HalfHeight(Bounds bounds, float gain, float margin)
         {
-            Vector3 right = mapCamera.transform.right;
-            Vector3 up = mapCamera.transform.up;
+            Quaternion rotation = CameraRotation(IntroPlaying ? DefaultTilt : tilt);
+            Vector3 right = rotation * Vector3.right;
+            Vector3 up = rotation * Vector3.up;
             Vector3 half = bounds.extents;
             Vector3 xz = new Vector3(half.x, 0, half.z);
             float horizontal = Vector3.Dot(xz, new Vector3(Mathf.Abs(right.x), 0, Mathf.Abs(right.z)));
@@ -634,7 +872,7 @@ namespace PainterIO.Runtime
             focusCenter = new Vector3(bounds.center.x, transform.position.y + SurfaceHeight(bounds.center.x - transform.position.x, bounds.center.z - transform.position.z) + LandHeight, bounds.center.z);
         }
 
-        /// <summary>Jumps to the overview of the whole map; the next Select eases from there (used when the screen opens).</summary>
+        /// <summary>Jumps to the overview of the whole map; the next Select eases from there.</summary>
         public void ShowOverview()
         {
             viewCenter = overview.center;
@@ -642,9 +880,95 @@ namespace PainterIO.Runtime
             ApplyView();
         }
 
+        // ------------------------------------------------------------------------------------------------------------
+        // Opening intro.
+
+        /// <summary>
+        /// Starts the opening intro (EuropeScreen.OnShow, before Select and PlayReveal): the view jumps to the overview at
+        /// the widest zoom (MaxZoomOutSize) with IntroTilt, then one eased parameter (smoothstep over IntroSeconds,
+        /// unscaled) brings the centre, the zoom (interpolated on its logarithm) and the tilt together to the target the
+        /// next Select / PlayReveal sets, at DefaultTilt, reached exactly. Framings computed meanwhile use DefaultTilt.
+        /// </summary>
+        public void PlayIntro()
+        {
+            FinishIntro();   // a previous intro still running (and its deferred reveal) ends first
+            introStart = Time.unscaledTime;
+            introHeld = false;
+            introFromCenter = overview.center;
+            introFromSize = HalfHeight(overview, 1.10f, 1.0f);
+            focusCenter = viewCenter = introFromCenter;
+            focusSize = viewSize = introFromSize;
+            revealFrameUntil = -1f;
+            tilt = IntroTilt;
+            mapCamera.transform.rotation = CameraRotation(tilt);
+            ApplyView();
+        }
+
+        /// <summary>
+        /// Ends the intro at once: the arrival pose (the current target, DefaultTilt) is shown, and the flags waiting for
+        /// the intro start rising. Nothing when no intro plays. Every gesture calls it before acting.
+        /// </summary>
+        public void FinishIntro()
+        {
+            if (!IntroPlaying) return;
+            introStart = -1f;
+            introHeld = false;
+            tilt = DefaultTilt;
+            mapCamera.transform.rotation = CameraRotation(tilt);
+            viewCenter = focusCenter;
+            viewSize = focusSize;
+            ApplyView();
+            StartDeferredReveal(Time.unscaledTime);
+        }
+
+        /// <summary>Holds the intro on its first frame while true (probes take the start pose); false lets it play from there.</summary>
+        public void HoldIntro(bool hold)
+        {
+            if (!IntroPlaying) return;
+            introHeld = hold;
+            introStart = Time.unscaledTime;
+        }
+
+        /// <summary>Advances the intro (LateUpdate); ends it on the exact target pose.</summary>
+        private void AnimateIntro()
+        {
+            float now = Time.unscaledTime;
+            if (introHeld) introStart = now;
+            float t = (now - introStart) / IntroSeconds;
+            if (t >= 1f)
+            {
+                FinishIntro();
+                return;
+            }
+            float e = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t));
+            tilt = Mathf.Lerp(IntroTilt, DefaultTilt, e);
+            mapCamera.transform.rotation = CameraRotation(tilt);
+            viewCenter = Vector3.Lerp(introFromCenter, focusCenter, e);
+            viewSize = Mathf.Exp(Mathf.Lerp(Mathf.Log(introFromSize), Mathf.Log(focusSize), e));
+            ApplyView();
+        }
+
+        /// <summary>The flags held back by PlayReveal during the intro rise from now, RevealStagger apart, framed as usual.</summary>
+        private void StartDeferredReveal(float now)
+        {
+            int k = 0;
+            foreach (int i in deferredReveal)
+            {
+                Pin pin = pins[i];
+                if (pin == null || pin.RevealStart < RevealAfterIntro) continue;   // shown or hidden meanwhile
+                pin.RevealStart = now + k * RevealStagger;
+                k++;
+            }
+            deferredReveal.Clear();
+            // With no flag left to raise, the framing expires at once (LateUpdate goes back to the selection).
+            if (revealFrameUntil >= RevealAfterIntro)
+                revealFrameUntil = k > 0 ? now + (k - 1) * RevealStagger + RevealRiseSeconds + RevealHoldSeconds : now;
+        }
+
         /// <summary>Move the map with a pointer delta measured as a fraction of the viewport.</summary>
         public void Pan(Vector2 deltaViewport)
         {
+            FinishIntro();
             revealFrameUntil = -1f;
             Vector3 right = mapCamera.transform.right;
             Vector3 up = mapCamera.transform.up;
@@ -663,36 +987,48 @@ namespace PainterIO.Runtime
         /// <summary>Zoom by logarithmic steps; positive values move closer.</summary>
         public void Zoom(float steps)
         {
+            FinishIntro();
             revealFrameUntil = -1f;
             float full = HalfHeight(overview, 1.10f, 1.0f);
             focusSize = Mathf.Clamp(focusSize * Mathf.Exp(-steps * 0.16f), CloseUpSize, full);
         }
 
-        /// <summary>The camera tilt in degrees from the vertical (0 = top view), between MinTilt and MaxTilt.</summary>
+        /// <summary>
+        /// The camera tilt in degrees from the vertical (0 = top view), between MinTilt and MaxTilt (from IntroTilt down to
+        /// DefaultTilt while the intro plays).
+        /// </summary>
         public float Tilt => tilt;
 
         /// <summary>Tilts the camera by some degrees (positive: lower, toward the horizon); the view keeps its centre and size.</summary>
         public void TiltBy(float degrees)
         {
             if (float.IsNaN(degrees) || degrees == 0f) return;
+            FinishIntro();
             tilt = Mathf.Clamp(tilt + degrees, MinTilt, MaxTilt);
-            mapCamera.transform.rotation = Quaternion.Euler(90f - tilt, CameraYaw, 0);
+            mapCamera.transform.rotation = CameraRotation(tilt);
             ApplyView();
         }
+
+        private static Quaternion CameraRotation(float degreesFromVertical) => Quaternion.Euler(90f - degreesFromVertical, CameraYaw, 0);
 
         private void ApplyView()
         {
             mapCamera.orthographicSize = viewSize;
             mapCamera.transform.position = viewCenter - mapCamera.transform.forward * 95;
+            UpdateSky();
         }
 
         private void LateUpdate()
         {
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
-            float k = 1f - Mathf.Exp(-FocusRate * dt);
-            viewCenter = Vector3.Lerp(viewCenter, focusCenter, k);
-            viewSize = Mathf.Lerp(viewSize, focusSize, k);
-            ApplyView();
+            if (IntroPlaying) AnimateIntro();
+            else
+            {
+                float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                float k = 1f - Mathf.Exp(-FocusRate * dt);
+                viewCenter = Vector3.Lerp(viewCenter, focusCenter, k);
+                viewSize = Mathf.Lerp(viewSize, focusSize, k);
+                ApplyView();
+            }
             if (ring.gameObject.activeSelf)
             {
                 float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 5f);
@@ -808,17 +1144,19 @@ namespace PainterIO.Runtime
 
         private void BuildOcean(Bounds bounds)
         {
-            const int segments = 80;
+            const int segments = 112;
             const float unitsPerTile = 15f;
+            // Extend the curved sea beyond the camera's widest framing, avoiding a visible rectangular edge: 80 units
+            // (50 before 2026-12-04) so the grazing start of the intro (IntroTilt) sees sea down to the bottom of the view.
+            const float margin = 80f;
             var vertices = new List<Vector3>();
             var uvs = new List<Vector2>();
             var indices = new List<int>();
             var colors = new List<Color32>();
-            // Extend the curved sea beyond the camera's widest framing, avoiding a visible rectangular edge.
-            float minX = bounds.min.x - transform.position.x - 50f;
-            float maxX = bounds.max.x - transform.position.x + 50f;
-            float minZ = bounds.min.z - transform.position.z - 50f;
-            float maxZ = bounds.max.z - transform.position.z + 50f;
+            float minX = bounds.min.x - transform.position.x - margin;
+            float maxX = bounds.max.x - transform.position.x + margin;
+            float minZ = bounds.min.z - transform.position.z - margin;
+            float maxZ = bounds.max.z - transform.position.z + margin;
             for (int z = 0; z <= segments; z++)
             for (int x = 0; x <= segments; x++)
             {
@@ -1134,6 +1472,9 @@ namespace PainterIO.Runtime
             if (medalTexture != null) Destroy(medalTexture);
             if (glowMaterial != null) Destroy(glowMaterial);
             if (glowMesh != null) Destroy(glowMesh);
+            if (skyMaterial != null) Destroy(skyMaterial);
+            if (backdrop != null && backdropSky) backdrop.material = null;   // the screen's Image goes back to its flat color
+            if (backdropMaterial != null) Destroy(backdropMaterial);
             foreach (Mesh mesh in meshes) Destroy(mesh);
         }
     }

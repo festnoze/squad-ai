@@ -87,6 +87,12 @@ namespace PainterIO.Runtime
         /// <summary>Rule v2.6: the level index of a bonus level session (the seed of its coin field); 0 otherwise.</summary>
         public int BonusLevelIndex { get; internal set; }
 
+        /// <summary>Rule v2.11: the game a bonus level session plays (BonusLevelSession.Create); Field for any other session.</summary>
+        public BonusLevelMode BonusMode { get; internal set; }
+
+        /// <summary>Rule v2.11: how a bonus level is shown (camera, ground, walls); null = the open field of rule v2.7.</summary>
+        public BonusLevelView LevelView { get; internal set; }
+
         /// <summary>
         /// Rule v2.6 (2.6, 3c): the Boost stock (rule v2.7: bought with bonus coins) attached to this country round by CreateRound (whole
         /// seconds, given to the human through SimSetup.StartBoostSeconds, active from sim time 0); 0 when none. CreateRound
@@ -170,7 +176,8 @@ namespace PainterIO.Runtime
         /// The biome whose CHARACTER that player shows (the portrait drawn by PearlView): the round's biome
         /// (BiomeTheme.Current) for the human and whenever the "biome mix" option (SkillProgress.BiomeMixOn) is off; with
         /// the option on, each bot gets a biome drawn from the round seed, stable for the whole simulation, the bots
-        /// sharing a shuffle of the three biomes so that up to three of them all differ. The bot's DOMAIN follows the same
+        /// sharing a shuffle of the BiomeTheme.Count biomes (five since 2026-12-03, decision D6) so that up to that many of
+        /// them all differ (a round has at most four players, so the bots always differ). The bot's DOMAIN follows the same
         /// biome (BiomeMixRenderer draws it with that biome's composite and palette); the ground around it, the frame of
         /// the arena, the trails outside a domain, the effects and the sounds stay the round's biome.
         /// </summary>
@@ -185,8 +192,10 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// The character biome draw of a simulation: one BiomeId (as int) per player index. The players other than the
-        /// human take, in index order, the entries of a shuffle of the three biomes seeded by the round seed (the fourth
-        /// one starts the shuffle again). The human's entry is not used (CharacterBiome answers the round's biome).
+        /// human take, in index order, the entries of a shuffle of the BiomeTheme.Count biomes seeded by the round seed
+        /// (a bot past the last entry starts the shuffle again). The human's entry is not used (CharacterBiome answers the
+        /// round's biome). The shuffle length follows BiomeTheme.Count, so the draw of a given seed changed when the
+        /// biome count went from three to five (view only: the simulation hash does not depend on it).
         /// </summary>
         public static int[] CharacterDraw(ulong roundSeed, int playerCount, int humanIndex)
         {
@@ -460,12 +469,14 @@ namespace PainterIO.Runtime
                 PlayerCount = controllers.Length,
                 Names = DefaultNames(controllers.Length, 0),
                 HumanIndex = 0,
+                // Rule v2.9 (contract 38): the human of a real round can be revived after a rewarded ad (GameDirector.Continue).
+                Revivable = RevivableHuman(controllers.Length, 0),
             };
             if (country != null)
             {
-                // Contract 34: a country round uses the selected country area factor; the
+                // Rule v2.12 (docs/COUNTRY_SIZE.md): a country round gets the play area of the country's rank; the
                 // classic square arena (no country) keeps Tuning's size.
-                CountryScale.Apply(config);
+                CountrySize.Apply(config, country);
                 country.Configure(config, setup);
             }
             // Rule v2.6 (docs/BONUS_LEVEL_PLAN.md 2.6, 3c): a country round (never the square arena, the attract match, a
@@ -481,6 +492,43 @@ namespace PainterIO.Runtime
             };
             session.AwaitStart();
             return session;
+        }
+
+        /// <summary>Rule v2.9: SimSetup.Revivable with only the human flagged.</summary>
+        private static bool[] RevivableHuman(int playerCount, int human)
+        {
+            var flags = new bool[playerCount];
+            if (human >= 0 && human < playerCount) flags[human] = true;
+            return flags;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Rule v2.9 (contract 38): continue after a rewarded ad.
+
+        private bool revivePending;
+
+        /// <summary>True when the human of this session can be revived now (Simulation.CanRevive; false in attract and once closed).</summary>
+        public bool CanReviveHuman => !closed && HumanIndex >= 0 && Sim.CanRevive(HumanIndex);
+
+        /// <summary>
+        /// Revives the human (Simulation.Revive, shield of shieldSeconds from the current sim time). Its events are kept for
+        /// ForwardPendingEvents, so the caller decides when the views hear them (after the state is back to Playing). False
+        /// when CanReviveHuman is false.
+        /// </summary>
+        public bool ReviveHuman(double shieldSeconds)
+        {
+            if (!CanReviveHuman) return false;
+            if (!Sim.Revive(HumanIndex, shieldSeconds)) return false;
+            revivePending = true;
+            return true;
+        }
+
+        /// <summary>Forwards the events of the last ReviveHuman to the EventRaised subscribers, once (no-op otherwise).</summary>
+        public void ForwardPendingEvents()
+        {
+            if (!revivePending) return;
+            revivePending = false;
+            OnStepped(Sim);
         }
 
         /// <summary>
@@ -787,10 +835,10 @@ namespace PainterIO.Runtime
 
     /// <summary>
     /// Command-line options of the player (Windows; harmless elsewhere): -fps n, -lasso 0|1, -sparkFactor x,
-    /// -roundDuration s, -ringInterval s, -biome liquid|fire|electric, -devshot dir, -probe, -mute. Wave D-2
+    /// -roundDuration s, -ringInterval s, -biome liquid|fire|electric|air|virus, -devshot dir, -probe, -mute. Wave D-2
     /// (BIOME_TRAITS 5): -classic, -traits "&lt;RuleTraits key&gt;" (or "default": the biome's line of the table) and
-    /// -trait &lt;Id&gt;=0|1 (repeatable). Contract 34: -countryScale f (area factor of country rounds). Parsed once; tests
-    /// may call Reload.
+    /// -trait &lt;Id&gt;=0|1 (repeatable). Rule v2.12 (docs/COUNTRY_SIZE.md): -countryLargestArea f and -countrySizeRatio f
+    /// (the two country size parameters). Parsed once; tests may call Reload.
     /// </summary>
     public static class LaunchArgs
     {
@@ -798,7 +846,7 @@ namespace PainterIO.Runtime
         private static bool parsed;
         private static int fps;
         private static bool? lasso;
-        private static double? sparkFactor, roundDuration, ringInterval, countryScale;
+        private static double? sparkFactor, roundDuration, ringInterval, countryLargestArea, countrySizeRatio;
         private static BiomeId? biome;
         private static bool classic;
         private static string traitsKey;
@@ -821,12 +869,18 @@ namespace PainterIO.Runtime
         public static double? RingInterval { get { Parse(); return ringInterval; } }
 
         /// <summary>
-        /// Contract 34: -countryScale f, the area factor of country rounds (overrides SaveData.CountryScale, any value),
-        /// clamped to [CountryScale.FlagMin, CountryScale.FlagMax]; null when absent.
+        /// Rule v2.12: -countryLargestArea f, the play area of the largest country in classic arenas (overrides
+        /// country_size.json), through CountrySizing.ClampLargestArea ([0.25, 4], not &gt; 0 gives the default); null when absent.
         /// </summary>
-        public static double? CountryScale { get { Parse(); return countryScale; } }
+        public static double? CountryLargestArea { get { Parse(); return countryLargestArea; } }
 
-        /// <summary>-biome liquid|fire|electric (or 0|1|2), null when absent or not a biome (contract 25.1).</summary>
+        /// <summary>
+        /// Rule v2.12: -countrySizeRatio f, largest over smallest country play area (overrides country_size.json), through
+        /// CountrySizing.ClampSizeRatio ([1, 10], not &gt; 0 gives the default); null when absent.
+        /// </summary>
+        public static double? CountrySizeRatio { get { Parse(); return countrySizeRatio; } }
+
+        /// <summary>-biome liquid|fire|electric|air|virus (or 0..4), null when absent or not a biome (contract 25.1).</summary>
         public static BiomeId? Biome { get { Parse(); return biome; } }
 
         /// <summary>Wave D-2: -classic (every trait off for every round, the attract match and scripted sessions).</summary>
@@ -895,7 +949,7 @@ namespace PainterIO.Runtime
             }
             fps = 0;
             lasso = null;
-            sparkFactor = roundDuration = ringInterval = countryScale = null;
+            sparkFactor = roundDuration = ringInterval = countryLargestArea = countrySizeRatio = null;
             biome = BiomeTheme.Parse(ValueRaw("-biome"));
             if (TryDouble("-fps", out double f) && f >= 1.0) fps = (int)Math.Min(1000.0, Math.Round(f));
             string l = ValueRaw("-lasso");
@@ -903,8 +957,8 @@ namespace PainterIO.Runtime
             if (TryDouble("-sparkFactor", out double s)) sparkFactor = Clamp(s, 1.05, 5.0);
             if (TryDouble("-roundDuration", out double r)) roundDuration = Clamp(r, 5.0, 900.0);
             if (TryDouble("-ringInterval", out double i)) ringInterval = Clamp(i, 1.0, 300.0);
-            if (TryDouble("-countryScale", out double cs))
-                countryScale = Clamp(cs, global::PainterIO.Runtime.CountryScale.FlagMin, global::PainterIO.Runtime.CountryScale.FlagMax);
+            if (TryDouble("-countryLargestArea", out double la)) countryLargestArea = CountrySizing.ClampLargestArea(la);
+            if (TryDouble("-countrySizeRatio", out double sr)) countrySizeRatio = CountrySizing.ClampSizeRatio(sr);
             ParseTraits();
         }
 

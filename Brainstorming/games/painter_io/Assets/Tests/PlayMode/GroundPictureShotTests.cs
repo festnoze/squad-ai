@@ -2,6 +2,8 @@
 // biome's own picture) and with other pictures, so the look of the free ground under the domains can be checked without
 // building the player. Also checks which picture each choice gives, that every PNG of Resources/Backgrounds is found by
 // the scan, and that the Random choice shows another picture at every round. Settings stay in memory.
+// Five biomes (decision D5 of docs/NEW_BIOMES_AIR_VIRUS.md): Liquid's Auto picture is the water ripples, Air shows the
+// clouds and Virus the cells tile; the new tile is also shown under an older biome and older tiles under the new ones.
 using System.Collections;
 using System.IO;
 using NUnit.Framework;
@@ -45,10 +47,17 @@ public sealed class GroundPictureShotTests
 
             var plan = new (BiomeId biome, string auto, string[] others)[]
             {
-                (BiomeId.Liquid, "clouds-tile", new[] { "brushed-metal-horizontal-tile", "water-ripples-tile", "clouds-light-tile" }),
-                (BiomeId.Fire, "embers-tile", new[] { "brushed-metal-light-tile", "embers-warm-tile", "copper-hex-tile" }),
-                (BiomeId.Electric, "electronics-tile", new[] { "circuit-gold-tile" }),
+                // The three light tiles of 2026-12-04 (sandstone, frosted circuit, frost) are shot under one biome each.
+                (BiomeId.Liquid, "water-ripples-tile", new[] { "brushed-metal-horizontal-tile", "clouds-tile", "clouds-light-tile", "sandstone-tile" }),
+                // Since 2026-12-04 Fire's Auto picture is the warm embers and Electric's the gold circuit.
+                (BiomeId.Fire, "embers-warm-tile", new[] { "brushed-metal-horizontal-tile", "sandstone-tile" }),
+                (BiomeId.Electric, "circuit-gold-tile", new[] { "cells-tile", "circuit-frost-tile" }),
+                (BiomeId.Air, "clouds-tile", new[] { "clouds-light-tile", "water-ripples-tile", "frost-tile" }),
+                (BiomeId.Virus, "cells-tile", new[] { "embers-warm-tile", "circuit-gold-tile", "frost-tile" }),
             };
+            Assert.That(plan.Length, Is.EqualTo(BiomeTheme.Count), "every biome is shot");
+            foreach (var step in plan)
+                Assert.That(GroundPictures.BiomePicture[(int)step.biome], Is.EqualTo(step.auto), step.biome + "'s Auto picture");
             foreach (var step in plan)
             {
                 if (GameDirector.Instance != null)

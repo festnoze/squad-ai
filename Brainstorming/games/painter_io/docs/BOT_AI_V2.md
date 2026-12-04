@@ -83,7 +83,7 @@ folder and does not call it. Copying a helper function from it into the new code
    lists (`Trail.Points`, `Trail.Arc`, `OwnerGrid.OwnerAt`, `GridQueries.NearestOwned`, `GridRaster.FirstEntry`).
 5. **Trait aware by construction.** Never use `Tuning` constants for speeds or radii. Read `view.EffectiveSpeed(i)`,
    `view.Config.ContactRadius`, `view.Config.SparkSpeedOf(...)`, `view.IsShielded(i)`. This is what makes the bots
-   correct in the three biomes without special cases.
+   correct in every biome without special cases.
 6. **Works on country arenas.** Never assume a square arena. Use `view.Arena.SignedDistance` and `ClampInside`.
 7. **English** for code, comments and documents. Async methods, if any, are prefixed with `a` (none are expected).
 8. **File ownership.** A task edits only the files listed for it in section 11. Shared types change only through the

@@ -1,0 +1,5 @@
+{
+  "_help": "Painter.io country size (rule v2.12, docs/COUNTRY_SIZE.md). The countries are ranked by real area and their play area grows by the same percentage from one rank to the next. largestArea: play area of the largest country, in classic arenas (1.0 = the 64 x 64 u square = 4096 u2), 0.25 to 4. sizeRatio: play area of the largest country divided by that of the smallest, 1 to 10 (1 = every country has the same play area). A key left out, or a value out of range, falls back to or is clamped by the code (Assets/Scripts/Core/World/CountrySizing.cs). The launch flags -countryLargestArea <f> and -countrySizeRatio <f> override this file.",
+  "largestArea": 1.1,
+  "sizeRatio": 3.0
+}

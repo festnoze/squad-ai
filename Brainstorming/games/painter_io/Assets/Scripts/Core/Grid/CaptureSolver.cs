@@ -9,11 +9,13 @@ namespace PainterIO.Core
     ///   (i)   ReachAfter: scanline span fill from the seeds (non-wall cells on the border of B and every Void cell of B)
     ///         with walls = OwnP + TrailCells;
     ///   (ii)  U = cells of B that are not Void, not walls and not ReachAfter;
-    ///   (iii) multi-source flood from the non-own trail cells that touch ReachAfter (or lie on the border of B, where
-    ///         the outside begins), spreading through non-own trail cells and U cells. It is run as a scanline span fill
-    ///         (the same reachable set as a cell-by-cell BFS, several times faster on large boxes). The U cells it
-    ///         reaches are the Interior: they were reachable from outside before the trail was added. Unreached U cells
-    ///         are holes that own domain already enclosed; they stay as they are (step 4);
+    ///   (iii) multi-source flood from EVERY non-own trail cell, spreading through non-own trail cells and U cells. It is
+    ///         run as a scanline span fill (the same reachable set as a cell-by-cell BFS, several times faster on large
+    ///         boxes). The U cells it reaches are the Interior: the cells the trail newly encloses, and (rule v2.14,
+    ///         2026-12-04) every cell of a hole of the own domain that the trail ENTERS. Such a hole was already enclosed
+    ///         by own domain alone, so no trail cell in it touches ReachAfter: before v2.14 the seeds were only the trail
+    ///         cells touching ReachAfter and a trail drawn across a hole captured nothing. A hole the trail does not
+    ///         enter still stays as it is (step 4): its U cells are not reached;
     ///   Rim = trail cells 8-adjacent to the Interior (contract 23.2 D1); Captured = (Interior + Rim + pocket) minus Void
     ///   minus OwnP.
     /// The floods stay 4-connected (what is enclosed is unchanged); only the Rim looks at the 8 neighbours. A diagonal trail
@@ -46,9 +48,10 @@ namespace PainterIO.Core
         /// <summary>
         /// Section 7. Pure: does not mutate g. Returns captured cell indices, ascending, excluding Void and cells already
         /// owned by player. outline = loop-erased trail (the caller runs LoopErase; this method never does); pocket may
-        /// be null (its cells are added as one set union, R17).
+        /// be null (its cells are added as one set union, R17). enteredHoles (rule v2.14, SimConfig.EnteredHole): true
+        /// captures the holes of the own domain that the trail enters; false is the solver before v2.14, bit-identical.
         /// </summary>
-        public static int[] Compute(OwnerGrid g, byte player, IReadOnlyList<Vec2d> outline, CellMask pocket)
+        public static int[] Compute(OwnerGrid g, byte player, IReadOnlyList<Vec2d> outline, CellMask pocket, bool enteredHoles = true)
         {
             if (g == null) throw new ArgumentNullException(nameof(g));
             if (player == OwnerGrid.Neutral || player == OwnerGrid.Void)
@@ -138,18 +141,24 @@ namespace PainterIO.Core
             // Step (i): ReachAfter.
             SpanFill(buf, flags, box, sp, ReachBlocked, Reach);
 
-            // Step (iii): seeds = non-own trail cells touching ReachAfter or the border of B.
+            // Step (iii): seeds = every non-own trail cell (rule v2.14). A trail cell outside any enclosure only reaches
+            // other trail cells (its neighbours are ReachAfter cells, which block the flood), so it adds no Interior; a
+            // trail cell inside a hole of the own domain reaches the whole hole. With enteredHoles false (the solver before
+            // v2.14) only the trail cells touching ReachAfter or the border of B are seeds, so a hole is never reached.
             sp = 0;
             stack = buf.Stack;
             for (int k = 0; k < trailCount; k++)
             {
                 int idx = trail[k];
                 if ((flags[idx] & InteriorBlocked) != 0) continue;
-                int j = idx / size, i = idx - j * size;
-                bool seed = i == box.I0 || i == box.I1 || j == box.J0 || j == box.J1
-                    || (flags[idx - 1] & Reach) != 0 || (flags[idx + 1] & Reach) != 0
-                    || (flags[idx - size] & Reach) != 0 || (flags[idx + size] & Reach) != 0;
-                if (!seed) continue;
+                if (!enteredHoles)
+                {
+                    int j = idx / size, i = idx - j * size;
+                    bool seed = i == box.I0 || i == box.I1 || j == box.J0 || j == box.J1
+                        || (flags[idx - 1] & Reach) != 0 || (flags[idx + 1] & Reach) != 0
+                        || (flags[idx - size] & Reach) != 0 || (flags[idx + size] & Reach) != 0;
+                    if (!seed) continue;
+                }
                 if (sp == stack.Length) stack = buf.GrowStack();
                 stack[sp++] = idx;
             }

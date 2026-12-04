@@ -1,4 +1,4 @@
-// Owned by BI (wave B-2). EditMode checks of the biome infrastructure (contract 25.1, 25.2): the three themes carry the
+// Owned by BI (wave B-2). EditMode checks of the biome infrastructure (contract 25.1, 25.2): the five themes carry the
 // contract values, BiomeTheme.Current / Get / Changed / Parse, the liquid shader fallback, Palette following the biome,
 // the Strings names, the -biome command line, the per-biome FillDuration of the fill wave and the _PIO_RevealTime data,
 // the live shader re-binding of the bead and overlay batches and the BiomeFx host. Every test leaves the Liquid biome
@@ -86,8 +86,36 @@ namespace PainterIO.Tests
             AssertColor("#B4B9C1", elec.OutsideArena, "electric outside");
             AssertColor("#F3EEE8", liquid.UiAccent, "liquid HUD accent = the UI light (HUD unchanged)");
 
+            // Air (id 3) and Virus (id 4), docs/NEW_BIOMES_AIR_VIRUS.md: the liquid palette unchanged (decision D3).
+            BiomeTheme air = BiomeTheme.Get(BiomeId.Air);
+            BiomeTheme virus = BiomeTheme.Get(BiomeId.Virus);
+            Assert.AreEqual(BiomeId.Air, air.Id);
+            Assert.AreEqual(BiomeId.Virus, virus.Id);
+            Assert.AreEqual("biome.air", air.NameKey);
+            Assert.AreEqual("biome.virus", virus.NameKey);
+            Assert.AreEqual("AirComposite", air.CompositeShader);
+            Assert.AreEqual("AirBead", air.BeadShader);
+            Assert.AreEqual("AirOverlay", air.OverlayShader);
+            Assert.AreEqual("VirusComposite", virus.CompositeShader);
+            Assert.AreEqual("VirusBead", virus.BeadShader);
+            Assert.AreEqual("VirusOverlay", virus.OverlayShader);
+            Assert.AreEqual(0.45f, air.FillDuration, 1e-6f);
+            Assert.AreEqual(0.50f, virus.FillDuration, 1e-6f);
+            Assert.IsFalse(air.BloomOnHigh, "Air is soft, not emissive");
+            Assert.IsTrue(virus.BloomOnHigh);
+            for (int i = 0; i < 4; i++)
+            {
+                AssertColor(liquidColors[i], air.PlayerColors[i], "air " + i + " = the liquid palette");
+                AssertColor(liquidColors[i], virus.PlayerColors[i], "virus " + i + " = the liquid palette");
+            }
+            AssertColor("#1A2036", air.Ground, "air ground");
+            AssertColor("#160D1D", virus.Ground, "virus ground");
+            AssertColor("#B4B9C1", air.OutsideArena, "air outside");
+            AssertColor("#B4B9C1", virus.OutsideArena, "virus outside");
+            foreach (BiomeTheme t in new[] { air, virus }) Assert.That(t.BloomThreshold, Is.GreaterThanOrEqualTo(1.1f), "12.1 threshold");
+
             // Readability (25.5): the four player colors of every biome stay clearly distinct.
-            foreach (BiomeTheme t in new[] { liquid, fire, elec })
+            foreach (BiomeTheme t in new[] { liquid, fire, elec, air, virus })
             {
                 Assert.AreEqual(4, t.PlayerColors.Length);
                 Assert.AreEqual(4, t.SecondaryColors.Length);
@@ -118,13 +146,46 @@ namespace PainterIO.Tests
             Assert.IsNull(BiomeTheme.Parse(null));
             Assert.IsNull(BiomeTheme.Parse(""));
             Assert.AreEqual(BiomeId.Liquid, BiomeTheme.Clamp(-1));
-            Assert.AreEqual(BiomeId.Liquid, BiomeTheme.Clamp(3));
             Assert.AreEqual(BiomeId.Electric, BiomeTheme.Clamp(2));
+            Assert.AreEqual(BiomeId.Air, BiomeTheme.Clamp(3), "a stored 3 is Air since the five biomes");
+            Assert.AreEqual(BiomeId.Virus, BiomeTheme.Clamp(4));
+            Assert.AreEqual(BiomeId.Liquid, BiomeTheme.Clamp(5), "out of range gives Liquid");
             Assert.AreEqual("liquid", BiomeTheme.CommandNameOf(BiomeId.Liquid));
             Assert.AreEqual("fire", BiomeTheme.Get(BiomeId.Fire).CommandName);
             Assert.AreEqual("electric", BiomeTheme.CommandNameOf(BiomeId.Electric));
-            Assert.AreEqual(3, BiomeTheme.Count);
+            Assert.AreEqual(5, BiomeTheme.Count);
+            Assert.AreEqual(3, (int)BiomeId.Air, "decision D1");
+            Assert.AreEqual(4, (int)BiomeId.Virus, "decision D1");
             Assert.That(SaveData.Biome, Is.InRange(0, BiomeTheme.Count - 1), "SaveData.Biome is a valid biome");
+        }
+
+        [Test]
+        public void Biome_AirAndVirusParseAndRoundTripTheirCommandNames()
+        {
+            Assert.AreEqual("air", BiomeTheme.CommandNameOf(BiomeId.Air));
+            Assert.AreEqual("virus", BiomeTheme.CommandNameOf(BiomeId.Virus));
+            Assert.AreEqual("air", BiomeTheme.Get(BiomeId.Air).CommandName);
+            Assert.AreEqual("virus", BiomeTheme.Get(BiomeId.Virus).CommandName);
+            Assert.AreEqual(BiomeId.Air, BiomeTheme.Parse("air"));
+            Assert.AreEqual(BiomeId.Air, BiomeTheme.Parse(" AIR "));
+            Assert.AreEqual(BiomeId.Air, BiomeTheme.Parse("3"));
+            Assert.AreEqual(BiomeId.Virus, BiomeTheme.Parse("virus"));
+            Assert.AreEqual(BiomeId.Virus, BiomeTheme.Parse("Virus"));
+            Assert.AreEqual(BiomeId.Virus, BiomeTheme.Parse("4"));
+            Assert.IsNull(BiomeTheme.Parse("5"), "no sixth biome");
+
+            // Every id survives CommandNameOf then Parse, and every command name is distinct.
+            var names = new HashSet<string>();
+            for (int i = 0; i < BiomeTheme.Count; i++)
+            {
+                var id = (BiomeId)i;
+                string name = BiomeTheme.CommandNameOf(id);
+                Assert.IsTrue(names.Add(name), "distinct command name " + name);
+                Assert.AreEqual(id, BiomeTheme.Parse(name), name + " parses back to " + id);
+                Assert.AreEqual(id, BiomeTheme.Parse(i.ToString()), i + " parses to " + id);
+                Assert.AreEqual(id, BiomeTheme.Get(id).Id);
+            }
+            Assert.AreEqual(5, names.Count);
         }
 
         [Test]
@@ -134,6 +195,10 @@ namespace PainterIO.Tests
             {
                 LaunchArgs.Reload(new[] { "PainterIO.exe", "-devshot", "x", "-biome", "electric" });
                 Assert.AreEqual(BiomeId.Electric, LaunchArgs.Biome);
+                LaunchArgs.Reload(new[] { "PainterIO.exe", "-biome", "air" });
+                Assert.AreEqual(BiomeId.Air, LaunchArgs.Biome);
+                LaunchArgs.Reload(new[] { "PainterIO.exe", "-biome", "virus" });
+                Assert.AreEqual(BiomeId.Virus, LaunchArgs.Biome);
                 LaunchArgs.Reload(new[] { "PainterIO.exe", "-biome", "nope" });
                 Assert.IsNull(LaunchArgs.Biome, "an unknown biome is ignored");
                 LaunchArgs.Reload(new[] { "PainterIO.exe" });
@@ -182,7 +247,7 @@ namespace PainterIO.Tests
         [Test]
         public void Biome_MissingShadersFallBackToTheLiquidOnes()
         {
-            foreach (BiomeId id in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric })
+            foreach (BiomeId id in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus })
             {
                 BiomeTheme t = BiomeTheme.Get(id);
                 AssertResolved(t.ResolveComposite(), t.CompositeShader, BiomeTheme.LiquidCompositeShader);
@@ -213,7 +278,11 @@ namespace PainterIO.Tests
             Assert.AreEqual("Liquid", Strings.Get("biome.liquid", Strings.English));
             Assert.AreEqual("Fire", Strings.Get("biome.fire", Strings.English));
             Assert.AreEqual("Electricity", Strings.Get("biome.electric", Strings.English));
-            foreach (BiomeId id in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric })
+            Assert.AreEqual("Air", Strings.Get("biome.air", Strings.French));
+            Assert.AreEqual("Virus", Strings.Get("biome.virus", Strings.French));
+            Assert.AreEqual("Air", Strings.Get("biome.air", Strings.English));
+            Assert.AreEqual("Virus", Strings.Get("biome.virus", Strings.English));
+            foreach (BiomeId id in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus })
             {
                 string key = BiomeTheme.Get(id).NameKey;
                 Assert.IsTrue(Strings.Has(key, Strings.French) && Strings.Has(key, Strings.English), key);
@@ -250,6 +319,8 @@ namespace PainterIO.Tests
         [TestCase(BiomeId.Liquid)]
         [TestCase(BiomeId.Fire)]
         [TestCase(BiomeId.Electric)]
+        [TestCase(BiomeId.Air)]
+        [TestCase(BiomeId.Virus)]
         public void Biome_FillLastsTheBiomeFillDurationAndStampsRevealTimes(BiomeId biome)
         {
             BiomeTheme.SetCurrent(biome);
@@ -387,6 +458,15 @@ namespace PainterIO.Tests
                 Assert.IsInstanceOf<ElectricFx>(host.Active);
                 Assert.AreEqual(BiomeId.Electric, host.Active.Biome);
                 Assert.AreEqual(typeof(FireFx), BiomeFx.ComponentTypeOf(BiomeId.Fire));
+                BiomeTheme.SetCurrent(BiomeId.Air);
+                Assert.IsInstanceOf<AirFx>(host.Active);
+                Assert.AreEqual(BiomeId.Air, host.Active.Biome);
+                BiomeTheme.SetCurrent(BiomeId.Virus);
+                Assert.IsInstanceOf<VirusFx>(host.Active);
+                Assert.AreEqual(BiomeId.Virus, host.Active.Biome);
+                Assert.AreEqual(1, host.GetComponents<BiomeFxBehaviour>().Length, "one effects component at a time");
+                Assert.AreEqual(typeof(AirFx), BiomeFx.ComponentTypeOf(BiomeId.Air));
+                Assert.AreEqual(typeof(VirusFx), BiomeFx.ComponentTypeOf(BiomeId.Virus));
             }
             finally
             {

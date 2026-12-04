@@ -2,8 +2,8 @@
 // settings object that applies whatever the biome. This file is the table the menu page iterates (PowerSettings.All), the read and
 // write API of every power, the presets, and Resolve(), which turns the saved settings (plus the command line) into the RuleTraits
 // and the SimConfig tweaks of a round. Storage: SaveData.GetPower* / SetPower* ("pio.Pw.<Id>.On", "pio.Pw.<Id>.<ValueId>",
-// "pio.Pw.<Id>.Choice"); the round time and the country size stay in SaveData (RoundSeconds, CountryScale) and are exposed here as
-// external Choice rows. Display texts (French and English) are listed in the table below and merged into Strings (Strings.Fr / En).
+// "pio.Pw.<Id>.Choice"); the round time stays in SaveData (RoundSeconds) and is exposed here as an external Choice row.
+// Display texts (French and English) are listed in the table below and merged into Strings (Strings.Fr / En).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -38,7 +38,6 @@ namespace PainterIO.Runtime
         public const string ConquestGoal = "ConquestGoal";
         // Round and bots.
         public const string RoundDuration = "RoundDuration";
-        public const string CountryScale = "CountryScale";
         public const string BotDifficulty = "BotDifficulty";
 
         // Value ids.
@@ -67,7 +66,7 @@ namespace PainterIO.Runtime
         SwitchWithValues,
         /// <summary>One value, no switch (spark speed factor, bridge band half width).</summary>
         ValueOnly,
-        /// <summary>One choice among a few options (severed domain, round time, country size).</summary>
+        /// <summary>One choice among a few options (severed domain, round time).</summary>
         Choice,
     }
 
@@ -135,13 +134,13 @@ namespace PainterIO.Runtime
         /// <summary>The Core trait of a biome power row, else null.</summary>
         public readonly TraitId? Trait;
 
-        /// <summary>Choice rows: the Strings key of each option, the number each stands for (seconds, area factor), the default index.</summary>
+        /// <summary>Choice rows: the Strings key of each option, the number each stands for (seconds, rule index), the default index.</summary>
         public readonly IReadOnlyList<string> ChoiceKeys;
         public readonly IReadOnlyList<double> ChoiceNumbers;
         public readonly int DefaultChoice;
 
-        /// <summary>True for the rows stored in SaveData rather than in the power keys (the round time and the country size).</summary>
-        public bool External => Id == PowerIds.RoundDuration || Id == PowerIds.CountryScale;
+        /// <summary>True for the rows stored in SaveData rather than in the power keys (the round time).</summary>
+        public bool External => Id == PowerIds.RoundDuration;
 
         /// <summary>The row has an on/off switch (Switch, SwitchWithValues).</summary>
         public bool HasSwitch => Kind == PowerKind.Switch || Kind == PowerKind.SwitchWithValues;
@@ -192,7 +191,7 @@ namespace PainterIO.Runtime
 
     /// <summary>
     /// What the saved settings (and the command line) give a round: the trait set and the config tweaks. ApplyTo copies them into
-    /// a SimConfig. The round time and the country size are not part of it (GameSession sets them).
+    /// a SimConfig. The round time and the arena size are not part of it (GameSession sets them).
     /// </summary>
     public sealed class ResolvedPowers
     {
@@ -230,8 +229,10 @@ namespace PainterIO.Runtime
         /// what the Simulation's HeadGrace check allows (it throws otherwise). Per player the engine multiplies its own
         /// skills (PlayerSkills.MaxOwnSpeedFactor: the larger of Conduction and the away speed of rule v2.8 x (1 +
         /// KillSpeedBoost cap)), the Boost factor when that player can be boosted and its border ride factor; the product
-        /// must stay within PowerSettings.MaxSpeedProduct. With the tree's largest values (away 1.8, kill cap 0.3, Boost
-        /// 1.3, border ride 3) it is 1.8 x 1.3 x 1.3 x 3 = 9.126 &lt; 9.8, so no factor is lowered today.
+        /// must stay within PowerSettings.MaxSpeedProduct. Rule v2.13 (evolving skills): the safety stops give at most
+        /// x3 (Vitesse interne or externe) x 2.5 (kill speed ceiling +150 %) x 1.3 (Boost) = 9.75 &lt; 9.8 without the border
+        /// ride, which can reach x5: a player with high speeds and the border ride gets its border ride factor lowered here
+        /// (with x1.8 away speed and nothing else the border ride stays whole up to 9.8 / 1.8 = 5.4).
         /// Call it before ApplyTo (and before Matches) with the skills of the round: it changes the entries of 'skills'.
         /// A player lowered to 1 or less keeps a factor just above 1, so it still owns the skill (it rides, without gain).
         /// </summary>
@@ -420,13 +421,12 @@ namespace PainterIO.Runtime
             SaveData.SetPowerFloat(id + "." + valueId, (float)v.Default, (float)v.Min, (float)v.Max, (float)v.Snap(value));
         }
 
-        /// <summary>The selected option index of a Choice row (RoundDuration and CountryScale read SaveData).</summary>
+        /// <summary>The selected option index of a Choice row (RoundDuration reads SaveData).</summary>
         public static int GetChoice(string id)
         {
             PowerDef d = Get(id);
             if (d.Kind != PowerKind.Choice) throw new InvalidOperationException(id + " is not a Choice row");
             if (id == PowerIds.RoundDuration) return NearestIndex(d.ChoiceNumbers, SaveData.RoundSeconds);
-            if (id == PowerIds.CountryScale) return CountryScale.IndexOf(SaveData.CountryScale);
             return SaveData.GetPowerInt(id + ".Choice", d.DefaultChoice, 0, d.ChoiceKeys.Count - 1);
         }
 
@@ -437,7 +437,6 @@ namespace PainterIO.Runtime
             if (d.Kind != PowerKind.Choice) throw new InvalidOperationException(id + " is not a Choice row");
             index = Math.Max(0, Math.Min(d.ChoiceKeys.Count - 1, index));
             if (id == PowerIds.RoundDuration) SaveData.RoundSeconds = (float)d.ChoiceNumbers[index];
-            else if (id == PowerIds.CountryScale) SaveData.CountryScale = (int)d.ChoiceNumbers[index];
             else SaveData.SetPowerInt(id + ".Choice", d.DefaultChoice, 0, d.ChoiceKeys.Count - 1, index);
         }
 
@@ -468,7 +467,7 @@ namespace PainterIO.Runtime
         /// <summary>
         /// Applies a preset by id (Classic, Liquid, Fire or Electric; case-insensitive): every biome power, bonus and the lasso
         /// goes to its default values, the preset's powers are switched on and the spark speed factor is set. Border ride,
-        /// severed domain, bridge band, conquest goal, round time, country size and bot difficulty are not touched. One
+        /// severed domain, bridge band, conquest goal, round time and bot difficulty are not touched. One
         /// SaveData.Changed. Returns false for an unknown name.
         /// </summary>
         public static bool ApplyPreset(string name)
@@ -507,7 +506,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Every power, base rule and the bot difficulty back to its default (every biome power, the three bonuses and the lasso on,
-        /// border ride and conquest goal on, bot difficulty 20 percent, spark factor 1.8, ...). The round time and the country size (SaveData) are not
+        /// border ride and conquest goal on, bot difficulty 20 percent, spark factor 1.8, ...). The round time (SaveData) is not
         /// touched. One SaveData.Changed.
         /// </summary>
         public static void ResetToDefaults()
@@ -650,8 +649,8 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// False for the rows that are not on the skills page: the round time and the country size are settings of the
-        /// Options panel since 2026-12-02 (SettingsPanel). Their definitions stay in the table (texts, help, choices).
+        /// False for the rows that are not on the skills page: the round time is a setting of the Options panel since
+        /// 2026-12-02 (SettingsPanel). Its definition stays in the table (texts, help, choices).
         /// </summary>
         public static bool OnPage(PowerDef def)
         {
@@ -856,17 +855,17 @@ namespace PainterIO.Runtime
 
                 // Field bonuses.
                 Row(PowerIds.BoostBonus, sw, PowerGroup.FieldBonus, true, null,
-                    "Boost", "Boost", "Un bonus de vitesse apparaît sur le terrain, pour tout le monde", "A speed bonus appears on the field, for everyone",
+                    "Bonus de vitesse", "Speed bonus", "Un bonus de vitesse apparaît sur le terrain, pour tout le monde", "A speed bonus appears on the field, for everyone",
                     V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
                     V(PowerIds.Duration, "Durée", "Duration", 2, 15, 1, TraitDefaults.BoostDuration, PowerUnit.Seconds, 0)),
                 Row(PowerIds.ShieldBonus, sw, PowerGroup.FieldBonus, true, null,
-                    "Bouclier", "Shield", "Un bonus bouclier apparaît sur le terrain, pour tout le monde : invincible un moment",
+                    "Bonus bouclier", "Shield bonus", "Un bonus bouclier apparaît sur le terrain, pour tout le monde : invincible un moment",
                     "A shield bonus appears on the field, for everyone: invincible for a moment",
                     V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
                     V(PowerIds.Duration, "Durée", "Duration", 2, 15, 1, TraitDefaults.ShieldBonusDuration, PowerUnit.Seconds, 0)),
                 // Rule v2.5 (docs/skills/SKILLS_CONTRACT.md section 9): no duration, the radius of the explosion instead.
                 Row(PowerIds.BombBonus, sw, PowerGroup.FieldBonus, true, null,
-                    "Bombe", "Bomb",
+                    "Bonus bombe", "Bomb bonus",
                     "Une bombe apparaît sur le terrain, pour tout le monde : celui qui la ramasse élimine les rivaux dans le cercle et prend le terrain",
                     "A bomb appears on the field, for everyone: whoever picks it up eliminates the rivals in the circle and takes the land",
                     V(PowerIds.SpawnInterval, "Apparition", "Appears every", 10, 60, 5, TraitDefaults.BonusSpawnInterval, PowerUnit.Seconds, 0),
@@ -903,10 +902,6 @@ namespace PainterIO.Runtime
                     "La limite de temps d’une manche", "The time limit of a round",
                     2, new[] { 300.0, 600.0, 900.0 },
                     new[] { "5 min", "10 min", "15 min" }, new[] { "5 min", "10 min", "15 min" }),
-                ChoiceRow(PowerIds.CountryScale, PowerGroup.Round, "Taille des pays", "Country size",
-                    "La surface des pays par rapport à l’écran", "The area of the countries compared with the screen",
-                    1, new[] { 1.0, 2.0, 3.0, 5.0 },
-                    new[] { "×1", "×2", "×3", "×5" }, new[] { "×1", "×2", "×3", "×5" }),
                 Row(PowerIds.BotDifficulty, PowerKind.ValueOnly, PowerGroup.Bots, false, null,
                     "Difficulté des bots", "Bot difficulty", "Plus c’est haut, plus les bots sont forts", "The higher it is, the stronger the bots",
                     V(PowerIds.Percent, "Difficulté", "Difficulty", 0, 100, 5, 20, PowerUnit.PercentPoints, 0)),

@@ -1,6 +1,6 @@
 // Owned by BI since wave B-2 (written by B5), by the audio package since wave C. Contract 16 (audio and haptics) with the
 // 23.3 Exit/Return debounce and the biome clip sets of 25.2. The sound player of the game: it builds the shared SfxSynth
-// clips (UI, ring, lasso, jingles) and the current biome's ISfxClipSet at startup; the two other biomes' sets are
+// clips (UI, ring, lasso, jingles) and the current biome's ISfxClipSet at startup; the other biomes' sets are
 // synthesized at startup too, on worker threads (wave C, robust-03 / perf-07: SfxClipSetLoader), and their AudioClips are
 // made on the main thread one per frame, so the first tap on another biome card no longer freezes the menu (a set that is
 // not ready yet when its biome is picked is finished at once). It follows GameDirector (SessionStarted, StateChanged,
@@ -31,12 +31,12 @@
 // 200 ms), else as an on-screen spectator cue; a bomb pickup plays no chime (the boom follows at once).
 // Audio rework (phase 2, docs/CONTRACT.md 16): the decisions above and the cues they raise are unchanged; what is heard is
 // less repetitive:
-// - versions: every frequent one-shot has 2 to 4 synthesized versions (SfxSynth / FireSfx / ElectricSfx
-//   VariantCount), made on worker threads after startup (SfxVariantLoader); a cue plays one at random, never the same
+// - versions: every frequent one-shot has 2 to 4 synthesized versions (SfxSynth / FireSfx / ElectricSfx / AirSfx /
+//   VirusSfx VariantCount), made on worker threads after startup (SfxVariantLoader); a cue plays one at random, never the same
 //   twice in a row, with a small pitch and level offset (SfxVariety); the capture fill picks a size tier instead
 //   (SfxVariety.FillTier); until the versions exist the reference clip plays;
-// - ambience: the biome Ambient clip is now a very soft bed (FireBedVolume, ElectricBedVolume) and the crackles and zaps
-//   are rare accents (IVariantSfxClipSet accents, every AccentMinSeconds to AccentMaxSeconds of the set, at a random level
+// - ambience: the biome Ambient clip is now a very soft bed (FireBedVolume, ElectricBedVolume, AirBedVolume,
+//   VirusBedVolume) and the crackles, zaps, pops and gurgles are rare accents (IVariantSfxClipSet accents, every AccentMinSeconds to AccentMaxSeconds of the set, at a random level
 //   and pitch), only during a real round (State Playing, not the attract match behind the menu where the music plays),
 //   never while paused;
 // - bot gates: on-screen bot exits and returns play at most every 0.7 s with a 60 % chance (1.5 s and 35 % in the menu
@@ -163,6 +163,8 @@ namespace PainterIO.Runtime
             {
                 case BiomeId.Fire: return Sfx.FireBedVolume;
                 case BiomeId.Electric: return Sfx.ElectricBedVolume;
+                case BiomeId.Air: return Sfx.AirBedVolume;
+                case BiomeId.Virus: return Sfx.VirusBedVolume;
                 default: return 0f;
             }
         }
@@ -441,6 +443,15 @@ namespace PainterIO.Runtime
         /// <summary>Audio rework: volume of the Electric ambience bed (the soft hum).</summary>
         public const float ElectricBedVolume = 0.07f;
 
+        /// <summary>
+        /// New biomes (brief U1): volume of the Air ambience bed (the very soft wind, about 3 dB under the fire bed in
+        /// K-weighted loudness, well above the electric hum).
+        /// </summary>
+        public const float AirBedVolume = 0.09f;
+
+        /// <summary>New biomes (brief U1): volume of the Virus ambience bed (the low bubbling murk with its slow throb).</summary>
+        public const float VirusBedVolume = 0.11f;
+
         /// <summary>Seconds the ambience bed takes to fade in or out (round start and end, pause, biome switch, mute).</summary>
         public const float AmbientFadeSeconds = 0.6f;
 
@@ -552,13 +563,15 @@ namespace PainterIO.Runtime
             if (s != null) s.PlayUi(SfxId.ToastTick, -2f, ToastRepeatSeconds);
         }
 
-        /// <summary>A new (not yet built) clip set of a biome: LiquidSfx, FireSfx or ElectricSfx.</summary>
+        /// <summary>A new (not yet built) clip set of a biome: LiquidSfx, FireSfx, ElectricSfx, AirSfx or VirusSfx.</summary>
         public static ISfxClipSet CreateClipSet(BiomeId biome)
         {
             switch (biome)
             {
                 case BiomeId.Fire: return new FireSfx();
                 case BiomeId.Electric: return new ElectricSfx();
+                case BiomeId.Air: return new AirSfx();
+                case BiomeId.Virus: return new VirusSfx();
                 default: return new LiquidSfx();
             }
         }

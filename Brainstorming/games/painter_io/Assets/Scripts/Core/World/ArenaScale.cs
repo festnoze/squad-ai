@@ -1,6 +1,6 @@
 // Configurable country size (contract 34): the arena of a round can be bigger than Tuning's 64 x 64 u box while the pawn,
 // the trail, the cell and the camera keep their sizes. Pure helpers: the Core defaults (Tuning, SimConfig) never change;
-// the runtime applies a factor to the SimConfig of country rounds only (GameSession.CreateRound, CountryScale).
+// country rounds no longer use an area factor since rule v2.12 (CountrySizing, docs/COUNTRY_SIZE.md); this stays as size math.
 using System;
 
 namespace PainterIO.Core

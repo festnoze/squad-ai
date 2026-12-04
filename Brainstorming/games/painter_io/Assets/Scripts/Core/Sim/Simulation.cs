@@ -52,6 +52,11 @@ namespace PainterIO.Core
         private readonly bool hasStartBoost;
         private bool startEffectsPending;
 
+        // Rule v2.9 (continue after a rewarded ad, contract 38). Null when the setup flags nobody as revivable: none of the
+        // revive code runs and nothing is hashed, so such a round is bit-identical to one before v2.9.
+        private readonly bool[] revivable;
+        private readonly int[][] reviveCells;   // per player: its domain just before its last elimination (ascending), else null
+
         /// <summary>
         /// Builds the round. The config is cloned (later changes to the caller's object do not leak into the round) and
         /// its PlayerCount is set to controllers.Length, which is the player count of the round. A null controller keeps
@@ -117,6 +122,14 @@ namespace PainterIO.Core
                 }
             }
 
+            if (config.HasSpeedRamp)
+            {
+                // Rule v2.11: the ramp of the bonus runner.
+                if (!(config.SpeedRampStart > 0.0) || !(config.SpeedRampEnd > 0.0) || double.IsInfinity(config.SpeedRampStart)
+                    || double.IsInfinity(config.SpeedRampEnd) || double.IsInfinity(config.SpeedRampSeconds))
+                    throw new ArgumentException("SimConfig speed ramp: the factors must be finite and > 0, the length finite", nameof(config));
+            }
+
             Config = config.Clone();
             if (!Config.SelfCrossAllowed) Config.LassoEnabled = false;
             Config.PlayerCount = n;
@@ -176,6 +189,23 @@ namespace PainterIO.Core
                 };
             }
             Players = Array.AsReadOnly(players);
+
+            // Rule v2.9 (contract 38): the revivable players (nothing at all is kept for a round without any).
+            if (setup != null && setup.Revivable != null)
+            {
+                bool any = false;
+                var flags = new bool[n];
+                for (int i = 0; i < n && i < setup.Revivable.Length; i++)
+                {
+                    flags[i] = setup.Revivable[i];
+                    any |= flags[i];
+                }
+                if (any)
+                {
+                    revivable = flags;
+                    reviveCells = new int[n][];
+                }
+            }
 
             // Rule v2.6 (3c): the start effects are active from t = 0 (the first Step raises their started events).
             hasStartBoost = anyBoost;
@@ -252,6 +282,8 @@ namespace PainterIO.Core
                 if (f > maxFactor) maxFactor = f;
             }
             MaxSpeedFactor = maxOwn;
+            // Rule v2.11: the speed ramp multiplies every pawn's step.
+            if (Config.HasSpeedRamp) maxFactor *= Config.SpeedRampMax;
             // Rule v1.8 (contract 32): the single-domain rule holds in every round type (SimConfig.SingleDomain = On, the
             // default). With SingleDomain = Off it belongs to the KillInheritance path only (rule v1.6, contract 30): Off,
             // Share 0 (nothing is ever inherited) and every round without the trait then keep the pre-v1.6 behaviour.
@@ -407,6 +439,90 @@ namespace PainterIO.Core
         /// HasLasso. Global rules: every player (the pre-v2.1 rule, a ring placed by DebugPlaceRing included).
         /// </summary>
         internal bool CanPickRing(int player) => !PerPlayerSkills || Config.Skills[player].HasLasso;
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Revive (rule v2.9, contract 38: continue after a rewarded ad).
+
+        /// <summary>The seconds of shield a revived player gets in the game (the field Shield semantics).</summary>
+        public const double DefaultReviveShieldSeconds = 3.0;
+
+        /// <summary>True when the setup flagged that player as revivable (SimSetup.Revivable).</summary>
+        public bool IsRevivable(int playerIndex)
+        {
+            return revivable != null && playerIndex >= 0 && playerIndex < revivable.Length && revivable[playerIndex];
+        }
+
+        /// <summary>
+        /// The cells recorded at that player's last elimination (its domain just before it, ascending; a copy), null when
+        /// nothing is recorded (not revivable, alive, or never eliminated).
+        /// </summary>
+        public int[] ReviveRecordOf(int playerIndex)
+        {
+            if (reviveCells == null || playerIndex < 0 || playerIndex >= reviveCells.Length || reviveCells[playerIndex] == null) return null;
+            return (int[])reviveCells[playerIndex].Clone();
+        }
+
+        /// <summary>
+        /// True when Revive(playerIndex, ...) would bring that player back: it is revivable, eliminated, has a record, the
+        /// round clock has not reached its end, at least one rival is alive, and the round is either still running or was
+        /// ended by that very elimination (LastSurvivor or AllEliminated at the player's EliminatedAt). A round ended for
+        /// another reason (time up, a conquest goal, a later death) cannot be re-opened.
+        /// </summary>
+        public bool CanRevive(int playerIndex)
+        {
+            if (!IsRevivable(playerIndex)) return false;
+            PlayerState p = players[playerIndex];
+            int[] cells = reviveCells[playerIndex];
+            if (p.Alive || cells == null || cells.Length == 0) return false;
+            if (Tick >= EndTick) return false;
+            bool rival = false;
+            for (int i = 0; i < players.Length && !rival; i++)
+            {
+                if (i != playerIndex && players[i].Alive) rival = true;
+            }
+            if (!rival) return false;
+            if (!Ended) return true;
+            if (Result == null) return false;
+            if (Result.Reason != RoundEndReason.LastSurvivor && Result.Reason != RoundEndReason.AllEliminated) return false;
+            return Result.EndTime == p.EliminatedAt;
+        }
+
+        /// <summary>
+        /// Rule v2.9 (contract 38): brings an eliminated revivable player back at the current time (between two Steps).
+        /// False (and nothing changes) when CanRevive is false. LastEvents then holds the events of the revive only: Revived,
+        /// ShieldStarted (when shieldSeconds &gt; 0), and what the restoration did to the rivals (DomainSevered,
+        /// DomainStolen + Exit, Eliminated with Cause DomainLost, a RoundEnded). The player is alive and home with no trail,
+        /// spark, pocket, charge, boost or kill speed boost (SpeedMultiplier 1), its recorded domain is its own again
+        /// (whoever holds those cells now loses them), its head stands on the deepest cell of that domain (the cell
+        /// farthest from its edge, ties by the lowest index) with its heading unchanged, and it is shielded until the
+        /// current time + shieldSeconds (the field Shield mechanism: ShieldEnded fires at that exact time). A round that
+        /// the elimination had ended is re-opened. ArgumentException on a negative or non-finite shieldSeconds.
+        /// </summary>
+        public bool Revive(int playerIndex, double shieldSeconds)
+        {
+            if (!(shieldSeconds >= 0.0) || double.IsInfinity(shieldSeconds))
+                throw new ArgumentException("shieldSeconds must be finite and >= 0", nameof(shieldSeconds));
+            if (!CanRevive(playerIndex)) return false;
+            int[] cells = reviveCells[playerIndex];
+            reviveCells[playerIndex] = null;
+            lastEvents.Clear();
+            if (Ended)
+            {
+                Ended = false;
+                Result = null;
+            }
+            resolver.Revive(playerIndex, cells, shieldSeconds, Time);
+            return true;
+        }
+
+        /// <summary>Rule v2.9: revivable players exist in this round (the event engine then records their eliminations).</summary>
+        internal bool ReviveTracking => revivable != null;
+
+        /// <summary>Rule v2.9: the event engine records the domain of a revivable player at its elimination (ascending).</summary>
+        internal void RecordForRevive(int playerIndex, int[] cells)
+        {
+            if (IsRevivable(playerIndex)) reviveCells[playerIndex] = cells;
+        }
 
         /// <summary>Events of the last Step, in resolution order.</summary>
         public IReadOnlyList<SimEvent> LastEvents => lastEvents;
@@ -577,7 +693,12 @@ namespace PainterIO.Core
                 if (Config.BonusesEnabled) bonusSpawner.Run(this);
                 else if (hasStartBoost) BonusSpawner.EndBoosts(this);   // rule v2.6: a start boost ends without the bonuses too
                 // Rule v2.6 (bonus level): the collectible sweep, after the spawners (only with collectibles).
-                if (collectibleField != null) collectibleField.Run(this, t0, uStop);
+                if (collectibleField != null)
+                {
+                    collectibleField.Run(this, t0, uStop);
+                    // Rule v2.11 (bonus loop level): the items lying on a player's domain, only when the grid changed.
+                    if (Config.CollectByDomain) collectibleField.RunDomain(this);
+                }
                 if (Tick >= EndTick && !Ended)
                 {
                     // Defensive: TimeUp is a candidate of the last tick, so the round has ended by now.
@@ -813,6 +934,19 @@ namespace PainterIO.Core
                     h = HashLong(h, Round9(startShield[i]));
                     h = HashLong(h, Round9(players[i].BoostEnd));
                     h = HashLong(h, Round9(players[i].ShieldEnd));
+                }
+            }
+            if (reviveCells != null)
+            {
+                // Rule v2.9 (contract 38): only when a revive record exists (a round without one keeps its hash): the player
+                // index, the cell count and every recorded cell.
+                for (int i = 0; i < reviveCells.Length; i++)
+                {
+                    int[] record = reviveCells[i];
+                    if (record == null) continue;
+                    h = HashLong(h, i);
+                    h = HashLong(h, record.Length);
+                    for (int k = 0; k < record.Length; k++) h = HashLong(h, record[k]);
                 }
             }
             if (collectibleField != null)

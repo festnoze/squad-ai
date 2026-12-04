@@ -73,39 +73,91 @@ public sealed class EuropeLevelsTests
     }
 
     /// <summary>
-    /// Contract 34: at every country size choice (x 1, 2, 3, 5) every country builds, keeps four home starts with their
-    /// discs, and keeps more than Conquest.LazyFloor of its arena cells conquerable. Reports the slowest round setup.
+    /// Rule v2.12 (docs/COUNTRY_SIZE.md): at the default parameters and at the extreme pairs (largestArea 0.25, sizeRatio
+    /// 10) and (4, 1), every country builds through CountrySize.Apply + Configure, keeps four home starts with their discs,
+    /// and keeps more than Conquest.LazyFloor of its arena cells conquerable. At the defaults: the play areas follow the
+    /// rank (except the countries stopped by the largest-arena guard), largest / smallest is 3 within 2 %, and a few half
+    /// sizes match section 7 of the spec. Reports the slowest round setup. The test parameters never read the json file.
     /// </summary>
     [Test]
-    public void EveryCountryWorksAtEveryCountrySize()
+    public void EveryCountryWorksAtEveryCountrySizeParameter()
     {
-        foreach (int factor in CountryScale.Choices)
+        var pairs = new[]
         {
-            double slowest = 0.0;
-            string slowCode = "";
-            foreach (var country in EuropeCatalog.Load().countries)
+            new[] { CountrySizing.DefaultLargestArea, CountrySizing.DefaultSizeRatio },
+            new[] { CountrySizing.MinLargestArea, CountrySizing.MaxSizeRatio },
+            new[] { CountrySizing.MaxLargestArea, CountrySizing.MinSizeRatio },
+        };
+        var countries = EuropeCatalog.Load().countries;
+        try
+        {
+            foreach (double[] pair in pairs)
             {
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                var config = new SimConfig();
-                ArenaScale.Apply(config, factor);
-                var setup = new SimSetup();
-                country.Configure(config, setup);
-                var sim = new Simulation(config, new IController[4], setup);
-                int conquerable = sim.ConquestCellCount;
-                watch.Stop();
-                string tag = country.code + " x" + factor;
-                Assert.That(sim.Grid.Size, Is.EqualTo(config.GridSize), tag);
-                Assert.That(sim.Players.All(player => player.Home), Is.True, tag);
-                Assert.That(sim.Players.All(player => sim.Grid.CountOf(player.Id) > 250), Is.True, tag);
-                Assert.That(conquerable / (double)sim.Grid.ArenaCellCount, Is.GreaterThan(PainterIO.Core.Conquest.LazyFloor), tag);
-                if (watch.Elapsed.TotalMilliseconds > slowest)
+                CountrySize.SetForTests(pair[0], pair[1]);
+                Assert.That(CountrySize.LargestArea, Is.EqualTo(pair[0]));
+                Assert.That(CountrySize.SizeRatio, Is.EqualTo(pair[1]));
+                string label = "(" + pair[0] + ", " + pair[1] + ")";
+                double slowest = 0.0;
+                string slowCode = "";
+                var areaByRank = new double[countries.Length];
+                var guardedByRank = new bool[countries.Length];
+                foreach (var country in countries)
                 {
-                    slowest = watch.Elapsed.TotalMilliseconds;
-                    slowCode = country.code;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var config = new SimConfig();
+                    CountrySize.Apply(config, country);
+                    var setup = new SimSetup();
+                    country.Configure(config, setup);
+                    var sim = new Simulation(config, new IController[4], setup);
+                    int conquerable = sim.ConquestCellCount;
+                    watch.Stop();
+                    string tag = country.code + " " + label;
+                    Assert.That(config.ArenaHalfSize, Is.EqualTo(CountrySize.HalfSizeOf(country)), tag);
+                    Assert.That(config.ArenaHalfSize, Is.LessThanOrEqualTo(CountrySizing.MaxHalfSize), tag);
+                    Assert.That(sim.Grid.Size, Is.EqualTo(config.GridSize), tag);
+                    Assert.That(sim.Players.All(player => player.Home), Is.True, tag);
+                    Assert.That(sim.Players.All(player => sim.Grid.CountOf(player.Id) > 250), Is.True, tag);
+                    Assert.That(conquerable / (double)sim.Grid.ArenaCellCount, Is.GreaterThan(PainterIO.Core.Conquest.LazyFloor), tag);
+
+                    // The scaled outline really encloses the play area CountrySize reports.
+                    double area = CountrySize.PlayAreaOf(country);
+                    Assert.That(config.ArenaBoundary.Area, Is.EqualTo(area).Within(area * 1e-6), tag);
+                    int rank = CountrySize.RankOf(country);
+                    areaByRank[rank] = area;
+                    guardedByRank[rank] = config.ArenaHalfSize >= CountrySizing.MaxHalfSize
+                                          && area < CountrySize.TargetPlayArea(country) * 0.98;
+                    if (watch.Elapsed.TotalMilliseconds > slowest)
+                    {
+                        slowest = watch.Elapsed.TotalMilliseconds;
+                        slowCode = country.code;
+                    }
                 }
+                TestContext.WriteLine(label + ": slowest setup (Configure + Simulation + conquest mask) " + slowest.ToString("F1")
+                                      + " ms (" + slowCode + ")");
+
+                if (pair[0] != CountrySizing.DefaultLargestArea || pair[1] != CountrySizing.DefaultSizeRatio) continue;
+                double previous = 0.0;
+                for (int r = 0; r < areaByRank.Length; r++)
+                {
+                    if (guardedByRank[r]) continue;
+                    Assert.That(areaByRank[r], Is.GreaterThan(previous), "rank " + r + " " + label);
+                    previous = areaByRank[r];
+                }
+                Assert.That(areaByRank.Max() / areaByRank.Min(), Is.EqualTo(3.0).Within(3.0 * 0.02), "largest / smallest " + label);
+                Assert.That(guardedByRank.Count(g => g), Is.EqualTo(2), "Norway and Sweden are stopped by the largest arena");
+                var expected = new[] { ("FR", 44.5), ("MC", 39.0), ("NO", 71.5), ("SE", 71.5), ("TR", 63.875), ("VA", 30.25), ("GB", 63.375) };
+                foreach (var (code, half) in expected)
+                {
+                    var country = countries.First(c => c.code == code);
+                    Assert.That(CountrySize.HalfSizeOf(country), Is.EqualTo(half), code + " half size (docs/COUNTRY_SIZE.md section 7)");
+                }
+                Assert.That(CountrySize.RankOf(countries.First(c => c.code == "VA")), Is.EqualTo(0));
+                Assert.That(CountrySize.RankOf(countries.First(c => c.code == "TR")), Is.EqualTo(countries.Length - 1));
             }
-            TestContext.WriteLine("x" + factor + ": slowest setup (Configure + Simulation + conquest mask) " + slowest.ToString("F1")
-                                  + " ms (" + slowCode + ")");
+        }
+        finally
+        {
+            CountrySize.ResetForTests();
         }
     }
 

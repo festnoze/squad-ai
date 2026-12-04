@@ -1,6 +1,6 @@
 // Owned by B6. Contract 18.2 (player probe) on top of DemoScenario (23.3, rebuilt for rule v1.4 by BI, section 24.1) and
 // section 25 (biomes). Active only with "-probe" on the player command line, in a windowed player (never -batchmode):
-//   PainterIO.exe -probe -shotdir <dir> -fps <n> -mute -biome liquid|fire|electric
+//   PainterIO.exe -probe -shotdir <dir> -fps <n> -mute -biome liquid|fire|electric|air|virus
 //                 -screen-width 540 -screen-height 960 -screen-fullscreen 0 -logFile <log>
 // -fps is applied by GameDirector (targetFrameRate, vSync off), -mute by Sfx (hard mute), -biome by GameDirector / BiomeTheme;
 // the probe checks that they took effect.
@@ -901,7 +901,7 @@ namespace PainterIO.Runtime
             Debug.Log("[Probe] biome arg=" + (biomeGiven ? biomeArg : "(none)") + " current=" + theme.Id + " composite=" + theme.CompositeShader
                       + " bead=" + theme.BeadShader + " overlay=" + theme.OverlayShader + " fill=" + F(theme.FillDuration));
             if (!biomeGiven) return;
-            if (!requestedBiome.HasValue) problems.Add("-biome '" + biomeArg + "' is not a biome (liquid|fire|electric)");
+            if (!requestedBiome.HasValue) problems.Add("-biome '" + biomeArg + "' is not a biome (liquid|fire|electric|air|virus)");
             else if (theme.Id != requestedBiome.Value) problems.Add("BiomeTheme.Current is " + theme.Id + ", -biome asked for " + requestedBiome.Value);
         }
 

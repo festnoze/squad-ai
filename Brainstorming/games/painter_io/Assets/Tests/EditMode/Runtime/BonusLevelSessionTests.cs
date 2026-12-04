@@ -188,7 +188,7 @@ namespace PainterIO.Tests
             SkillProgress.TreeOn = true;
             Assume.That(PowerSettings.TreeActive(), Is.True, "no command line flag forces the global rules");
             Win("FR", "ES", "CH", "IT", "DE", "BE");   // 18 credits
-            string[] ids = { "conduction-1", "boost-1", "shield-1", "bomb-1", "borderride-1", "arc-1", "inheritance-1", "killspeed-1" };
+            string[] ids = { "conduction", "bonus", "borderride", "arc", "inheritance-1", "killspeed" };   // rule v2.13: one level each
             int cost = ids.Sum(id => SkillTree.Find(id).Cost);
             int missing = Math.Max(0, cost - SkillProgress.Credits);
             BonusLevelProgress.SetCoins(missing * BonusLevelRules.CoinsPerCredit);
@@ -492,26 +492,35 @@ namespace PainterIO.Tests
         [Test]
         public void SpeedProductMargin_LargestTreeProductTimesBoost_StaysBelowMaxSpeedProduct()
         {
-            var every = new HashSet<string>();
-            foreach (SkillNode node in SkillTree.Nodes) every.Add(node.Id);
+            // Rule v2.13 (evolving skills): every node at its safety stop (SkillTree.NoStop for a node without one since
+            // 2026-12-04: none of those sets a speed, the speed nodes keep their stops).
+            var every = new Dictionary<string, int>();
+            foreach (SkillNode node in SkillTree.Nodes) every[node.Id] = node.MaxLevel;
             PlayerSkills full = SkillTree.Resolve(every);
             double boost = new SimConfig().BoostSpeedFactor;
             Assert.That(boost, Is.EqualTo(TraitDefaults.BoostSpeedFactor));
-            double product = full.MaxOwnSpeedFactor * full.BorderRideFactor * boost;
-            // Rule v2.8: the away speed (x1.8 at its top level) and Conduction (x1.5) never multiply: the larger counts.
-            double place = Math.Max(1.5, full.AwaySpeedFactor);
-            Assert.That(product, Is.EqualTo(place * 1.3 * 3.0 * 1.3).Within(1e-9), "max(Conduction, away) x KillSpeedBoost x border ride x Boost");
-            Assert.That(product, Is.LessThan(PowerSettings.MaxSpeedProduct), "a start boost never needs CapSpeedFor to lower anything");
+            // Rule v2.8: the away speed and Conduction (x3 each at their stop) never multiply: the larger counts.
+            Assert.That(full.MaxOwnSpeedFactor, Is.EqualTo(3.0 * 2.5).Within(1e-9), "max(Conduction, away) x KillSpeedBoost (1 + 1.5)");
+            Assert.That(full.MaxOwnSpeedFactor * boost, Is.LessThan(PowerSettings.MaxSpeedProduct),
+                        "without the border ride the safety stops stay under the HeadGrace bound, Boost included");
+            Assert.That(full.BorderRideFactor, Is.EqualTo(5.0).Within(1e-9));
+            Assert.That(full.MaxOwnSpeedFactor * full.BorderRideFactor * boost, Is.GreaterThan(PowerSettings.MaxSpeedProduct),
+                        "with the border ride on top the product needs CapSpeedFor (rule v2.13: the stops allow it)");
 
-            // The same player without the Boost skill (the start boost makes it boostable anyway): CapSpeedFor, which counts
-            // the Boost only for HasBoost, keeps its border ride factor, and the Simulation accepts it with a full start boost.
+            // CapSpeedFor lowers the border ride of both (it counts the Boost only for HasBoost). The game lowers it again
+            // for a player given a start boost without the Boost skill (GameSession.CapSpeedForStartBoost, same formula with
+            // the Boost factor), so the Simulation accepts both with a full start boost.
             PlayerSkills noBoost = full.Clone();
             noBoost.BoostDuration = 0.0;
             noBoost.BoostSpawnInterval = 0.0;
             var lineup = new[] { noBoost, full.Clone() };
             new ResolvedPowers().CapSpeedFor(lineup);
-            Assert.That(lineup[0].BorderRideFactor, Is.EqualTo(full.BorderRideFactor));
-            Assert.That(lineup[1].BorderRideFactor, Is.EqualTo(full.BorderRideFactor));
+            Assert.That(lineup[1].MaxOwnSpeedFactor * boost * lineup[1].BorderRideFactor, Is.LessThanOrEqualTo(PowerSettings.MaxSpeedProduct + 1e-9));
+            Assert.That(lineup[1].BorderRideFactor, Is.GreaterThan(1.0), "it still owns the skill");
+            Assert.That(lineup[0].MaxOwnSpeedFactor * lineup[0].BorderRideFactor, Is.LessThanOrEqualTo(PowerSettings.MaxSpeedProduct + 1e-9));
+            double others = lineup[0].MaxOwnSpeedFactor * boost;
+            if (others * lineup[0].BorderRideFactor > PowerSettings.MaxSpeedProduct)
+                lineup[0].BorderRideFactor = Math.Max(1.0001, PowerSettings.MaxSpeedProduct / others);
             foreach (PlayerSkills skills in lineup)
             {
                 var config = new SimConfig { TickRate = Tuning.TickRate, BorderRide = BorderRideRule.On, Skills = new[] { skills.Clone() } };

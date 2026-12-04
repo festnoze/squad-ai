@@ -2,8 +2,12 @@
 // EuropeProgress (docs/europe/PROGRESSION.md). Locked countries are dimmed, skipped by the arrows and cannot be played
 // (a tap selects them and shows the hint); unlocked ones carry a floating flag; won ones are shown as conquered. When
 // first wins unlocked countries since the last visit, the map selects the first one and plays the reveal of their flags.
+// Each opening plays the map's intro (EuropeMapView.PlayIntro: widest zoom and grazing tilt to the arrival framing at 40
+// degrees in 1.5 s); a tap, a drag, a pinch, the wheel, the tilt keys or the arrows end it at once, and the reveal of the
+// new flags starts when it ends.
 // Hidden reset: five taps on the "Europe" title within TitleTapWindow seconds show "Réinitialiser la progression"
-// (a second tap confirms).
+// (a second tap confirms). Hidden list of the bonus levels (rule v2.11): holding that title for UiHoldPress.DefaultSeconds,
+// or typing "bonus" on a keyboard.
 // Rule v2.6 (bonus level, docs/BONUS_LEVEL_PLAN.md 3f): the start stock line under the difficulty line while
 // BonusLevelProgress.HasStock. Rule v2.7 (plan section 9): no bonus level button any more (a level is only played right
 // after the victory that earns it).
@@ -28,6 +32,7 @@ namespace PainterIO.Runtime
         private readonly EuropeCatalog.Country[] entries;
         private readonly UnityEngine.UI.Text title, progress, difficulty, name, status, back, play, resetLabel;
         private readonly UnityEngine.UI.RawImage mapImage, flagImage;
+        private readonly UnityEngine.UI.Image ocean;
         private readonly EuropeMapGestures gestures;
         private readonly RectTransform viewport;
         private readonly CanvasGroup launchGroup;
@@ -60,13 +65,20 @@ namespace PainterIO.Runtime
             entries = (EuropeCatalog.Country[])EuropeCatalog.Load().countries.Clone();
             Array.Sort(entries, (a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName));
             selected = Mathf.Max(0, IndexOf(EuropeProgression.StartCountry));
-            UiKit.FullScreen(CanvasRect, "Ocean", EuropeMapView.OceanBackground, true).rectTransform.SetAsFirstSibling();
+            // The full screen backdrop: the flat ocean color, or the map's sky continued around the viewport while the
+            // camera looks above the horizon (EuropeMapView.AttachBackdrop, the opening intro).
+            ocean = UiKit.FullScreen(CanvasRect, "Ocean", EuropeMapView.OceanBackground, true);
+            ocean.rectTransform.SetAsFirstSibling();
             title = UiKit.Label(Safe, "Heading", 82, UiKit.Light, TextAnchor.MiddleCenter, false, true);
             UiKit.Place(title.rectTransform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(900, 120));
             // Invisible tap target over the title (hidden reset).
             var titleTapTarget = UiKit.Btn(Safe, "Heading taps", new Vector2(420, 110), new Color(1, 1, 1, 0), 0, 20,
                 new Color(1, 1, 1, 0), OnTitleTap, out _);
             UiKit.Place((RectTransform)titleTapTarget.transform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(420, 110));
+            UiCursor.Hint(titleTapTarget.gameObject, UiCursorKind.Arrow, UiCursorKind.Arrow);   // a hidden reset never shows the hand
+            // Rule v2.11: holding the title opens the hidden list of the bonus levels (phones have no keyboard to type on).
+            TitleHold = titleTapTarget.gameObject.AddComponent<UiHoldPress>();
+            TitleHold.Held = OpenBonusList;
             progress = UiKit.Label(Safe, "Progress", 34, StatusOpen, TextAnchor.MiddleCenter, false);
             UiKit.Place(progress.rectTransform, new Vector2(0.5f, 0.897f), Vector2.zero, new Vector2(900, 50));
             // Small line under the progress: the bot difficulty the next round will be played at.
@@ -82,6 +94,7 @@ namespace PainterIO.Runtime
             mapImage = imageRect.gameObject.AddComponent<UnityEngine.UI.RawImage>();
             gestures = imageRect.gameObject.AddComponent<EuropeMapGestures>();
             gestures.Initialize(imageRect, () => map, SelectAt);
+            UiCursor.Hint(imageRect.gameObject, UiCursorKind.Pan, UiCursorKind.PanGrab);   // a drag pans the map (contract 15.10)
             // PC only (the arrow keys tilt the camera): the tilt angle, bottom right of the map.
             tiltLabel = UiKit.Label(viewport, "Tilt angle", 30, UiKit.Light, TextAnchor.LowerRight);
             tiltLabel.raycastTarget = false;
@@ -145,12 +158,16 @@ namespace PainterIO.Runtime
         /// <summary>The map view (null until the screen was shown once).</summary>
         public EuropeMapView Map => map;
 
+        /// <summary>The full screen backdrop behind the screen (flat ocean color, or the sky while it is in view).</summary>
+        public UnityEngine.UI.Image Backdrop => ocean;
+
         /// <summary>The list index of a country code (the order of the arrows), -1 when unknown.</summary>
         public int IndexOf(string code) => Array.FindIndex(entries, country => country.code == code);
 
         /// <summary>What the arrow buttons do: the previous (-1) or next (+1) playable country; locked ones are skipped.</summary>
         public void StepSelection(int sign)
         {
+            FinishIntro();   // a gesture ends the opening intro first
             int step = sign < 0 ? -1 : 1;
             for (int k = 1; k <= entries.Length; k++)
             {
@@ -166,8 +183,18 @@ namespace PainterIO.Runtime
         {
             int index = IndexOf(code);
             if (index < 0) return false;
+            FinishIntro();
             Select(index);
             return true;
+        }
+
+        /// <summary>True while the opening intro of the map plays (EuropeMapView.PlayIntro, started by each OnShow).</summary>
+        public bool IntroPlaying => map != null && map.IntroPlaying;
+
+        /// <summary>Ends the opening intro at once on its arrival pose (gestures, tests and probes).</summary>
+        public void FinishIntro()
+        {
+            if (map != null) map.FinishIntro();
         }
 
         /// <summary>"Jouer ce pays": starts the selected country when it is unlocked or won. False (and nothing) when locked.</summary>
@@ -191,8 +218,73 @@ namespace PainterIO.Runtime
         /// <summary>Enter / Space: "Jouer ce pays" (a locked country only points at its hint, as a click does).</summary>
         public override bool PrimaryAction()
         {
+            if (BonusListOpen) return true;   // Enter and Space do not play a country under the list
             Press(launchButton);
             return true;
+        }
+
+        // ------------------------------------------------------------------------------------------------------------
+        // Rule v2.11: the hidden list of the bonus levels (typing "bonus" on a keyboard, or holding the "Europe" title).
+
+        /// <summary>The held press on the "Europe" title that opens the list (touch and mouse; tests drive it).</summary>
+        public UiHoldPress TitleHold { get; }
+
+        private BonusLevelListDialog bonusList;
+        private UnityEngine.InputSystem.Keyboard typingKeyboard;
+        private static int bonusListPlays;
+
+        /// <summary>The hidden list of the bonus levels (built at its first opening; null before).</summary>
+        public BonusLevelListDialog BonusList => bonusList;
+
+        public bool BonusListOpen => bonusList != null && bonusList.IsOpen;
+
+        /// <summary>
+        /// A character typed while the country screen is shown: the word BonusLevelListDialog.Code ("bonus") opens the list
+        /// of the bonus levels. Nothing while the list is open or the screen hidden.
+        /// </summary>
+        public void TypeCharacter(char c)
+        {
+            if (!Visible || BonusListOpen) return;
+            if (bonusList == null) bonusList = new BonusLevelListDialog(Safe, PlayBonusLevel);
+            if (bonusList.Type(c)) bonusList.Open();
+        }
+
+        /// <summary>
+        /// Opens the list of the bonus levels (the held press on the title). Nothing while it is open or the screen hidden.
+        /// The taps counted for the hidden reset are forgotten: a hold is not one of them.
+        /// </summary>
+        public void OpenBonusList()
+        {
+            if (!Visible || BonusListOpen) return;
+            if (bonusList == null) bonusList = new BonusLevelListDialog(Safe, PlayBonusLevel);
+            titleTaps = 0;
+            bonusList.Open();
+        }
+
+        /// <summary>Escape / back on the country screen: closes the bonus level list when it is open (true), else nothing (false).</summary>
+        public bool HandleBack()
+        {
+            if (!BonusListOpen) return false;
+            bonusList.Close();
+            return true;
+        }
+
+        /// <summary>
+        /// Plays the entry picked in the list. Every play takes another level index, so another field: any index for the
+        /// three games, and for the open field an index whose structure (BonusLevelRules.KindOf) is the entry's.
+        /// </summary>
+        private void PlayBonusLevel(BonusLevelListDialog.Entry entry)
+        {
+            int n = bonusListPlays++;
+            int index = entry.Mode == BonusLevelMode.Field ? (int)entry.Kind + 3 * n : n;
+            if (Director != null) Director.StartBonusLevelOf(entry.Mode, index);
+        }
+
+        private void ListenToTyping(bool on)
+        {
+            if (typingKeyboard != null) typingKeyboard.onTextInput -= TypeCharacter;
+            typingKeyboard = on ? UnityEngine.InputSystem.Keyboard.current : null;
+            if (typingKeyboard != null) typingKeyboard.onTextInput += TypeCharacter;
         }
 
         /// <summary>Close framing of the selected flag (EuropeShot frames).</summary>
@@ -273,11 +365,18 @@ namespace PainterIO.Runtime
 
         protected override void OnShow()
         {
-            if (map == null) map = EuropeMapView.Create(Root.transform, entries);
+            ListenToTyping(true);
+            if (map == null)
+            {
+                map = EuropeMapView.Create(Root.transform, entries);
+                map.AttachBackdrop(ocean, mapImage.rectTransform);
+            }
             map.gameObject.SetActive(true);
             MatchViewport();
             mapImage.texture = map.Display;
-            map.ShowOverview();
+            // The opening intro: from the widest zoom at a grazing tilt to the framing set by Select / PlayReveal below
+            // (whose flags rise when it ends).
+            map.PlayIntro();
             ApplyStates();
 
             // Countries unlocked since the last visit have their flags raised.
@@ -302,6 +401,12 @@ namespace PainterIO.Runtime
 
         protected override void OnHide()
         {
+            ListenToTyping(false);
+            if (bonusList != null)
+            {
+                bonusList.Close();
+                bonusList.ResetTyping();
+            }
             gestures.ResetPointers();
             if (map != null)
             {
@@ -374,9 +479,9 @@ namespace PainterIO.Runtime
         private void SelectAt(PointerEventData click)
         {
             RectTransform rect = mapImage.rectTransform;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, click.position, click.pressEventCamera, out Vector2 point))
-                return;
-            int index = map.Pick(Rect.PointToNormalized(rect.rect, point), entries);
+            int index = RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, click.position, click.pressEventCamera, out Vector2 point)
+                ? map.Pick(Rect.PointToNormalized(rect.rect, point), entries) : -1;
+            map.FinishIntro();   // the pick above used the pose the player saw; the tap then ends the intro
             if (index >= 0) Select(index);
         }
 

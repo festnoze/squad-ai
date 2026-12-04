@@ -4,8 +4,9 @@
 // "[EuropeShot]". Quits with exit code 0 when the plan is done (or after OverallTimeoutSeconds).
 //
 // Command line:
-//   -europeshot <dir> [-europeshot-plan map,round,progress,flags] [-europeshot-size WxH] [-biome liquid|fire|electric]
-//   map      : the Pays map opened (France), Monaco reached with the arrow navigation, Norway, Turkey, the UK
+//   -europeshot <dir> [-europeshot-plan map,round,progress,flags] [-europeshot-size WxH] [-biome liquid|fire|electric|air|virus]
+//   map      : the start of the map's opening intro (held on its first frame: grazing tilt, widest zoom, the sky), the
+//              Pays map opened (France) once the intro ended, Monaco reached with the arrow navigation, Norway, Turkey, the UK
 //   round    : a round on France with the human looping out of its home and back (two shots)
 //   ride     : rule v1.9 border ride on France: the human heads to the nearest border and pushes into it at a slant with
 //              one fixed heading; a shot when the ride starts and one 0.6 s later (two shots, "[EuropeShot] ride" lines)
@@ -136,19 +137,53 @@ namespace PainterIO.Runtime
         // ------------------------------------------------------------------------------------------------------------
         // Plans.
 
-        private IEnumerator OpenMap()
+        /// <summary>
+        /// Opens the country screen and waits for the end of the map's opening intro, then SettleSeconds. With
+        /// captureIntroStart, the intro is first held on its first frame (IntroTilt, widest zoom: the sky behind the map)
+        /// for map_intro_start.png.
+        /// </summary>
+        private IEnumerator OpenMap(bool captureIntroStart = false)
         {
             UiRoot ui = UiRoot.Instance;
             if (ui == null) { problems.Add("no UiRoot"); yield break; }
             if (director.State != GameState.Menu) director.ToMenu();
             yield return null;
             ui.OpenEurope();
-            yield return new WaitForSecondsRealtime(SettleSeconds + 0.6f);
+            EuropeScreen screen = EuropeScreen.Active;
+            if (captureIntroStart && screen != null && screen.Map != null && screen.IntroPlaying)
+            {
+                screen.Map.HoldIntro(true);
+                yield return new WaitForSecondsRealtime(SettleSeconds);   // the screen fades in, the selection rises
+                var ci = System.Globalization.CultureInfo.InvariantCulture;
+                Debug.Log("[EuropeShot] intro start tilt=" + screen.Map.Tilt.ToString("0.0", ci) + " size=" + screen.Map.ViewSize.ToString("0.00", ci)
+                          + " maxZoomOut=" + screen.Map.MaxZoomOutSize.ToString("0.00", ci) + " sky=" + screen.Map.SkyVisible + " backdropSky=" + screen.Map.BackdropSkyVisible);
+                yield return Capture("map_intro_start");
+                screen.Map.HoldIntro(false);
+            }
+            yield return WaitIntro();
+            yield return new WaitForSecondsRealtime(SettleSeconds);
+        }
+
+        /// <summary>Waits until the map's opening intro has ended (never a frame in its middle); ends it after a timeout.</summary>
+        private IEnumerator WaitIntro()
+        {
+            EuropeScreen screen = EuropeScreen.Active;
+            float t0 = Time.realtimeSinceStartup;
+            while (screen != null && screen.IntroPlaying)
+            {
+                if (Time.realtimeSinceStartup - t0 > EuropeMapView.IntroSeconds + 5f)
+                {
+                    problems.Add("the map intro never ended");
+                    screen.FinishIntro();
+                    break;
+                }
+                yield return null;
+            }
         }
 
         private IEnumerator MapPlan()
         {
-            yield return OpenMap();
+            yield return OpenMap(true);
             EuropeScreen screen = EuropeScreen.Active;
             if (screen == null) { problems.Add("no EuropeScreen"); yield break; }
             yield return Capture("map_open");
@@ -254,7 +289,8 @@ namespace PainterIO.Runtime
             if (ui == null) { problems.Add("no UiRoot"); yield break; }
             ui.OpenEurope();
             // When a reveal is pending: a frame while the flags rise, one with them up (still framed together), then the
-            // settled map on the selection.
+            // settled map on the selection. The flags rise when the opening intro ends.
+            yield return WaitIntro();
             yield return new WaitForSecondsRealtime(EuropeMapView.RevealRiseSeconds * 0.75f);
             yield return Capture("progress_reveal_rise");
             yield return new WaitForSecondsRealtime(EuropeMapView.RevealSeconds - EuropeMapView.RevealRiseSeconds * 0.75f);
@@ -285,6 +321,7 @@ namespace PainterIO.Runtime
             UiRoot ui = UiRoot.Instance;
             if (ui == null) { problems.Add("no UiRoot"); yield break; }
             ui.OpenEurope();
+            yield return WaitIntro();
             yield return new WaitForSecondsRealtime(EuropeMapView.RevealSeconds + SettleSeconds);
             EuropeScreen screen = EuropeScreen.Active;
             if (screen == null) { problems.Add("no EuropeScreen"); yield break; }

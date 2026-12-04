@@ -370,6 +370,11 @@ namespace PainterIO.Runtime
 
         public void Bind(GameSession s)
         {
+            // Rule v2.9: GameDirector.Continue re-binds the views to the SAME real round (GameDirector.ResumingSession): its
+            // reward tally (the results stats line) keeps what the human earned before the death. Any other Bind, the same
+            // session object included, starts from zero.
+            GameDirector director = GameDirector.Instance;
+            bool sameRound = s != null && s == session && !s.IsAttract && director != null && director.ResumingSession == s;
             session = s;
             miniMap.Bind(s);
             queue.Clear();
@@ -381,7 +386,7 @@ namespace PainterIO.Runtime
             startBadgeKey = long.MinValue;
             killToastVictim = killToastFrame = -1;
             humanSparkQuenched = false;
-            tally.Reset();
+            if (!sameRound) tally.Reset();
             rewardChips.Hide();
             toastGroup.alpha = 0f;
             for (int i = 0; i < gains.Length; i++)

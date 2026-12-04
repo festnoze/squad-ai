@@ -51,5 +51,39 @@ namespace PainterIO.Tests
                 Assert.That(Strings.Get(known.NameKey), Is.Not.EqualTo(known.NameKey), known.File);
             }
         }
+
+        [Test]
+        public void GroundPictures_EachOfTheFiveBiomesHasItsAutoPicture()
+        {
+            // Decision D5 of docs/NEW_BIOMES_AIR_VIRUS.md: Liquid moves to the water ripples, Air takes the clouds, Virus
+            // the new dark cells tile. Since 2026-12-04 Fire shows the warm embers and Electricity the gold circuit: their
+            // former pictures (embers-tile, electronics-tile) left the folder with brushed-metal-light and copper-hex.
+            Assert.That(GroundPictures.BiomePicture.Length, Is.EqualTo(BiomeTheme.Count));
+            Assert.That(GroundPictures.BiomePicture[(int)BiomeId.Liquid], Is.EqualTo("water-ripples-tile"));
+            Assert.That(GroundPictures.BiomePicture[(int)BiomeId.Fire], Is.EqualTo("embers-warm-tile"));
+            Assert.That(GroundPictures.BiomePicture[(int)BiomeId.Electric], Is.EqualTo("circuit-gold-tile"));
+            foreach (string gone in new[] { "embers-tile", "electronics-tile", "brushed-metal-light-tile", "copper-hex-tile" })
+            {
+                Assert.That(GroundPictures.IndexOf(gone), Is.EqualTo(-1), gone + " is no longer a choice");
+                Assert.That(System.Array.Exists(GroundPictures.Known, k => k.File == gone), Is.False, gone);
+                Assert.That(GroundPictures.Canonical(gone), Is.EqualTo(GroundPictures.Random), "a save that held " + gone);
+            }
+            Assert.That(GroundPictures.BiomePicture[(int)BiomeId.Air], Is.EqualTo("clouds-tile"));
+            Assert.That(GroundPictures.BiomePicture[(int)BiomeId.Virus], Is.EqualTo("cells-tile"));
+            for (int b = 0; b < BiomeTheme.Count; b++)
+            {
+                string file = GroundPictures.BiomePicture[b];
+                Assert.That(GroundPictures.IndexOf(file), Is.GreaterThanOrEqualTo(0), file + " is in Resources/Backgrounds");
+                GroundPictures.Entry auto = GroundPictures.Resolve(GroundPictures.Auto, (BiomeId)b, -1);
+                Assert.That(auto, Is.Not.Null, (BiomeId)b + ": Auto shows a picture");
+                Assert.That(auto.File, Is.EqualTo(file), (BiomeId)b + ": Auto shows its own picture");
+            }
+            GroundPictures.Entry cells = System.Array.Find(GroundPictures.Known, k => k.File == "cells-tile");
+            Assert.That(cells, Is.Not.Null, "the Virus tile has its settings");
+            Assert.That(cells.NameKey, Is.EqualTo("ground.cells"));
+            Assert.That(cells.TileUnits, Is.EqualTo(18f));
+            Assert.That(Strings.Get("ground.cells", Strings.French), Is.EqualTo("Cellules"));
+            Assert.That(Strings.Get("ground.cells", Strings.English), Is.EqualTo("Cells"));
+        }
     }
 }

@@ -1,8 +1,8 @@
-"""Painter.io logo generator: wordmark variants (liquid, fire, electric), the shine mask and the app icons.
+"""Painter.io logo generator: wordmark variants (liquid, fire, electric, air, virus), the shine mask and the app icons.
 
 Usage (from anywhere; paths are resolved from this file):
     python tools/logo/make_logo.py                 # everything into Assets/
-    python tools/logo/make_logo.py --only liquid   # one variant
+    python tools/logo/make_logo.py --only liquid   # one variant (never touches the mask or the icons)
     python tools/logo/make_logo.py --preview DIR   # also writes previews on the menu navy into DIR
 
 Requires numpy and Pillow only. Deterministic: the same sources give the same PNG files.
@@ -21,7 +21,7 @@ from geometry import Geometry, ROOT  # noqa: E402
 from sdf import (blur, coverage, downsample, hex_rgb, linear_to_srgb, over, premul, shift, smoothstep,  # noqa: E402
                  srgb_to_linear, value_noise)
 from shading import letter_height, normal_from_height, shade_liquid  # noqa: E402
-from effects import render_electric, render_fire  # noqa: E402
+from effects import render_air, render_electric, render_fire, render_virus  # noqa: E402
 
 OUT_UI = ROOT / 'Assets' / 'Resources' / 'UI'
 WIDTH, HEIGHT, SS = 1600, 640, 2
@@ -191,6 +191,8 @@ VARIANTS = {
     'liquid': render_liquid,
     'fire': render_fire,
     'electric': render_electric,
+    'air': render_air,
+    'virus': render_virus,
 }
 
 
@@ -240,8 +242,14 @@ def main():
     if not args.only:
         make_mask(g, args.out)
     if not args.only and not args.no_icons:
+        # Since 2026-12-04 the app icon is a finished picture (tools/logo/app_icon_source.png, app_icon.py); the
+        # procedural mark of icons.py is only the fallback when that picture is missing.
+        import app_icon
         import icons
-        icons.make_icons(args.icons_out or icons.OUT_ICON, args.preview)
+        if app_icon.SOURCE.exists():
+            app_icon.make_icons(app_icon.SOURCE, args.icons_out or icons.OUT_ICON, args.preview)
+        else:
+            icons.make_icons(args.icons_out or icons.OUT_ICON, args.preview)
 
 
 if __name__ == '__main__':

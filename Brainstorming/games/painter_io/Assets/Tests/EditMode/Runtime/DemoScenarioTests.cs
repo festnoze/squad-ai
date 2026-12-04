@@ -127,6 +127,15 @@ namespace PainterIO.Tests
             Assert.AreEqual(DemoScenario.Human, fire.HumanIndex);
             plain.Close();
             fire.Close();
+            // Five biomes: the two new ids are forced the same way (the demo story itself does not depend on the biome).
+            foreach (BiomeId biome in new[] { BiomeId.Air, BiomeId.Virus })
+            {
+                GameSession s = DemoScenario.CreateSession(out DemoScenario.Monitor m, biome);
+                Assert.AreEqual(biome, s.Biome);
+                Assert.IsNotNull(m);
+                Assert.AreEqual(DemoScenario.Human, s.HumanIndex);
+                s.Close();
+            }
         }
     }
 }

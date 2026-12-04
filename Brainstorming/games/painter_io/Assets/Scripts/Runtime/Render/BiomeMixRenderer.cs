@@ -11,10 +11,13 @@
 //   2. the globals of the round come back, with _PIO_PlayerFade zeroed for the players of the other biomes, so the
 //      round's composite does not draw their beds either;
 //   3. a quad right after the composite (BiomeMixOverlay.shader) copies each picture where its players own the ground.
-// The three composites are not touched. The trail of a bot outside its domain stays drawn by the round's composite.
+// The biome composites are not touched. The trail of a bot outside its domain stays drawn by the round's composite.
 //
-// Cost: one more full-screen composite per other biome present (at most two), only while the option is on and a bot's
-// biome differs from the round's. Nothing is allocated otherwise. Created by LiquidRenderer.
+// Cost: one more full-screen composite per other biome present, only while the option is on and a bot's biome differs from
+// the round's. With five biomes (2026-12-03) the bots of a round draw distinct biomes, so that is at most three in a round
+// (three bots) and four in the attract match (four bots, no human); it was at most two with three biomes. Nothing is
+// allocated otherwise. The overlay of biome k sits at OverlayQueue + k (DomainArea.RenderQueue + 1 to + BiomeTheme.Count,
+// under BonusGround's + 10). Created by LiquidRenderer.
 using System;
 using PainterIO.Core;
 using UnityEngine;

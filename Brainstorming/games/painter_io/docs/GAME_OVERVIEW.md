@@ -20,7 +20,8 @@ Two signature rules come from the designer's brief:
 - **La Revanche** (the core rule): when a rival cuts your trail, a spark starts at the cut point and races up your trail toward you.
 - **Le Lasso**: a one-charge bonus that lets you close a pocket on your own trail mid-excursion.
 
-The art direction is glossy liquid paint. On top of it there are three switchable **biomes**: Liquide, Feu (fire) and Électricité.
+The art direction is glossy liquid paint. On top of it there are five switchable **biomes**: Liquide, Feu (fire), Électricité, Air and
+Virus (the last two added on 2026-12-03, contract section 39).
 
 **Working title:** "Painter IO". The final name is still open (see section 9). A naming study recommends Splash.io, Drip.io or Spark.io. Paint.io
 and Painter.io are already used by clones of the same genre.
@@ -107,21 +108,25 @@ and Painter.io are already used by clones of the same genre.
   - The lasso explanation only at the first ring pickup.
 - **Results screen:** a WHY line that makes La Revanche learnable, for example "Rentré 0,4 s avant l'étincelle : boucle perdue." or
   "Safran t'a coupé : rattrapé à 2,3 m de chez toi.", plus a stats line, REJOUER and MENU.
-- **Menu:** title, three biome cards with animated previews, a color picker (4 colors), JOUER, Options (sound, vibration, lasso, language,
+- **Menu:** title, biome cards with animated previews (five since 2026-12-03, on two rows of three slots), a color picker (4 colors), JOUER, Options (sound, vibration, lasso, language,
   quality, biome rules) and hidden test settings (5 taps on the version label: spark speed, round length, ring delay, trait matrix in wave D).
 - **Audio:** procedural, no audio assets, one clip set per biome. The spark tension loop rises as the spark closes in. Bot sounds play only on
   screen and quieter.
 - **Haptics:** Android only.
 
-## 5. The three biomes
+## 5. The biomes
 
-Each biome is a complete visual and audio theme. The rules are identical in all three except for the optional traits below.
+Each biome is a complete visual and audio theme. The rules are identical in all of them except for the optional traits below
+(since rule v2.0, contract section 35, a biome holds no power at all). Air and Virus were added on 2026-12-03 (contract
+section 39); they are built but not yet checked in Unity.
 
 | Biome | Look | Fill on capture | La Revanche (cut) | Elimination |
 |---|---|---|---|---|
 | **Liquide** | Navy table, glossy coral / teal / saffron / lilac paint puddles, pearl heads, liquid threads | One liquid wave from the return point | Thread retracts toward the pearl, droplet chain left behind | Puddle evaporates, pearl splashes |
 | **Feu** | Charred ash ground, ember beds in chemical flame colors with flame tongues at the edge, burning fuse threads, fireball heads | A spreading flame front (the designer likes fire because it spreads) | A white-hot spark races along the fuse; burnt fuse becomes cooling embers and ash with smoke | Burns out to smoking ash |
 | **Électricité** | Blue-black ground with a faint hex grid, neon plasma domains with a hex pattern and a crackling rim, live-wire threads, plasma-orb heads | A branching lightning discharge | A packet of current races up the wire; dead grey cable with fading sparks behind | Short circuit, blackout |
+| **Air** | Dusk sky ground, banks of mist in the player's color with fraying wisps and a thin iridescent film line, ribbon threads carrying small bubbles, soap-bubble heads | Mist rolls in from the return point | A gust runs along the ribbon; the bubbles behind it pop one by one | The bubble pops, the mist thins out |
+| **Virus** | Dark plum culture medium, living tissue of packed cells with glowing membranes, budding cells along the edge, filament threads of linked cells, spiked-cell heads | Cells multiply across the area | An antibody pulse runs along the filament; the cells behind it burst | The tissue dries and flakes |
 
 **Gameplay traits per biome (wave D, being implemented; see BIOME_TRAITS.md).** Each trait is one independent module (one file in
 `Assets/Scripts/Core/Traits/`). The table below is the default assignment, and it is the only place that ties traits to biomes.
@@ -131,6 +136,7 @@ Each biome is a complete visual and audio theme. The rules are identical in all 
 | Liquide | Inertia (turn rate 420 deg/s), Coalescence (small neutral holes in your domain fill after an unchased capture) | Forgiving, smooth big loops, closest to the brief |
 | Feu | Propagation (your fire grabs one ring of neutral cells every 4 s), SparkSpeed 2.1x, ScorchedEarth (an eliminated player leaves ash that propagation cannot reclaim for 15 s) | Snowball and danger: short careful excursions, hold your domain |
 | Électricité | Conduction (+30 % speed on your own domain), ArcReach (cut reach +40 %), SparkSpeed 1.5x, RingInterval 10 s | Tempo and harassment: many cuts, more survivable chases |
+| Air, Virus | none (added after rule v2.0, their trait lines are empty) | Classic rules |
 
 **Switching traits off or moving them:**
 - every trait can be switched off individually or moved to another biome: a trait x biome matrix in the hidden test settings, or command-line
@@ -217,11 +223,11 @@ Same checkpoint names in every folder.
   - `tools/unity.ps1`: an exclusive Unity lock wrapper. Unity is single-instance; always call it from PowerShell, because Git Bash can hang
     on this machine.
   - `tools/verify.ps1`: the full verification, step by step (dotnet, setup, editmode, playmode, buildwindows, probe, probe-fire,
-    probe-electric, perfslope, android).
+    probe-electric, probe-air, probe-virus, perfslope, android).
   - `tools/CoreTests/`: a dotnet test project that runs the Core tests outside Unity.
   - `tools/run.cmd` launches `Build/Windows`; `tools/play.cmd` launches the copy in `Build/Play`, which is safe to use while agents rebuild.
 - **Useful player flags:**
-  - `-biome liquid|fire|electric`, `-lasso 0|1`;
+  - `-biome liquid|fire|electric|air|virus`, `-lasso 0|1`;
   - `-devshot <dir>` (scripted demo, one PNG per checkpoint);
   - `-probe -shotdir <dir> -fps <n>` (self-check: prints `[ProbeResult]` and `[ProbeHash]`);
   - `-quality high|medium|low`, `-mute`;

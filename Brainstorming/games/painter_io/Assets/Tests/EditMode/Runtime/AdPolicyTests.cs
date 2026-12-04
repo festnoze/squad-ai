@@ -95,16 +95,50 @@ public sealed class AdPolicyTests
     public void Ads_ProviderChoice()
     {
         AdConfig config = AdConfig.Defaults().Clamped();
-        config.provider = AdConfig.ProviderSimulated;
+        Assert.That(config.mode, Is.EqualTo(AdConfig.ModeSimulated), "the code default is the stand-in");
         Assert.That(config.ResolveProvider(false, true), Is.EqualTo(AdConfig.ProviderSimulated), "the stand-in also runs on the desktop");
+        Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderSimulated));
         Assert.That(config.ResolveProvider(true, false), Is.EqualTo(AdConfig.ProviderNone), "never in batch mode nor under a probe");
         config.simulatedOnDesktop = false;
         Assert.That(config.ResolveProvider(false, true), Is.EqualTo(AdConfig.ProviderNone));
+
+        // Test and real: the network on Android only, the stand-in on the desktop when it is allowed there.
+        foreach (string mode in new[] { AdConfig.ModeTest, AdConfig.ModeReal })
+        {
+            config.mode = mode;
+            config.simulatedOnDesktop = false;
+            Assert.That(config.ResolveProvider(false, true), Is.EqualTo(AdConfig.ProviderNone), mode + ": a real network runs on Android only");
+            Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderAdMob), mode);
+            config.simulatedOnDesktop = true;
+            Assert.That(config.ResolveProvider(false, true), Is.EqualTo(AdConfig.ProviderSimulated), mode + ": the desktop keeps the stand-in");
+            Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderAdMob), mode);
+        }
+
+        // The old spelling ("provider": "simulated", "-ads simulated") still means the stand-in; "none" still means no ad.
+        config.provider = AdConfig.ProviderSimulated;
+        Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderSimulated));
+        config.provider = AdConfig.ProviderNone;
+        Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderNone));
         config.provider = AdConfig.ProviderAdMob;
-        Assert.That(config.ResolveProvider(false, true), Is.EqualTo(AdConfig.ProviderNone), "a real network runs on Android only");
-        Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderAdMob));
         config.enabled = false;
         Assert.That(config.ResolveProvider(true, true), Is.EqualTo(AdConfig.ProviderNone));
+    }
+
+    [Test]
+    public void Ads_ModeChoosesTheAdUnitIds()
+    {
+        AdConfig config = AdConfig.Parse("{ \"mode\": \" Test \", \"admob\": { \"interstitialAdUnitId\": \"real-unit\" } }",
+                                         AdConfig.Defaults(), out string problem);
+        Assert.That(problem, Is.Null);
+        Assert.That(config.mode, Is.EqualTo(AdConfig.ModeTest));
+        Assert.That(config.AdMobIds().interstitialAdUnitId, Is.EqualTo(AdConfig.GoogleTestIds().interstitialAdUnitId),
+                    "the test mode never reads the real ids");
+        Assert.That(config.AdMobIds().rewardedAdUnitId, Is.Not.Empty);
+        config.mode = AdConfig.ModeReal;
+        Assert.That(config.AdMobIds().interstitialAdUnitId, Is.EqualTo("real-unit"));
+        Assert.That(config.AdMobIds().rewardedAdUnitId, Is.Empty, "a real id left out stays empty: that format loads nothing");
+        config.mode = "nonsense";
+        Assert.That(config.Clamped().mode, Is.EqualTo(AdConfig.ModeSimulated), "an unknown mode is the stand-in, never a real ad");
     }
 
     [Test]

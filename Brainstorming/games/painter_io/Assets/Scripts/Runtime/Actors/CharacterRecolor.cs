@@ -9,17 +9,31 @@
 // brightness correction (else pink); a yellow target squeezes the hue range by half and is never darkened (else green or
 // olive).
 // 2026-12-02: the Liquid body also gets a shader outline (OutlineFor, below).
+// 2026-12-03 (docs/NEW_BIOMES_AIR_VIRUS.md section 3, board ArtHandoff/NouveauxBiomes/planche-rotation-couleurs.png):
+// - Air (a blue soap bubble, source 215, window 50) keeps the original image for teal (1); only the blue heart rotates,
+//   the pink and yellow iridescent reflections lie outside the window and stay.
+// - Virus (violet / magenta, source 315, window 180) keeps the original image for violet (3); the whole image rotates.
+// - The direction rule above assumes the bright side of the image is on the positive side of its source hue (true for the
+//   red and yellow images). BrightSide gives that side per image (the bubble's is the negative one, toward cyan) and is
+//   multiplied into the direction. It is a fixed table, not derived from the source hue: a derivation from the luminance
+//   of the hue gives the wrong sign for the virus at 315.
 using UnityEngine;
 
 namespace PainterIO.Runtime
 {
     public static class CharacterRecolor
     {
-        /// <summary>Dominant hue of each character image (degrees), by BiomeId (Liquid, Fire, Electric).</summary>
-        public static readonly float[] SourceHueDeg = { 5f, 30f, 48f };
+        /// <summary>Dominant hue of each character image (degrees), by BiomeId (Liquid, Fire, Electric, Air, Virus).</summary>
+        public static readonly float[] SourceHueDeg = { 5f, 30f, 48f, 215f, 315f };
 
         /// <summary>Half width of the recolored hue window around the source hue (degrees), by BiomeId.</summary>
-        public static readonly float[] WindowDeg = { 50f, 60f, 40f };
+        public static readonly float[] WindowDeg = { 50f, 60f, 40f, 50f, 180f };
+
+        /// <summary>
+        /// Sign of the bright side of each character image relative to its source hue (+1: the brighter colors lie at
+        /// higher hues), by BiomeId. Multiplied into the rotation direction (hues.w).
+        /// </summary>
+        public static readonly float[] BrightSide = { 1f, 1f, 1f, -1f, 1f };
 
         /// <summary>True when this character keeps its original image for this palette index (0 Coral, 1 Teal, 2 Saffron, 3 Violet).</summary>
         public static bool KeepsOriginal(BiomeId biome, int colorIndex)
@@ -27,6 +41,8 @@ namespace PainterIO.Runtime
             switch (biome)
             {
                 case BiomeId.Electric: return colorIndex == 1 || colorIndex == 2;
+                case BiomeId.Air: return colorIndex == 1;
+                case BiomeId.Virus: return colorIndex == 3;
                 default: return colorIndex == 0;
             }
         }
@@ -43,7 +59,8 @@ namespace PainterIO.Runtime
             bool yellow = HueDistance(target, 50f / 360f) < 25f / 360f;
             bool mirror = HueLuma(target + 20f / 360f) < HueLuma(target - 20f / 360f);
             recolor = KeepsOriginal(biome, colorIndex) ? 0f : 1f;
-            hues = new Vector4(SourceHueDeg[b] / 360f, target, WindowDeg[b] / 360f, mirror ? -1f : 1f);
+            float side = b < BrightSide.Length ? BrightSide[b] : 1f;
+            hues = new Vector4(SourceHueDeg[b] / 360f, target, WindowDeg[b] / 360f, (mirror ? -1f : 1f) * side);
             shade = new Vector4(yellow ? 0.5f : 1f, red ? 0.3f : 1f, yellow ? 0f : 1f, 0f);
         }
 
@@ -72,7 +89,11 @@ namespace PainterIO.Runtime
         /// <summary>Saturation added to the rim (on top of the player's color saturation).</summary>
         public static float LiquidRimSaturationBoost = 0.1f;
 
-        /// <summary>True for the characters drawn with the shader outline (Liquid only).</summary>
+        /// <summary>
+        /// True for the characters drawn with the shader outline (Liquid only). The Air and Virus bodies carry their own
+        /// rim (the bubble's light iridescent ring, the virus's dark magenta membrane edge) that already reads on a domain
+        /// of their own color (checked on the recolor board, 2026-12-03).
+        /// </summary>
         public static bool HasOutline(BiomeId biome) => biome == BiomeId.Liquid;
 
         /// <summary>

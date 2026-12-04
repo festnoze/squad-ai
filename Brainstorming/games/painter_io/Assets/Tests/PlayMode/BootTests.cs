@@ -276,6 +276,26 @@ namespace PainterIO.Tests
                 Assert.IsInstanceOf<ElectricFx>(Find<BiomeFxHost>(d).Active);
                 AssertRenderers();
 
+                // Five biomes (docs/NEW_BIOMES_AIR_VIRUS.md): Air and Virus switch live the same way.
+                BiomeTheme.SetCurrent(BiomeId.Air);
+                for (int k = 0; k < 5; k++) yield return null;
+                Assert.AreSame(demo, d.Session, "no restart");
+                Assert.AreEqual((Color)BiomeTheme.Get(BiomeId.Air).OutsideArena, main.backgroundColor);
+                Assert.IsTrue(BiomeTheme.HasShader("AirComposite"), "the Air composite is in Resources/Shaders and supported");
+                AssertCompositeOf(BiomeTheme.Get(BiomeId.Air));
+                Assert.IsInstanceOf<AirFx>(Find<BiomeFxHost>(d).Active);
+                Assert.AreEqual(BiomeTheme.Get(BiomeId.Air).PlayerColors[Palette.ColorIndexOf(0)], Palette.ColorOf(0), "Palette follows Air");
+                AssertRenderers();
+
+                BiomeTheme.SetCurrent(BiomeId.Virus);
+                for (int k = 0; k < 5; k++) yield return null;
+                Assert.AreSame(demo, d.Session, "no restart");
+                Assert.AreEqual((Color)BiomeTheme.Get(BiomeId.Virus).OutsideArena, main.backgroundColor);
+                Assert.IsTrue(BiomeTheme.HasShader("VirusComposite"), "the Virus composite is in Resources/Shaders and supported");
+                AssertCompositeOf(BiomeTheme.Get(BiomeId.Virus));
+                Assert.IsInstanceOf<VirusFx>(Find<BiomeFxHost>(d).Active);
+                AssertRenderers();
+
                 BiomeTheme.SetCurrent(BiomeId.Liquid);
                 for (int k = 0; k < 5; k++) yield return null;
                 AssertCompositeOf(BiomeTheme.Get(BiomeId.Liquid));

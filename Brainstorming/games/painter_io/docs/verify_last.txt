@@ -1,3 +1,3 @@
-Painter IO verify - 2026-12-03 02:21:06 - agent lead - steps: setup
-PASS setup: exit=0, no compile error, [ShaderCheck] PASS Assets/Resources/Shaders: 19 shader(s), 0 failure(s) (45 s)
+Painter IO verify - 2026-12-04 23:50:44 - agent lead - steps: setup
+PASS setup: exit=0, no compile error, [ShaderCheck] PASS Assets/Resources/Shaders: 27 shader(s), 0 failure(s) (164 s)
 OVERALL PASS

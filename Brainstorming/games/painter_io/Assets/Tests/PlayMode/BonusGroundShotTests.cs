@@ -107,6 +107,7 @@ public sealed class BonusGroundShotTests
         Camera camera = null;
         try
         {
+            BonusLevelSession.ForcedMode = BonusLevelMode.Field;   // the open field of rule v2.7 (v2.11 added other games)
             SkillProgress.BiomeMixOn = false;
             SaveData.AutoZoomOn = false;
             SaveData.CameraZoom = 2f;
@@ -229,6 +230,7 @@ public sealed class BonusGroundShotTests
             if (scratch != null) Object.Destroy(scratch);
             Object.Destroy(root);
             if (target != null) target.Release();
+            BonusLevelSession.ForcedMode = null;
             BonusLevelProgress.Reset();          // still on the test key
             EuropeProgress.ResetProgress();
             PlayerPrefs.DeleteKey(BonusKey);

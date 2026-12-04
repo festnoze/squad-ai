@@ -9,7 +9,9 @@ namespace PainterIO.Tests
 {
     public class BombBonusRulesTests
     {
-        private static readonly string[] BombNodes = { "bomb-1", "bomb-power-2", "bomb-power-3", "bomb-rate-2" };
+        // Rule v2.10: the bomb comes with the first node of the Bonus branch and has no spawn rate node of its own (the
+        // rate is common to every bonus): its own nodes are the two radius upgrades.
+        private static readonly string[] BombNodes = { "bomb-power" };   // rule v2.13: one evolving node (bomb-power-2 and -3 before)
 
         [Test]
         public void V25_BombRowIsAFieldBonusAfterTheShieldWithItsTwoValues()
@@ -57,8 +59,10 @@ namespace PainterIO.Tests
                 foreach (string key in new[] { "toast.bomb_kill", "results.bomb", "results.bomb_unknown" })
                     Assert.IsTrue(Strings.Has(key, lang), key + ", language " + lang);
             }
-            Assert.AreEqual("Bombe", Strings.Get(row.NameKey, Strings.French));
-            Assert.AreEqual("Bomb", Strings.Get(row.NameKey, Strings.English));
+            Assert.AreEqual("Bonus bombe", Strings.Get(row.NameKey, Strings.French));
+            Assert.AreEqual("Bonus bouclier", Strings.Get(PowerSettings.Get(PowerIds.ShieldBonus).NameKey, Strings.French));
+            Assert.AreEqual("Bonus de vitesse", Strings.Get(PowerSettings.Get(PowerIds.BoostBonus).NameKey, Strings.French));
+            Assert.AreEqual("Bomb bonus", Strings.Get(row.NameKey, Strings.English));
         }
 
         [Test]
@@ -160,11 +164,11 @@ namespace PainterIO.Tests
                         Assert.AreEqual(Strings.Get("power.BombBonus.name", lang), name, id);
                         Assert.IsFalse(string.IsNullOrWhiteSpace(SkillTreeFormat.SkillDescription(node.Skill)), id + " description");
 
-                        SkillTreeFormat.EffectLines(node, lines);
-                        Assert.AreEqual(node.Effects.Count, lines.Count, id);
-                        for (int e = 0; e < node.Effects.Count; e++)
+                        SkillTreeFormat.EffectLines(node, 1, lines);
+                        Assert.AreEqual(node.Laws.Count, lines.Count, id);
+                        for (int e = 0; e < node.Laws.Count; e++)
                         {
-                            Assert.IsTrue(Strings.Has("skilltree.param." + node.Effects[e].Param, lang), id + " " + node.Effects[e].Param + " label");
+                            Assert.IsTrue(Strings.Has("skilltree.param." + node.Laws[e].Param, lang), id + " " + node.Laws[e].Param + " label");
                             Assert.IsFalse(string.IsNullOrWhiteSpace(lines[e].Key), id + " label text");
                             Assert.IsFalse(lines[e].Key.StartsWith("skilltree."), id + " label is a raw key");
                             Assert.IsFalse(string.IsNullOrWhiteSpace(lines[e].Value), id + " value text");
@@ -173,15 +177,22 @@ namespace PainterIO.Tests
                     }
 
                     bool fr = lang == Strings.French;
-                    SkillTreeFormat.EffectLines(SkillTree.Find("bomb-1"), lines);
+                    SkillTreeFormat.EffectLines(SkillTree.Find("bomb-power"), 1, lines);
+                    Assert.AreEqual(1, lines.Count);
                     Assert.AreEqual(fr ? "Rayon de l’explosion" : "Blast radius", lines[0].Key);
-                    Assert.AreEqual("3 u", lines[0].Value);
-                    Assert.AreEqual(fr ? "La bombe apparaît" : "The bomb appears", lines[1].Key);
-                    Assert.AreEqual(fr ? "toutes les 30 s" : "every 30 s", lines[1].Value);
-                    SkillTreeFormat.EffectLines(SkillTree.Find("bomb-power-2"), lines);
                     Assert.AreEqual(fr ? "4,5 u" : "4.5 u", lines[0].Value);
-                    SkillTreeFormat.EffectLines(SkillTree.Find("bomb-rate-2"), lines);
-                    Assert.AreEqual(fr ? "toutes les 20 s" : "every 20 s", lines[0].Value);
+                    SkillTreeFormat.EffectLines(SkillTree.Find("bomb-power"), 2, lines);
+                    Assert.AreEqual("6 u", lines[0].Value, "rule v2.13: level 2 of the bomb radius");
+                    // Rule v2.10: level 1 of the Bonus node gives the three bonuses and their common rate (rule v2.13: the
+                    // rate is its first law, then the speed bonus, the shield bonus and the bomb radius).
+                    SkillTreeFormat.EffectLines(SkillTree.Find("bonus"), 1, lines);
+                    Assert.AreEqual(4, lines.Count);
+                    Assert.AreEqual(fr ? "Chaque bonus apparaît" : "Each bonus appears", lines[0].Key);
+                    Assert.AreEqual(fr ? "toutes les 30 s" : "every 30 s", lines[0].Value);
+                    Assert.AreEqual(fr ? "Rayon de l’explosion" : "Blast radius", lines[3].Key);
+                    Assert.AreEqual("3 u", lines[3].Value);
+                    SkillTreeFormat.EffectLines(SkillTree.Find("bonus"), 2, lines);
+                    Assert.AreEqual(fr ? "toutes les 20 s" : "every 20 s", lines[0].Value, "level 2: the old bonus-rate-2");
 
                     string help = PowerHelpContent.Description(PowerIds.BombBonus);
                     Assert.IsFalse(string.IsNullOrWhiteSpace(help));
@@ -198,13 +209,13 @@ namespace PainterIO.Tests
         [Test]
         public void V25_TheBombNodesResolveAndDescribeNamesThem()
         {
-            PlayerSkills skills = SkillTree.Resolve(new HashSet<string>(BombNodes));
+            PlayerSkills skills = SkillTree.Resolve(new Dictionary<string, int> { { "bomb-power", 2 }, { "bonus", 2 } });
             Assert.IsTrue(skills.HasBomb);
             Assert.AreEqual(6.0, skills.BombRadius, 1e-12);
             Assert.AreEqual(20.0, skills.BombSpawnInterval, 1e-12);
             StringAssert.Contains("bomb=6/20", GameSession.Describe(skills));
 
-            PlayerSkills first = SkillTree.Resolve(new HashSet<string> { "bomb-1" });
+            PlayerSkills first = SkillTree.Resolve(new Dictionary<string, int> { { "bonus", 1 } });
             StringAssert.Contains("bomb=3/30", GameSession.Describe(first));
             Assert.IsFalse(GameSession.Describe(PlayerSkills.None).Contains("bomb"));
         }

@@ -1,8 +1,9 @@
 # Europe screenshots from a built player (EuropeShot, see Assets/Scripts/Runtime/Probe/EuropeShot.cs).
 # Usage: pwsh -NoProfile -File tools/europe_shots.ps1 -Exe Build/europe/PainterIO.exe -Out docs/europe/shots
-#        [-Plan map,round] [-Biomes liquid,fire,electric] [-Sizes 540x960,1080x2400] [-Extra "-europe-wins FR,ES"]
-# One player run per size and biome; the PNGs land in <Out>/<size>/. Windows taller than the monitor are opened small and
-# moved to the wanted client size with MoveWindow right after they appear (the trick of tools/logo/menu_shots.ps1);
+#        [-Plan map,round] [-Biomes liquid,fire,electric,air,virus] [-Sizes 540x960,1080x2400] [-Extra "-europe-wins FR,ES"]
+# One player run per size and biome (liquid only by default, -Biomes for the four others); the PNGs land in <Out>/<size>/.
+# Windows taller than the monitor are opened small and moved to the wanted client size with MoveWindow right after they
+# appear (the trick of tools/logo/menu_shots.ps1);
 # EuropeShot waits until the client size matches (-europeshot-size). No input is ever sent to the window.
 param(
     [string]$Exe = "Build/europe/PainterIO.exe",

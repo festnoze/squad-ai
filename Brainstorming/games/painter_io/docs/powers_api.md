@@ -54,7 +54,6 @@ keys, `BiomeTraitTable` or `RuleTraits` directly.
 | `BridgeBand` | ValueOnly | BaseRule | always | `HalfWidth`: 0.2..1.0 step 0.05, 0.45 u |
 | `ConquestGoal` | SwitchWithValues | BaseRule | ON | `Share`: 0.2..1.0 step 0.05, 1.0 (a fraction, unit Percent) |
 | `RoundDuration` | Choice (external) | Round | 15 min | options 300 / 600 / 900 s (index 0..2), stored in `SaveData.RoundSeconds` |
-| `CountryScale` | Choice (external) | Round | x5 | options 1 / 2 / 3 / 5 (index 0..3), stored in `SaveData.CountryScale` |
 | `BotDifficulty` | ValueOnly | Bots | always | `Percent`: 0..100 step 5, 15 (no Auto mode) |
 
 Single domain is not an option (always on, no row). ScorchedEarth is no longer a power (row removed on 2026-12-01): the Core
@@ -94,13 +93,14 @@ Data: `PowerSettings.Presets` (`PowerPreset`: `Id`, `NameKey`, `On`, `SparkFacto
 
 `PowerSettings.ApplyPreset("Fire")` (case-insensitive, returns false for an unknown name) puts every BiomePower, FieldBonus and Lasso
 row to its default values, switches on the preset's rows, switches off the others (the lasso is off in every preset) and sets the
-spark factor, in ONE `SaveData.Changed`. It does not touch border ride, severed domain, bridge band, conquest goal, round time,
-country size or bot difficulty. `PowerSettings.MatchingPreset()` returns the id whose switches and spark factor equal the current
+spark factor, in ONE `SaveData.Changed`. It does not touch border ride, severed domain, bridge band, conquest goal, round time
+or bot difficulty. `PowerSettings.MatchingPreset()` returns the id whose switches and spark factor equal the current
 ones (value tweaks are ignored), else null: use it for the highlight of the preset buttons.
 
 `PowerSettings.ResetToDefaults()` puts every non-external row back to its default (every biome power, both bonuses and the lasso on,
-border ride and conquest goal on, bot difficulty 15 percent, spark 1.8, Neutral severed, band 0.45) in one event. Round time and country size are
-external rows (they live in `SaveData`, `SaveData.RoundSeconds` and `SaveData.CountryScale`) and are not touched.
+border ride and conquest goal on, bot difficulty 15 percent, spark 1.8, Neutral severed, band 0.45) in one event. Round time is the
+only external row (it lives in `SaveData.RoundSeconds`) and is not touched. There is no country size row any more (removed on
+2026-12-04): each country gets its own play area from a config rule (`docs/COUNTRY_SIZE.md`).
 
 ## Resolve
 
@@ -112,7 +112,8 @@ with their values), `LassoOn`, `Boost`, `Shield` (`BonusSpec`), `SparkSpeedFacto
 Command line, applied on top of the saved settings (Resolve with `commandLine` true): `-classic` (traits, lasso and bonuses off),
 `-traits "<key>"` (the exact trait set; `default` keeps the saved one), `-trait Id=0|1` (repeatable, adds with `TraitDefaults`
 parameters or removes), `-sparkFactor x`. Also read elsewhere: `-lasso 0|1` (GameDirector passes it to `CreateRound`),
-`-aidiff x`, `-countryScale f`, `-bots legacy|v2`, `-roundDuration s`. `-ringInterval` is parsed but does nothing now (no ring).
+`-aidiff x`, `-countryLargestArea f`, `-countrySizeRatio f` (the two parameters of the country size rule,
+`docs/COUNTRY_SIZE.md`), `-bots legacy|v2`, `-roundDuration s`. `-ringInterval` is parsed but does nothing now (no ring).
 The head's largest reachable speed (Conduction x border ride x Boost) is capped to what `HeadGrace` allows (border ride factor lowered
 if needed; with the table ranges the cap never triggers).
 
@@ -197,17 +198,21 @@ answer for both ids.
 
 Biome mix: `GameSession.CharacterBiome(playerIndex)` is the biome whose character a player shows (`PearlView`: portrait,
 face texture, face geometry, recolor rules). The round's biome for the human and whenever the option is off; with the option
-on, the bots share a shuffle of the three biomes seeded by the round seed (`GameSession.CharacterDraw`).
+on, the bots share a shuffle of the five biomes seeded by the round seed (`GameSession.CharacterDraw`; it was a shuffle
+of three until 2026-12-03, so the draw of a given seed changed when Air and Virus were added, view only).
 
 Since 2026-12-02 the bot's DOMAIN follows the same biome (`BiomeMixRenderer`, created by `LiquidRenderer`). Just before the
 main camera renders, each other biome present has its own composite drawn into a picture of the camera's view (one render
 texture per biome, with that biome's palette, ground and parameters, and `_PIO_PlayerFade` zeroed for the players of the
 other biomes); the round's composite then renders with `_PIO_PlayerFade` zeroed for those bots, and a quad right after it
 (`Resources/Shaders/BiomeMixOverlay.shader`, queue 1901+) copies each picture where its players own the ground, fading out
-about 0.3 u past their contour. The three composites are unchanged. What stays the round's biome: the ground between the
+about 0.3 u past their contour. The biome composites are not changed for the mix (the Air and Virus composites, added
+on 2026-12-03, draw nothing for a player at fade 0 either, so they work as a guest picture and as the round). What stays the round's biome: the ground between the
 domains, the frame of the arena, a bot's trail outside its domain, the effects (BiomeFx), the sounds, the HUD colors. Rim
 effects wider than the fade band (the fire's flames) are cut short around a domain of another biome. Cost: one more
-full-screen composite per other biome (at most two), only while the option is on and a bot's biome differs.
+full-screen composite per other biome (at most three in a round and four in the attract match since there are five
+biomes; it was at most two), only while the option is on and a bot's biome differs. The overlay of biome k sits at queue
+1901 + k (1901 to 1905).
 
 ## Stale runtime tests (not run, not rewritten)
 

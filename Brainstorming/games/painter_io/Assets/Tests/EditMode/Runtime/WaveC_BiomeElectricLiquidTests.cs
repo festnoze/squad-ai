@@ -8,6 +8,8 @@
 // - the liquid crease, the home chevron cap requested by the actors package (ElectricOverlay shape 2), the compile of
 //   every owned graph's forward pass for GLES3x and Direct3D 11, and the no-em-dash rule on the package's files.
 // The source checks read the .hlsl files (Assets/Resources/Shaders); the compile check uses ShaderData, no GPU.
+// Five biomes (docs/NEW_BIOMES_AIR_VIRUS.md): the Air and Virus shaders follow the same branch and fetch rules, so they
+// are listed here too (their graphs compile in WaveC_BiomeFireTests).
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -23,6 +25,7 @@ namespace PainterIO.Tests
         private static readonly string[] OwnedShaders =
         {
             "ElectricComposite.hlsl", "ElectricOverlay.hlsl", "ElectricBead.hlsl", "LiquidComposite.hlsl",
+            "AirComposite.hlsl", "AirOverlay.hlsl", "AirBead.hlsl", "VirusComposite.hlsl", "VirusOverlay.hlsl", "VirusBead.hlsl",
         };
 
         private static string ShaderSource(string file)
@@ -204,6 +207,8 @@ namespace PainterIO.Tests
                 }
                 if (file == "ElectricComposite.hlsl") Assert.GreaterOrEqual(branches, 7, "bicubic, ground, plasma, discharge, micro arcs, hop, actor");
                 if (file == "LiquidComposite.hlsl") Assert.GreaterOrEqual(branches, 10, "3 fetch helpers, shadows (+ domain tap), ground, puddle (+ crease), actor, central");
+                if (file == "AirComposite.hlsl") Assert.GreaterOrEqual(branches, 11, "the Air composite's branches (11 since the foam of 2026-12-04, 14 with the mist)");
+                if (file == "VirusComposite.hlsl") Assert.GreaterOrEqual(branches, 11, "the Virus composite's branches (11 when written)");
             }
         }
 
@@ -223,6 +228,16 @@ namespace PainterIO.Tests
             Assert.AreEqual(1, Count(elec, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_RevealTime"), "one reveal fetch");
             string liquid = StripComments(ShaderSource("LiquidComposite.hlsl"));
             Assert.AreEqual(14, Count(liquid, @"SAMPLE_TEXTURE2D_LOD\s*\("), "LiquidComposite fetch sites (13 + the F2 dome)");
+            // Five biomes: 4 B-spline taps (High only) + domain, reveal, pocket, actor and one more site each (Air: the
+            // bubbles of a thread read the actor field again; Virus: the reveal age at the cell centre).
+            string air = StripComments(ShaderSource("AirComposite.hlsl"));
+            Assert.AreEqual(9, Count(air, @"SAMPLE_TEXTURE2D_LOD\s*\("), "AirComposite fetch sites");
+            Assert.AreEqual(1, Count(air, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_RevealTime"), "Air: one reveal fetch");
+            Assert.AreEqual(2, Count(air, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_ActorField"), "Air: the actor fetch and the thread bubbles");
+            string virus = StripComments(ShaderSource("VirusComposite.hlsl"));
+            Assert.AreEqual(9, Count(virus, @"SAMPLE_TEXTURE2D_LOD\s*\("), "VirusComposite fetch sites");
+            Assert.AreEqual(2, Count(virus, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_RevealTime"), "Virus: the reveal at the pixel and at the cell centre");
+            Assert.AreEqual(1, Count(virus, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_ActorField"), "Virus: one actor fetch");
         }
 
         [Test]

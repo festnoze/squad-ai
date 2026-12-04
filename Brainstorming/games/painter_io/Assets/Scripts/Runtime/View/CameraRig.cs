@@ -354,11 +354,88 @@ namespace PainterIO.Runtime
             if (s == null || s.Sim == null) return (float)Tuning.ArenaHalfSize;
             // Rule v2.7: a bonus level is endless for the player. Its edge is out of the pawn's reach but not of the view's, so
             // the clamp is pushed away: the camera keeps following to the last instant (the bonus ground covers any view).
-            return (float)s.Sim.Arena.HalfSize + (s.IsBonusLevel ? BonusLevelViewSlack : 0f);
+            return (float)s.Sim.Arena.HalfSize + (s.IsBonusLevel && s.LevelView == null ? BonusLevelViewSlack : 0f);
         }
 
         /// <summary>Extra half size the camera clamp gets in a bonus level, in world units (more than the widest view).</summary>
         public const float BonusLevelViewSlack = 64f;
+
+        /// <summary>
+        /// Rule v2.11 (bonus levels): the runner shows RunnerViewWidth (u) across in portrait and at least RunnerMinHalfHeight
+        /// up and down, looks RunnerAhead of its half height ahead of the pawn and follows it with RunnerHalfLife; a fitted
+        /// area (the maze) keeps FitPadding (u) around it.
+        /// </summary>
+        public const float RunnerViewWidth = 20f, RunnerMinHalfHeight = 14f, RunnerAhead = 0.5f, RunnerHalfLife = 0.06f, FitPadding = 1.5f;
+
+        /// <summary>Orthographic size that shows a width x height area with padding around it at that aspect.</summary>
+        public static float FitOrthoSize(float width, float height, float padding, float aspect)
+        {
+            if (!(aspect > 0f)) aspect = 9f / 16f;
+            return Mathf.Max(0.5f * height + padding, (0.5f * width + padding) / aspect);
+        }
+
+        /// <summary>Orthographic size of the runner view at that aspect.</summary>
+        public static float RunnerOrthoSize(float aspect)
+        {
+            if (!(aspect > 0f)) aspect = 9f / 16f;
+            return Mathf.Max(RunnerViewWidth * 0.5f / aspect, RunnerMinHalfHeight);
+        }
+
+        /// <summary>
+        /// Rule v2.11: the camera of a bonus level with a view plan (BonusLevelView.Camera Fit or Runner). The player's zoom
+        /// option and the automatic zoom do not apply: the level decides what is on screen. False when the session has no
+        /// such plan (the usual follow then runs).
+        /// </summary>
+        private bool StepBonusView(GameSession s, float aspect, float dt)
+        {
+            BonusLevelView v = s.IsBonusLevel ? s.LevelView : null;
+            if (v == null || v.Camera == BonusCamera.Follow || s.HumanIndex < 0) return false;
+            float ortho, halfLife;
+            Vector2 goal;
+            if (v.Camera == BonusCamera.Fit)
+            {
+                ortho = FitOrthoSize(v.Area.width, v.Area.height, FitPadding, aspect);
+                goal = v.Area.center;
+                halfLife = HoldHalfLife;
+            }
+            else if (v.Camera == BonusCamera.Wide)
+            {
+                // The usual follow and arena clamp, at the level's own fixed width.
+                float width = Mathf.Max(PortraitWidth, v.ViewWidth);
+                ortho = aspect <= 1f ? width * 0.5f / aspect : width * 0.5f;
+                PlayerState p = s.Sim.Players[s.HumanIndex];
+                Vector2 head = p.Alive ? s.RenderPos(s.HumanIndex) : ToVector(p.Pos);
+                goal = ClampCenter(head, ortho * aspect, ortho, ArenaHalfOf(s), ArenaOverscan);
+                halfLife = FollowHalfLife;
+            }
+            else
+            {
+                ortho = RunnerOrthoSize(aspect);
+                PlayerState p = s.Sim.Players[s.HumanIndex];
+                Vector2 head = p.Alive ? s.RenderPos(s.HumanIndex) : ToVector(p.Pos);
+                goal = new Vector2(v.Area.center.x, head.y + ortho * RunnerAhead);
+                halfLife = RunnerHalfLife;
+            }
+            Mode = director != null && director.State == GameState.Results ? CameraMode.ResultsHold : CameraMode.Follow;
+            holding = false;
+            hasFront = false;
+            if (snapPending)
+            {
+                snapPending = false;
+                position = goal;
+                velocity = Vector2.zero;
+            }
+            else CriticalSpring(ref position, ref velocity, goal, halfLife, dt);
+            scale = 1f;
+            wasChased = false;
+            returning = false;
+            wasAutoZoom = false;
+            displayScale = ortho / BaseOrthoSize(aspect);
+            followTarget = position;
+            cam.orthographicSize = ortho;
+            cam.transform.position = new Vector3(position.x, position.y, CameraZ);
+            return true;
+        }
 
         private static void Extend(ref float halfW, ref float halfH, Vector2 center, Vector2 p)
         {
@@ -462,6 +539,7 @@ namespace PainterIO.Runtime
             float aspect = Aspect(cam);
             GameSession s = director != null ? director.Session : null;
             if (s != null && s.IsClosed) s = null;
+            if (s != null && StepBonusView(s, aspect, dt)) return;   // rule v2.11: the maze and the runner frame themselves
             float arenaHalf = ArenaHalfOf(s);   // contract 34: the clamp follows the round's arena
             float zoom = s != null && !s.IsAttract && s.HumanIndex >= 0 ? SaveData.CameraZoom : ZoomFromPreviousScale(1f);
             bool useAutoZoom = s != null && !s.IsAttract && s.HumanIndex >= 0 && SaveData.AutoZoomOn;

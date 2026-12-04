@@ -6,6 +6,8 @@
 // Checks: the portrait and the face are drawn, the outline parameters are on for Liquid only, and the outline is really
 // there: just outside the top of the Liquid silhouette the frame is clearly darker than the character's own domain further
 // out (without the rim both read the same domain color).
+// Five biomes (docs/NEW_BIOMES_AIR_VIRUS.md): the Air and Virus characters get one frame each (no shader outline, their
+// portrait drawn at their body scale) and their outside close-up.
 // Settings stay in memory (SaveData.MemoryOnly); the campaign and skill keys are test keys (as GroundPictureShotTests).
 using System.Collections;
 using System.IO;
@@ -65,6 +67,8 @@ public sealed class CharacterShotTests
                 (BiomeId.Liquid, "liquid", true),
                 (BiomeId.Fire, "fire", false),
                 (BiomeId.Electric, "electric", false),
+                (BiomeId.Air, "air", false),
+                (BiomeId.Virus, "virus", false),
             };
             foreach (var step in plan)
             {
@@ -136,6 +140,9 @@ public sealed class CharacterShotTests
                         body.GetPropertyBlock(block);
                         Assert.That(block.GetVector("_Outline").x, Is.EqualTo(step.biome == BiomeId.Liquid ? 1f : 0f),
                             step.name + ": the shader outline is for the Liquid character only");
+                        // One texture width = BodyScale sprite units (Air and Virus are drawn smaller, about .68 and .72).
+                        Assert.That(body.sprite.pixelsPerUnit, Is.EqualTo(body.sprite.texture.width / PearlView.BodyScale(step.biome)).Within(0.5f),
+                            step.name + ": the portrait's body scale");
 
                         RenderTexture previous = RenderTexture.active;
                         RenderTexture.active = target;
@@ -223,6 +230,7 @@ public sealed class CharacterShotTests
             var plan = new (BiomeId biome, string name)[]
             {
                 (BiomeId.Liquid, "liquid"), (BiomeId.Fire, "fire"), (BiomeId.Electric, "electric"),
+                (BiomeId.Air, "air"), (BiomeId.Virus, "virus"),
             };
             foreach (var step in plan)
             {

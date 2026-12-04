@@ -12,7 +12,8 @@ using UnityEngine.Rendering;
 namespace PainterIO.Runtime
 {
     /// <summary>Overlay shape ids understood by Overlay.hlsl (UV1.x). Ids 0-5 are shared by every biome overlay shader.
-    /// Ids 6-15 are RESERVED for biome effects (FireFx uses 10-12, ElectricFx 6-10, each with its own overlay shader):
+    /// Ids 6-15 are RESERVED for biome effects (FireFx uses 10-12, ElectricFx 6-10, AirFx 6-8, VirusFx 10-12, each with
+    /// its own overlay shader):
     /// a future shared shape takes id 16 or above. Wave D-2 (traits-fx): ids 16-21 are the shared trait shapes drawn by
     /// TraitFxView (Streak and Shimmer use their own vertex layouts, see Overlay.hlsl).</summary>
     public enum OverlayShape

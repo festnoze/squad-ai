@@ -118,6 +118,7 @@ namespace PainterIO.Runtime
             ui.director = d;
             Instance = ui;
             ui.Guard("EventSystem", () => EnsureEventSystem(go.transform));
+            ui.Guard("Cursor", () => UiCursor.Install(go));   // Windows only (contract 15.10); covers lazily built screens
             ui.Build("Hud", () => ui.Hud = new Hud(ui));
             ui.Build("Tutorial", () => ui.Tutorial = new TutorialOverlay(ui));
             ui.Build("Menu", () => ui.Menu = new MenuScreen(ui));
@@ -173,7 +174,11 @@ namespace PainterIO.Runtime
             }
             else if (powersOpen && Powers != null && Powers.HelpOpen) Powers.CloseHelp();
             else if (powersOpen) ClosePowers();
-            else if (europeOpen) CloseEurope();
+            else if (europeOpen)
+            {
+                // Rule v2.11: Escape first closes the hidden bonus level list of the country screen.
+                if (europe == null || !europe.HandleBack()) CloseEurope();
+            }
             else if (optionsOpen && Settings != null && Settings.ResetConfirmationOpen) Settings.CancelReset();
             else if (optionsOpen) CloseOptions();
             else if (quitOpen) HideQuitPanel();

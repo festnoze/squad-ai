@@ -1,5 +1,5 @@
 // Owned by BI (wave B-2), by the audio package since wave C. Contract 25.2: the biome-specific sounds, one implementation
-// per biome (LiquidSfx, FireSfx, ElectricSfx). Sfx plays the current biome's set; the UI sounds (clicks, toast ticks,
+// per biome (LiquidSfx, FireSfx, ElectricSfx, and since the new biomes of 2026-12 AirSfx and VirusSfx). Sfx plays the current biome's set; the UI sounds (clicks, toast ticks,
 // countdown, ring chime, lasso zip, jingles) are shared by every biome and stay in Sfx. Clips are synthesized at startup
 // (no audio assets) and Sfx destroys them when it is torn down.
 // Wave C (robust-03, perf-07), additive to 25.2: every set also implements ISplitSfxClipSet, which splits Build in two so

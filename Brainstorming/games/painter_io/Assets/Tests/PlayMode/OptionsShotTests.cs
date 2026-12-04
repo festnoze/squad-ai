@@ -1,5 +1,5 @@
 // Renders the Options panel to TestResults/options_shot.png (1080 x 1920, the reference portrait canvas), so the rows
-// (the round time and the country size among them) can be checked without building the player. Settings stay in memory.
+// (the round time among them) can be checked without building the player. Settings stay in memory.
 using System.Collections;
 using System.IO;
 using NUnit.Framework;
@@ -30,13 +30,13 @@ public sealed class OptionsShotTests
             ui.OpenOptions();
             yield return null;
 
-            // The round settings are rows of this panel and show the saved values.
-            Assert.That(ui.Settings.CountrySize.Selected, Is.EqualTo(CountryScale.IndexOf(CountryScale.Default)), "x2 by default");
+            // The round time is a row of this panel and shows the saved value. The country size row is gone since
+            // 2026-12-04 (docs/COUNTRY_SIZE.md): its label key no longer exists.
             SaveData.RoundSeconds = SaveData.RoundSecondsChoices[1];
-            SaveData.CountryScale = CountryScale.Choices[3];
             ui.Settings.Relabel();
             Assert.That(ui.Settings.RoundTime.Selected, Is.EqualTo(1));
-            Assert.That(ui.Settings.CountrySize.Selected, Is.EqualTo(3));
+            Assert.That(Strings.Has("options.country_size", Strings.French), Is.False);
+            Assert.That(Strings.Has("options.country_size", Strings.English), Is.False);
 
             target = new RenderTexture(1080, 1920, 24, RenderTextureFormat.ARGB32);
             var camera = cameraObject.AddComponent<Camera>();

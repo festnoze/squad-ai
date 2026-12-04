@@ -40,7 +40,8 @@ namespace PainterIO.Editor
         public const string CompanyName = "PainterIO";
         /// <summary>Wave D F1: app icons made by tools/logo/make_logo.py (icon_&lt;size&gt;.png, android_*.png).</summary>
         public const string IconFolder = "Assets/Art/Icon";
-        /// <summary>Wave D F1: the logo sprites (logo_liquid, logo_fire, logo_electric, logo_mask) loaded by MenuScreen.</summary>
+        /// <summary>Wave D F1: the logo sprites (logo_&lt;biome command name&gt;: logo_liquid, logo_fire,
+        /// logo_electric, logo_air, logo_virus; and logo_mask) loaded by MenuScreen.</summary>
         public const string LogoFolder = "Assets/Resources/UI";
         public const string AndroidPackage = "com.painterio.game";
         public const int AndroidMinSdk = 25;

@@ -146,10 +146,33 @@ namespace PainterIO.Core
     }
 
     /// <summary>Runtime human input: Desired is set from outside; returns Desired then leaves it as is.</summary>
+    /// <summary>
+    /// Rule v2.11 (bonus runner): with ConeAxis set, the heading asked for is kept within ConeHalfAngle (radians) of that
+    /// axis, so the pawn always moves forward along the axis and the player only steers to its left or right. Desired
+    /// itself is never changed.
+    /// </summary>
     public sealed class ExternalController : IController
     {
         public double? Desired;
 
-        public double? DesiredHeading(SimView view, int playerIndex) => Desired;
+        /// <summary>Axis (radians) the heading is kept around; null (the default) = no limit.</summary>
+        public double? ConeAxis;
+
+        /// <summary>Largest angle (radians) between the heading and ConeAxis.</summary>
+        public double ConeHalfAngle;
+
+        public double? DesiredHeading(SimView view, int playerIndex) => Limit(Desired);
+
+        /// <summary>The heading with the cone applied (the heading itself without a cone, null for null).</summary>
+        public double? Limit(double? heading)
+        {
+            if (!heading.HasValue || !ConeAxis.HasValue) return heading;
+            double half = ConeHalfAngle > 0.0 ? ConeHalfAngle : 0.0;
+            double off = Geo.WrapAngle(heading.Value - ConeAxis.Value);
+            if (double.IsNaN(off)) return heading;
+            if (off > half) off = half;
+            else if (off < -half) off = -half;
+            return Geo.WrapAngle(ConeAxis.Value + off);
+        }
     }
 }

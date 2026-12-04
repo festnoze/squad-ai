@@ -7,8 +7,8 @@
 // On a saved return (contract 24, v1.4: it captures nothing and has no fill wave) the front stops where it was and,
 // with the droplet chain, dissolves into small evaporating beads (0.4 s); on a catch they fade while the splash plays at
 // the pearl. The bulb never overlaps the pearl: within 0.03 u of the pearl rim it is absorbed (V7).
-// Wave C (visuals-chase-front-not-brightest): the glint is 0.5 u half size (a value the fire and electric overlays design
-// their shape 3 for), its flicker stays between 0.8 and 1.0 opacity (floor 0.7), and a soft halo in the front color is
+// Wave C (visuals-chase-front-not-brightest): the glint is 0.5 u half size (a value every overlay but the liquid one
+// designs its shape 3 for), its flicker stays between 0.8 and 1.0 opacity (floor 0.7), and a soft halo in the front color is
 // drawn under it, so the front is the brightest moving thing on screen (contract 25.5).
 using System;
 using System.Collections.Generic;
@@ -33,11 +33,12 @@ namespace PainterIO.Runtime
         public const float DropletGapBehindBulb = 0.1f;
         public const int MaxDroplets = 600;
 
-        /// <summary>Half size of the front glint quad (world units). Cross-package value: the fire and electric overlay
-        /// shaders design their shape 3 (Glint) interior for this size (wave C fix plan).</summary>
+        /// <summary>Half size of the front glint quad (world units). Cross-package value: the fire, electric, air and
+        /// virus overlay shaders design their shape 3 (Glint) interior for this size (wave C fix plan).</summary>
         public const float GlintHalfSize = 0.5f;
-        /// <summary>Glint shape parameters (core size, ray length, ray half width), local units of the quad. The fire and
-        /// electric overlays receive these unchanged (their shape 3 is designed for them and the 0.5 u half size).</summary>
+        /// <summary>Glint shape parameters (core size, ray length, ray half width), local units of the quad. The fire,
+        /// electric, air and virus overlays receive these unchanged (their shape 3 is designed for them and the 0.5 u half
+        /// size).</summary>
         public static readonly Vector3 GlintShape = new Vector3(0.22f, 0.3f, 0.08f);
         /// <summary>Liquid glint parameters: the shared Overlay.hlsl sparkle is a plain Gaussian core, so the liquid front
         /// gets a wider core (0.2 u) and slightly longer, wider rays to stay the brightest moving thing (contract 25.5).</summary>
@@ -199,7 +200,8 @@ namespace PainterIO.Runtime
                 {
                     // Contract 24: the front stops where it was; its liquid leaves the field quickly and lives on as a bead
                     // that evaporates with the droplets (shrinking, drifting slightly, fading).
-                    // Fire and electricity draw no liquid neck here: the bulb leaves the field at once (no residual glow).
+                    // Only Liquid draws a liquid neck here. Fire, Electricity, Air (the bubbles pop) and Virus (the cells
+                    // burst) let the bulb leave the field at once (no residual glow).
                     BiomeTheme theme = BiomeTheme.Current;
                     bool liquid = theme == null || theme.Id == BiomeId.Liquid;
                     float fieldF = liquid ? Mathf.Clamp01(1f - t / 0.12f) : 0f;
@@ -256,7 +258,10 @@ namespace PainterIO.Runtime
                                     GlintShapeFor(BiomeTheme.Current), Color.white, GlintOpacity(t, player), ctx.Lobes);
         }
 
-        /// <summary>The glint shape parameters for a biome (LiquidGlintShape for Liquid or no theme, else GlintShape).</summary>
+        /// <summary>
+        /// The glint shape parameters for a biome: LiquidGlintShape for Liquid or no theme, else GlintShape (Fire,
+        /// Electricity, Air and Virus: each overlay shader designs its own shape 3 for GlintShape and GlintHalfSize).
+        /// </summary>
         public static Vector3 GlintShapeFor(BiomeTheme theme)
         {
             return theme == null || theme.Id == BiomeId.Liquid ? LiquidGlintShape : GlintShape;

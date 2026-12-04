@@ -1,4 +1,4 @@
-// Owned by BI since wave B-2 (written by B0a). Contract 23.3 and 25.1: "-devshot <dir> [-fps n] [-biome liquid|fire|electric]"
+// Owned by BI since wave B-2 (written by B0a). Contract 23.3 and 25.1: "-devshot <dir> [-fps n] [-biome liquid|fire|electric|air|virus]"
 // plays DemoScenario in the real game view and saves one PNG per checkpoint plus menu.png (and results.png), each name
 // prefixed with the biome ("liquid_menu.png", "fire_CutDroplets.png"...), then quits with exit code 0. The biome comes from
 // -biome (applied by GameDirector), else SaveData.Biome. B1, B2 and the polish agent iterate with

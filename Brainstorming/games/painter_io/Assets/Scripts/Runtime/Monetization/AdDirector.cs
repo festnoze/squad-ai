@@ -8,6 +8,8 @@
 // Rewarded: the results screen shows at most one offer (OfferFor) and claims it (aClaim):
 // - after a victory on a country, bonus skill credits, once per conquered country (SkillProgress.GrantBonus);
 // - after a defeat, weaker opponents for the next round (AdRewards.GrantHelp).
+// Rule v2.9: on the defeat screen of a real round, CONTINUER (ContinueAvailable, aClaimContinue) revives the human and the
+// round resumes (GameDirector.Continue); while it is offered the help offer waits, and comes back once it is gone.
 using System;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -22,6 +24,8 @@ namespace PainterIO.Runtime
         Credit,
         /// <summary>The next round is played against weaker opponents.</summary>
         Help,
+        /// <summary>Rule v2.9: the round resumes with the human revived (the CONTINUER button of the defeat screen).</summary>
+        Continue,
     }
 
     /// <summary>The one-round effects a rewarded ad gave (in memory: lost when the app closes).</summary>
@@ -74,6 +78,8 @@ namespace PainterIO.Runtime
         public const string RoundEndPlacement = "round_end";
         public const string CreditPlacement = "reward_credit";
         public const string HelpPlacement = "reward_help";
+        /// <summary>Rule v2.9: the rewarded ad of the CONTINUER button.</summary>
+        public const string ContinuePlacement = "reward_continue";
 
         private static bool interstitialDue;
 
@@ -176,7 +182,7 @@ namespace PainterIO.Runtime
         /// </summary>
         public static async Task<bool> aClaim(AdOffer offer, GameDirector director)
         {
-            if (Busy || offer == AdOffer.None) return false;
+            if (Busy || offer == AdOffer.None || offer == AdOffer.Continue) return false;   // Continue: aClaimContinue
             Busy = true;
             try
             {
@@ -195,6 +201,54 @@ namespace PainterIO.Runtime
             catch (Exception e)
             {
                 Debug.LogWarning("[Ads] reward failed: " + e.Message);
+                return false;
+            }
+            finally
+            {
+                Busy = false;
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.9: the CONTINUER offer can be shown for this session now: a provider is active, the master switch and
+        /// rewardedContinue are on, a rewarded ad is ready (and none is on screen), and the session is a real round (never
+        /// the attract match nor a bonus level; probes and capture tools have no provider). Never throws.
+        /// </summary>
+        public static bool ContinueAvailable(GameSession session)
+        {
+            try
+            {
+                AdConfig config = AdService.Config;
+                if (session == null || session.IsAttract || session.IsBonusLevel || session.IsClosed) return false;
+                if (!AdService.Active || !config.enabled || !config.rewardedContinue || Busy) return false;
+                return AdService.IsReady(AdFormat.Rewarded);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Ads] continue check failed: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Rule v2.9: shows the rewarded ad of the CONTINUER button. True when it was watched to the end (the caller then
+        /// revives: GameDirector.Continue); false when no ad was ready, it was closed early or it failed. Like the other
+        /// rewarded ads it starts the cooldown of the interstitial (AdService records it), and an earned continue drops any
+        /// interstitial that was due: none plays on top of it.
+        /// </summary>
+        public static async Task<bool> aClaimContinue()
+        {
+            if (Busy) return false;
+            Busy = true;
+            try
+            {
+                bool earned = await AdService.aShowRewardedAd(ContinuePlacement);
+                if (earned) interstitialDue = false;
+                return earned;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Ads] continue failed: " + e.Message);
                 return false;
             }
             finally

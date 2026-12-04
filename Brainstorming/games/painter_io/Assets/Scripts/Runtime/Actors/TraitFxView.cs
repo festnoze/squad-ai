@@ -27,7 +27,7 @@ namespace PainterIO.Runtime
 {
     public sealed class TraitFxView
     {
-        /// <summary>Overlay shape ids of the trait visuals (shared by the three biome overlay shaders).</summary>
+        /// <summary>Overlay shape ids of the trait visuals (shared by the five biome overlay shaders).</summary>
         public const int ShapeStreak = 16;
         public const int ShapeArc = 17;
         public const int ShapeAura = 18;

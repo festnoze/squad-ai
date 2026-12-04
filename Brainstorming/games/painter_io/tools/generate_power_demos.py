@@ -4,7 +4,7 @@ import argparse, math, subprocess, os, pathlib
 # Diagrams, not gameplay recordings. This label is permanently visible on every frame.
 W,H,FPS,N=480,270,20,80
 OUT=pathlib.Path('Assets/Resources/PowerDemos'); OUT.mkdir(parents=True,exist_ok=True)
-IDS=['Inertia','Coalescence','Propagation','ScorchedEarth','Conduction','ArcReach','KillInheritance','BoostBonus','ShieldBonus','SelfCross','Lasso','SparkSpeed','BorderRide','SeveredTerritory','BridgeBand','ConquestGoal','RoundDuration','CountryScale','BotDifficulty']
+IDS=['Inertia','Coalescence','Propagation','ScorchedEarth','Conduction','ArcReach','KillInheritance','BoostBonus','ShieldBonus','SelfCross','Lasso','SparkSpeed','BorderRide','SeveredTerritory','BridgeBand','ConquestGoal','RoundDuration','BotDifficulty']
 font=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',12)
 big=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',23)
 navy='#182440'; bg='#101a31'; coral='#fa735d'; teal='#38c6ba'; amber='#f4bf52'; pale='#e4f6f4'; grey='#556071'
@@ -15,7 +15,6 @@ def trail(d,points,color,width=5):
  if len(points)>1: d.line(points,fill=color,width=width,joint='curve')
 def bead(d,x,y,col=coral):
  circle(d,x,y,9,col,pale,2); circle(d,x-2,y-3,2,pale)
-def polygon(d,pts,col): d.polygon(pts,fill=col)
 def frame(id,i):
  im=Image.new('RGB',(W,H),bg); d=ImageDraw.Draw(im)
  d.rounded_rectangle((8,8,W-9,H-9),radius=16,fill=navy,outline='#33415d',width=2)
@@ -122,9 +121,6 @@ def frame(id,i):
   circle(d,240,138,82,teal,pale,3); circle(d,240,138,68,navy)
   a=2*math.pi*phase-math.pi/2; d.line((240,138,240+52*math.cos(a),138+52*math.sin(a)),fill=pale,width=5)
   d.line((240,138,208,117),fill=amber,width=5); circle(d,240,138,5,pale)
- elif id=='CountryScale':
-  scale=0.55+phase*0.45; pts=[(130,89),(210,65),(300,95),(365,82),(390,154),(330,193),(205,210),(120,167)]
-  pts=[(240+(x-240)*scale,140+(y-140)*scale) for x,y in pts]; polygon(d,pts,teal); d.line(pts+[pts[0]],fill=pale,width=3); bead(d,240,138)
  elif id=='BotDifficulty':
   d.rounded_rectangle((40,160,151,226),radius=30,fill=teal)
   d.rounded_rectangle((325,54,442,120),radius=30,fill=coral)

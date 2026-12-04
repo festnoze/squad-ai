@@ -403,7 +403,7 @@ namespace PainterIO.Tests
         [Test]
         public void Sfx_EveryBiomeClipSetBuildsItsSlots()
         {
-            foreach (BiomeId biome in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric })
+            foreach (BiomeId biome in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Air, BiomeId.Virus })
             {
                 ISfxClipSet set = Sfx.CreateClipSet(biome);
                 Assert.AreEqual(biome, set.Biome);
@@ -431,6 +431,8 @@ namespace PainterIO.Tests
                     foreach (AudioClip c in owned) Object.DestroyImmediate(c);
                 }
             }
+            Assert.IsInstanceOf<AirSfx>(Sfx.CreateClipSet(BiomeId.Air));
+            Assert.IsInstanceOf<VirusSfx>(Sfx.CreateClipSet(BiomeId.Virus));
             Assert.IsTrue(Sfx.IsBiomeSlot(SfxId.LoopLost));
             Assert.IsFalse(Sfx.IsBiomeSlot(SfxId.UiClick), "UI sounds are shared by every biome");
             Assert.IsFalse(Sfx.IsBiomeSlot(SfxId.WinJingle));

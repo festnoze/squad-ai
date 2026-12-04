@@ -4,7 +4,7 @@
 // - a quad drawn with Resources/Shaders/BonusGround.shader covers the main camera's whole view (repositioned after the
 //   camera moved: LateUpdate after CameraRig, and again at the start of every main camera render), opaque, at
 //   RenderQueue = DomainArea.RenderQueue + 10, so after the composite and the "biome mix" overlays (DomainArea.RenderQueue
-//   + 1 to + 3) and before every actor (transparent queues 3000 and up): the domain fill, the neon frame of the arena, the
+//   + 1 to + BiomeTheme.Count) and before every actor (transparent queues 3000 and up): the domain fill, the neon frame of the arena, the
 //   light grey outside and the camera clear colour are all covered;
 // - the composite quad (DomainArea) is not drawn at all (its renderer disabled), which saves its full-screen cost;
 // - LiquidRenderer binds the DomainField to no session (Bind returns true), so no mask of the huge bonus arena is
@@ -14,7 +14,13 @@
 // composite renderer enabled again, nothing runs per frame (LateUpdate returns at once). The material is created at the
 // first bonus level. When the shader is missing or unsupported, Bind returns false and the level keeps the v2.6 look.
 // Built and bound by LiquidRenderer (Create in Build, Bind in OnSessionStarted).
+// Rule v2.11 (docs/BONUS_LEVEL_PLAN.md 10): a level with walls (the maze, the runner track: BonusLevelView.Walls) gets a wall map,
+// a single channel texture of the signed distance to the arena outline over BonusLevelView.Area (WallTexelsPerUnit texels per
+// unit, distances within WallRange), built once when the level starts; the shader draws the walls, their edge line and a
+// soft shadow on the floor from it. A level whose BonusLevelView.Ground is false (the loop level paints domains) keeps the
+// composite: the ground does not cover it.
 using System;
+using PainterIO.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -36,6 +42,21 @@ namespace PainterIO.Runtime
         public const double ClockWrap = 4096.0;
 
         private static readonly int IdClock = Shader.PropertyToID("_Clock");
+        private static readonly int IdWallTex = Shader.PropertyToID("_WallTex");
+        private static readonly int IdWallRect = Shader.PropertyToID("_WallRect");
+        private static readonly int IdWallOn = Shader.PropertyToID("_WallOn");
+        private static readonly int IdWallRange = Shader.PropertyToID("_WallRange");
+
+        /// <summary>Wall map: texels per world unit, the distance (u) its values span on each side of the outline, and the margin (u) around the area.</summary>
+        public const float WallTexelsPerUnit = 4f, WallRange = 2f, WallMargin = 2f;
+
+        private Texture2D wallMap;
+
+        /// <summary>True while the ground draws the walls of the bound level.</summary>
+        public bool WallsOn { get; private set; }
+
+        /// <summary>The wall map of the bound level (null without walls), for tests.</summary>
+        public Texture2D WallMap => WallsOn ? wallMap : null;
 
         private GameDirector director;
         private DomainArea surface;
@@ -93,12 +114,13 @@ namespace PainterIO.Runtime
         public bool Bind(GameSession s)
         {
             bound = s;
-            bool want = s != null && s.IsBonusLevel && EnsureMaterial();
+            bool want = s != null && s.IsBonusLevel && (s.LevelView == null || s.LevelView.Ground) && EnsureMaterial();
             if (want)
             {
                 epoch = Time.unscaledTimeAsDouble;
                 Clock = 0f;
                 material.SetFloat(IdClock, 0f);
+                ApplyWalls(s);
             }
             SetActive(want);
             if (want) Follow(MainCamera());
@@ -111,6 +133,8 @@ namespace PainterIO.Runtime
             ShowSurface();
             LiquidRenderer.SafeDestroy(material);
             material = null;
+            LiquidRenderer.SafeDestroy(wallMap);
+            wallMap = null;
             if (Instance == this) Instance = null;
         }
 
@@ -140,6 +164,51 @@ namespace PainterIO.Runtime
         }
 
         // ------------------------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Rule v2.11: builds the wall map of a level with walls (the signed distance to the arena outline at each texel
+        /// centre, 0.5 on the outline, more inside the walls) and hands it to the shader; turns the walls off otherwise.
+        /// </summary>
+        private void ApplyWalls(GameSession s)
+        {
+            WallsOn = false;
+            material.SetFloat(IdWallOn, 0f);
+            BonusLevelView view = s.LevelView;
+            if (view == null || !view.Walls || !(view.Area.width > 0f) || !(view.Area.height > 0f) || s.Sim == null) return;
+            var rect = new Rect(view.Area.xMin - WallMargin, view.Area.yMin - WallMargin,
+                                view.Area.width + 2f * WallMargin, view.Area.height + 2f * WallMargin);
+            int w = Mathf.Clamp(Mathf.CeilToInt(rect.width * WallTexelsPerUnit), 4, 4096);
+            int h = Mathf.Clamp(Mathf.CeilToInt(rect.height * WallTexelsPerUnit), 4, 4096);
+            if (wallMap == null || wallMap.width != w || wallMap.height != h)
+            {
+                LiquidRenderer.SafeDestroy(wallMap);
+                wallMap = new Texture2D(w, h, TextureFormat.R8, false, true)
+                {
+                    name = "PIO BonusGround walls", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+            }
+            var values = new byte[w * h];
+            Arena arena = s.Sim.Arena;
+            double stepX = rect.width / w, stepY = rect.height / h;
+            for (int j = 0; j < h; j++)
+            {
+                double y = rect.yMin + (j + 0.5) * stepY;
+                int row = j * w;
+                for (int i = 0; i < w; i++)
+                {
+                    double d = arena.SignedDistance(new Vec2d(rect.xMin + (i + 0.5) * stepX, y));
+                    values[row + i] = (byte)Mathf.RoundToInt(Mathf.Clamp01(0.5f + (float)d / (2f * WallRange)) * 255f);
+                }
+            }
+            wallMap.LoadRawTextureData(values);
+            wallMap.Apply(false, false);
+            material.SetTexture(IdWallTex, wallMap);
+            material.SetVector(IdWallRect, new Vector4(rect.xMin, rect.yMin, 1f / rect.width, 1f / rect.height));
+            material.SetFloat(IdWallRange, WallRange);
+            material.SetFloat(IdWallOn, 1f);
+            WallsOn = true;
+        }
 
         private void SetActive(bool on)
         {

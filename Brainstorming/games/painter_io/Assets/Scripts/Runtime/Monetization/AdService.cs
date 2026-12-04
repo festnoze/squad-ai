@@ -1,6 +1,7 @@
 // Ads (docs/ADS.md): the provider-agnostic ad layer. GameDirector boots it: it reads Resources/Config/ads.json over the
-// code defaults (AdConfig), picks the provider (AdConfig.ResolveProvider: never in batch mode nor under a probe, a real
-// network on Android only), creates it from AdProviderRegistry and initializes it (its consent flow included).
+// code defaults (AdConfig), picks the provider from the mode of the config (AdConfig.ResolveProvider: simulated, test or
+// real; never in batch mode nor under a probe, a real network on Android only), creates it from AdProviderRegistry and
+// initializes it (its consent flow included).
 // AdDirector asks EvaluateRoundEnd at every round end (AdPolicy), then aShowAd shows the ad with the sound cut for its
 // length. A remote config can later call ApplyRemoteConfig.
 using System;
@@ -64,9 +65,11 @@ namespace PainterIO.Runtime
             try
             {
                 Config = LoadConfig();
-                // "-ads none" or "-ads simulated" on the command line replaces the provider of the file (testing).
+                // "-ads simulated", "-ads test" or "-ads real" on the command line replaces the mode of the file, and
+                // "-ads none" (or a provider name) its provider (testing).
                 string forced = AdConfig.NormalizeName(LaunchArgs.Value("-ads"));
-                if (forced != null) Config.provider = forced;
+                if (AdConfig.IsMode(forced)) Config.mode = forced;
+                else if (forced != null) Config.provider = forced;
                 Policy = new AdPolicyState { SessionStart = Now };
                 LastDecision = AdDecision.Disabled;
                 UseProvider(Config.ResolveProvider(Application.platform == RuntimePlatform.Android, RuntimeAllowed));
@@ -144,7 +147,7 @@ namespace PainterIO.Runtime
                 provider = new NoAdProvider();
             }
             Provider = provider;
-            Debug.Log("[Ads] provider " + provider.Name + " (configured '" + Config.provider + "', enabled " + Config.enabled
+            Debug.Log("[Ads] provider " + provider.Name + " (mode '" + Config.mode + "', network '" + Config.provider + "', enabled " + Config.enabled
                       + ", platform " + Application.platform + ")");
             if (provider.Name != AdConfig.ProviderNone) aInitializeProvider(provider);
         }

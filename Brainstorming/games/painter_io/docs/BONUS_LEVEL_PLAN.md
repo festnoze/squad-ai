@@ -771,3 +771,78 @@ Coins are NOT spread all over the field. Each bonus level is built on one gamepl
 The level stays endless (no border), items are still coins only, the ground and the economy target (strong run 50 to 65
 coins, careless run about a third) are unchanged. A narrow-corridor level was considered and dropped: a line of coins guides
 enough. The intro card names the kind and gives a one-line tip.
+
+## 10. Three games in turn (2026-12-03): rule v2.11
+
+The designer asked for bonus levels that are much more fun, built on different mechanics, and gave two of them: a maze seen
+from far above with a treasure in its middle, and a runner in the spirit of endless runners (a path that speeds up, the
+pawn steering left and right). Five ideas were weighed; three are built. This section OVERRIDES section 9.3 for the levels
+the game plays; everything else of section 9 (trigger, wallet, shop, post-level screen, ground, coin look) is unchanged.
+
+### 10.1 The five ideas
+
+| Idea | Mechanic | Kept |
+|---|---|---|
+| Mad dash (runner) | A walled track running up the screen; the pawn speeds up all along and only steers left and right; coins in three lanes, blocks sticking out of the walls to steer around | Yes (designer's idea) |
+| Maze | The whole maze on screen (strong zoom out); the treasure room in the middle, caches in the dead ends | Yes (designer's idea) |
+| Round-up (loop) | The real rule of the game: draw a loop around coins and come home, everything enclosed is taken at once | Yes: the only level that plays the core mechanic |
+| Coin rain | Coins that appear and vanish in timed waves around the pawn | No: needs timed items in the Core; closest to the open field of v2.7 |
+| Comet | A golden comet to chase, dropping coins behind it | No: needs moving items in the Core, and one optimal route |
+
+### 10.2 Rotation
+
+`BonusLevelRules.ModeOf(levelIndex)`: Runner, Maze, Loop, Runner... (`BonusLevelMode`), so two consecutive levels never play
+the same game. The open field of v2.7 (`BonusLevelMode.Field`, its Race / Hunt / Mixed structures) is kept in the code but
+out of the rotation; `-bonusmode field|runner|maze|loop` (or `BonusLevelSession.ForcedMode` in tests) plays a given game.
+`GameDirector` plays `BonusLevelSession.CreateForLevel(index)`.
+
+### 10.3 The games
+
+| | Runner ("COURSE FOLLE") | Maze ("LABYRINTHE") | Loop ("COUP DE FILET") |
+|---|---|---|---|
+| Core | `BonusTrack` | `BonusMaze` | `BonusLoopField` |
+| Arena | The outline of the track (12 u wide, about 355 u long), a polygon; all of it the human's | The outline of the open space of a 7 x 11 maze (pitch 5 u, walls 1 u, 36 x 56 u), a polygon; all of it the human's | The classic rounded square, half size 24 u; neutral around the usual start disc |
+| Length | 30 s | 40 s (`BonusLevelRules.MazeDuration`) | 30 s |
+| Motion | Speed ramp x 1.15 to x 2.4 (`SimConfig.SpeedRampStart / End / Seconds`); heading kept within 55 degrees of straight ahead (`ExternalController.ConeAxis`) | The plain pawn; it slides along the walls | The plain pawn; it trails and captures as in a round |
+| Coins | 19 segments of 1.5 s of run, 4 coins each (a lane run, a diagonal, a bump): 76 | A treasure of 22 in the room, 4 in every dead end, 1 in a corridor cell out of three: 80 to 105 | 4 clusters of 7, 6 clusters of 8, up to 6 loose coins: 82 at most |
+| Obstacle | Blocks from a side wall across the lane the coins just left (6 in 10 gaps); a block holds the pawn, it never kills | The walls; the way to the room is 9 to 20 cells long (the seed is retried until it is) | None; crossing its own trail is always safe here |
+| Pickup | By the head | By the head | By the head, and every coin lying on the human's domain (`SimConfig.CollectByDomain`) |
+| Camera | 20 u across, x locked on the track, the pawn in the lower quarter (`BonusCamera.Runner`) | Fixed, the whole maze on screen (`BonusCamera.Fit`) | Follows the pawn, 30 u across (`BonusCamera.Wide`) |
+| Look | The bonus ground plus the walls | The bonus ground plus the walls | The biome's own ground and paint (no bonus ground) |
+
+Walls: `BonusGround` builds a wall map when the level starts (one channel, 4 texels per unit, the signed distance to the
+arena outline within 2 u) and `BonusGround.shader` draws from it the walls (deep violet), a light line along their edge and
+a soft shadow on the floor.
+
+### 10.4 Core changes (none of them touches a round without them)
+
+- `SimConfig.SpeedRampStart / SpeedRampEnd / SpeedRampSeconds`: a speed factor shared by every pawn, read at tick start;
+  counted in the HeadGrace check. Seconds 0 (the default) = no ramp.
+- `SimConfig.CollectByDomain`: after the head sweep, `CollectibleField.RunDomain` takes every item lying on a cell owned by
+  a living player, only in a tick where the ownership grid changed.
+- `ExternalController.ConeAxis / ConeHalfAngle`: the heading handed to the simulation is kept around an axis; `Desired`
+  itself is never changed.
+
+### 10.5 What was checked, and what was not
+
+Checked: the Core tests (`BonusModesTests`: the three layouts over many seeds, a pilot on the track, the way to the
+treasure walked in the simulation, the pickup by enclosure), the sessions (`BonusModeSessionTests`), and a PlayMode run of
+each game with pictures (`BonusModeShotTests`, `TestResults/bonus_mode_*.png`).
+
+Not checked: nobody has played them. The numbers above (speed ramp, cone, block frequency, maze size and time, cluster
+sizes) are first values; the coin economy was sized for a strong run of 50 to 65 coins but only a perfect pilot was
+measured on the runner (it takes nearly every coin). Not seen on a phone: the pawn is small in the maze view.
+
+### 10.6 The hidden list of the bonus levels (country screen)
+
+A design and test aid, asked by the designer on 2026-12-03. On the country screen, typing the word "bonus" on a keyboard
+(`Keyboard.onTextInput`, case does not matter, a wrong letter starts the word over) opens a popup (`BonusLevelListDialog`)
+with one button per bonus level: the three games of the rotation, then the three structures of the open field of rule
+v2.7. A button plays that level at once (`GameDirector.StartBonusLevelOf(mode, levelIndex)`), on another field at every
+play. The popup closes with FERMER, a tap outside, or Escape (which then leaves the country screen open). A level played
+this way pays its coins to the wallet like any forced level (`-bonuslevel`). Test: `BonusLevelListTests` (PlayMode).
+
+On a phone (no keyboard), added on 2026-12-04: holding the "Europe" title of the country screen for 0.8 s
+(`UiHoldPress`, on the invisible tap target of the hidden reset) opens the same popup. It works with the mouse too. A
+short tap still counts for the hidden reset (five taps); a hold does not, and releasing the finger over the popup neither
+clicks the title nor closes the popup. Nothing on screen points at either way in.

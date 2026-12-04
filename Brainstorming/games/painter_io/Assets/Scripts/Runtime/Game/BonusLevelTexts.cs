@@ -30,6 +30,17 @@ namespace PainterIO.Runtime
             Text("bonus.kind.hunt_tip", "Trouve les cachettes : les petites pistes y mènent.", "Find the caches: the thin trails lead to them.");
             Text("bonus.kind.mixed", "COURSE AU TRÉSOR", "TREASURE RACE");
             Text("bonus.kind.mixed_tip", "Suis les lignes : elles mènent aux cachettes.", "Follow the lines: they lead to the caches.");
+            // Rule v2.11: the game of the level (BonusLevelRules.ModeOf), same place on the card.
+            Text("bonus.mode.runner", "COURSE FOLLE", "MAD DASH");
+            Text("bonus.mode.runner_tip", "Ça accélère ! Glisse à gauche et à droite pour attraper les pièces.", "It speeds up! Swipe left and right to grab the coins.");
+            Text("bonus.mode.maze", "LABYRINTHE", "MAZE");
+            Text("bonus.mode.maze_tip", "Le trésor est au centre : trouve le chemin.", "The treasure is in the middle: find the way.");
+            Text("bonus.mode.loop", "COUP DE FILET", "ROUND-UP");
+            Text("bonus.mode.loop_tip", "Entoure les pièces puis reviens chez toi : tout ce que tu encercles est à toi.", "Circle the coins, then come home: all you enclose is yours.");
+            // Rule v2.11: the hidden list of the bonus levels (country screen, typing "bonus"). {0} of field = a structure's name.
+            Text("bonus.list.title", "NIVEAUX BONUS", "BONUS LEVELS");
+            Text("bonus.list.hint", "Choisis un niveau pour y jouer tout de suite.", "Pick a level to play it right away.");
+            Text("bonus.list.field", "{0} (champ libre)", "{0} (open field)");
 
             // HUD counter: the coins collected in this level.
             Text("bonus.hud.coins", "{0}", "{0}");

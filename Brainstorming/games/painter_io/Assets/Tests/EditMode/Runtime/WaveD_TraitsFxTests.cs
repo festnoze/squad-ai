@@ -6,7 +6,7 @@
 //   (ScorchedEarth) fade in, hold, fade out over the last 2 s and leave; a classic round touches none of it;
 // - the shader sources: no fetch added to any composite (the scorch rides the reveal fetch, FireComposite reuses the
 //   actor glow tap's slot under a uniform gate), the rim wall and the growth pulse in every composite, the trait shapes
-//   16 - 21 in the three overlay shaders and below sRGB luma 235, LiquidCommon additions only;
+//   16 - 21 in every overlay shader (the five biomes) and below sRGB luma 235, LiquidCommon additions only;
 // - TraitFxView helpers and the no-em-dash rule on the package's files.
 using System;
 using System.Collections.Generic;
@@ -261,12 +261,20 @@ namespace PainterIO.Tests
             Assert.Greater(gate, 0, "the fire scorch fetch is gated by _PIO_ScorchOn");
             StringAssert.Contains("SAMPLE_TEXTURE2D_LOD(_PIO_RevealTime", Block(main, gate), "inside the gate");
             Assert.IsFalse(Regex.IsMatch(main, @"uvA\s*\+\s*off"), "the offset actor glow tap is gone (its slot serves the scorch)");
+
+            // Five biomes: the Air and Virus composites read the scorch from their reveal fetch at the pixel (R age, G scorch).
+            string air = StripComments(ShaderSource("AirComposite.hlsl"));
+            Assert.AreEqual(9, Count(air, @"SAMPLE_TEXTURE2D_LOD\s*\("), "AirComposite sites");
+            Assert.AreEqual(1, Count(air, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_RevealTime[^;]*\)\.rg"), "Air: one reveal fetch, reading R and G");
+            string virus = StripComments(ShaderSource("VirusComposite.hlsl"));
+            Assert.AreEqual(9, Count(virus, @"SAMPLE_TEXTURE2D_LOD\s*\("), "VirusComposite sites");
+            Assert.AreEqual(1, Count(virus, @"SAMPLE_TEXTURE2D_LOD\s*\(\s*_PIO_RevealTime[^;]*\)\.rg"), "Virus: the reveal fetch at the pixel reads R and G");
         }
 
         [Test]
         public void WaveD2_Composites_HaveTheRimWall_TheGrowPulse_AndTheScorchLook()
         {
-            foreach (string file in new[] { "LiquidComposite.hlsl", "FireComposite.hlsl", "ElectricComposite.hlsl" })
+            foreach (string file in new[] { "LiquidComposite.hlsl", "FireComposite.hlsl", "ElectricComposite.hlsl", "AirComposite.hlsl", "VirusComposite.hlsl" })
             {
                 string code = StripComments(ShaderSource(file));
                 StringAssert.Contains("PIO_WALL_SIGMA_NARROW", code, file + ": the narrow field ends on the grid border");
@@ -319,6 +327,7 @@ namespace PainterIO.Tests
             var files = new Dictionary<string, string>
             {
                 { "Overlay.hlsl", "PIO_OverlayTrait" }, { "FireOverlay.hlsl", "PIO_FireOverlayTrait" }, { "ElectricOverlay.hlsl", "PIOE_OverlayTrait" },
+                { "AirOverlay.hlsl", "PIO_AirOverlayTrait" }, { "VirusOverlay.hlsl", "PIOV_OverlayTrait" },
             };
             foreach (KeyValuePair<string, string> f in files)
             {
@@ -334,6 +343,9 @@ namespace PainterIO.Tests
             Assert.Less(Luma(new Vector3(white, white, white)), 235f, "liquid trait white");
             Assert.Less(Luma(ParseFloat3(StripComments(ShaderSource("FireOverlay.hlsl")), "PIO_FIRE_TRAIT_GOLD")), 235f, "fire trait gold");
             Assert.Less(Luma(ParseFloat3(StripComments(ShaderSource("ElectricOverlay.hlsl")), "PIOE_TRAIT_CORE")), 235f, "electric trait core");
+            float airWhite = ParseDefine(StripComments(ShaderSource("AirOverlay.hlsl")), "PIO_AIR_OV_WHITE");
+            Assert.Less(Luma(new Vector3(airWhite, airWhite, airWhite)), 235f, "air trait white");
+            Assert.Less(Luma(ParseFloat3(StripComments(ShaderSource("VirusOverlay.hlsl")), "PIOV_TRAIT_PALE")), 235f, "virus trait pale");
             Assert.AreEqual(16, (int)OverlayShape.Streak);
             Assert.AreEqual(21, (int)OverlayShape.Shimmer);
             Assert.AreEqual(TraitFxView.ShapeTimer, (int)OverlayShape.Timer);
@@ -368,7 +380,8 @@ namespace PainterIO.Tests
                 Path.Combine(root, "Tests", "EditMode", "Runtime", "WaveD_TraitsFxTests.cs"),
             };
             foreach (string s in new[] { "LiquidCommon.hlsl", "LiquidComposite.hlsl", "FireComposite.hlsl", "ElectricComposite.hlsl",
-                                         "Overlay.hlsl", "FireOverlay.hlsl", "ElectricOverlay.hlsl" })
+                                         "Overlay.hlsl", "FireOverlay.hlsl", "ElectricOverlay.hlsl",
+                                         "AirComposite.hlsl", "AirOverlay.hlsl", "VirusComposite.hlsl", "VirusOverlay.hlsl" })
             {
                 files.Add(Path.Combine(root, "Resources", "Shaders", s));
             }

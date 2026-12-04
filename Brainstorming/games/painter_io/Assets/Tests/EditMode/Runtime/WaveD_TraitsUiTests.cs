@@ -39,9 +39,9 @@ namespace PainterIO.Tests
         // Strings.
 
         [Test]
-        public void Options_CountryDifficultyAndCameraZoom()
+        public void Options_DifficultyAndCameraZoom()
         {
-            Assert.AreEqual(2, CountryScale.Default, "x2 by default since 2026-12-02");
+            // The country size option is gone since 2026-12-04 (docs/COUNTRY_SIZE.md): each country has its own play area.
             Assert.IsTrue(SaveData.DefaultAutoZoomOn);
             SaveData.AutoZoomOn = true;
             Assert.IsTrue(SaveData.AutoZoomOn);
@@ -271,7 +271,6 @@ namespace PainterIO.Tests
                 SaveData.TutExitDone = true;
                 SaveData.AutoZoomOn = false;
                 SaveData.CameraZoom = 3f;
-                SaveData.CountryScale = 5;
                 SaveData.RoundSeconds = 300;
                 PowerSettings.SetValue(PowerIds.BotDifficulty, PowerIds.Percent, 75);
                 PowerSettings.SetValue(PowerIds.SparkSpeed, PowerIds.Factor, 2.4);
@@ -307,7 +306,6 @@ namespace PainterIO.Tests
                 Assert.IsTrue(SaveData.TutExitDone);
                 Assert.IsTrue(SaveData.AutoZoomOn);
                 Assert.AreEqual(SaveData.DefaultCameraZoom, SaveData.CameraZoom);
-                Assert.AreEqual(CountryScale.Default, SaveData.CountryScale);
                 Assert.AreEqual(SaveData.DefaultRoundSeconds, SaveData.RoundSeconds);
                 Assert.AreEqual(20, PowerSettings.GetValue(PowerIds.BotDifficulty, PowerIds.Percent));
                 Assert.AreEqual(Tuning.SparkSpeedFactor, PowerSettings.GetValue(PowerIds.SparkSpeed, PowerIds.Factor), 1e-5);
@@ -328,12 +326,14 @@ namespace PainterIO.Tests
             {
                 PowersPanel page = ui.Powers;
                 Assert.IsNotNull(page);
-                // Every power is listed, but the round settings (round time, country size): those are in the Options panel.
+                // Every power is listed, but the round time: it is in the Options panel. The country size row no longer
+                // exists (2026-12-04, docs/COUNTRY_SIZE.md).
                 var listed = new System.Collections.Generic.List<PowerDef>();
                 foreach (PowerDef def in PowerSettings.All) if (PowerSettings.OnPage(def)) listed.Add(def);
-                Assert.AreEqual(PowerSettings.All.Count - 2, listed.Count);
+                Assert.AreEqual(PowerSettings.All.Count - 1, listed.Count);
                 Assert.IsFalse(PowerSettings.OnPage(PowerSettings.Get(PowerIds.RoundDuration)));
-                Assert.IsFalse(PowerSettings.OnPage(PowerSettings.Get(PowerIds.CountryScale)));
+                Assert.IsNull(PowerSettings.Find("CountryScale"), "the country size row was removed");
+                Assert.AreEqual(1, PowerSettings.InGroup(PowerGroup.Round).Count, "the round group holds only the round time");
                 Assert.AreEqual(listed.Count, page.Rows.Count, "every power of the page is listed");
                 for (int i = 0; i < page.Rows.Count; i++) Assert.AreSame(listed[i], page.Rows[i].Def);
                 Assert.IsNotNull(page.Scroll);

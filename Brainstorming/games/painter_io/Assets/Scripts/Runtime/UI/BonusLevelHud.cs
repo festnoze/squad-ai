@@ -210,6 +210,18 @@ namespace PainterIO.Runtime
         }
 
         public static string KindTipKey(BonusLevelKind kind) => KindNameKey(kind) + "_tip";
+
+        /// <summary>Rule v2.11: the text key of a level mode's name ("bonus.mode.maze"; its tip adds "_tip"); null for Field (KindNameKey).</summary>
+        public static string ModeNameKey(BonusLevelMode mode)
+        {
+            switch (mode)
+            {
+                case BonusLevelMode.Runner: return "bonus.mode.runner";
+                case BonusLevelMode.Maze: return "bonus.mode.maze";
+                case BonusLevelMode.Loop: return "bonus.mode.loop";
+                default: return null;
+            }
+        }
         public string IntroSentenceText => introText.text;
         /// <summary>The line that says what coins are for.</summary>
         public string IntroUseText => introUse.text;
@@ -237,9 +249,12 @@ namespace PainterIO.Runtime
             timerKey = long.MinValue;
             introTitle.text = Strings.Get("bonus.intro.title");
             BonusLevelKind kind = BonusLevelRules.KindOf(bound != null ? Math.Max(0, bound.BonusLevelIndex) : 0);
-            introKind.text = Strings.Get(KindNameKey(kind));
-            introTip.text = Strings.Get(KindTipKey(kind));
-            introText.text = Strings.Format("bonus.intro.text", ((int)Math.Round(BonusLevelRules.Duration)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            // Rule v2.11: the game of the level (runner, maze, loop) names the card; the open field keeps its structure's name.
+            string nameKey = (bound != null ? ModeNameKey(bound.BonusMode) : null) ?? KindNameKey(kind);
+            introKind.text = Strings.Get(nameKey);
+            introTip.text = Strings.Get(nameKey + "_tip");
+            double seconds = bound != null && bound.Sim != null ? bound.Sim.Config.RoundDuration : BonusLevelRules.Duration;
+            introText.text = Strings.Format("bonus.intro.text", ((int)Math.Round(seconds)).ToString(System.Globalization.CultureInfo.InvariantCulture));
             introUse.text = Strings.Get("bonus.intro.use");
             swipeLabel.text = Strings.Get("bonus.intro.swipe");
             counterValue.text = Strings.Format("bonus.hud.coins", CoinsTaken);

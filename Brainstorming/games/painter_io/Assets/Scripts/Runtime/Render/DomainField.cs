@@ -116,7 +116,7 @@ namespace PainterIO.Runtime
         /// <summary>Wave D-2: the scorch levels are refreshed at most this often (seconds of visual time).</summary>
         public const float ScorchRefreshSeconds = 1f / 30f;
 
-        /// <summary>FillDuration of the current biome (Liquid 0.35, Fire 0.60, Electric 0.25 s).</summary>
+        /// <summary>FillDuration of the current biome (set by each theme, for example Liquid 0.35, Fire 0.60, Electric 0.25 s).</summary>
         public static float CurrentFillDuration
         {
             get

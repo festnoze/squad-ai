@@ -53,6 +53,129 @@ namespace PainterIO.Tests
             Assert.AreEqual(MenuScreen.CardRowWidth * 0.5f, halfRow, 0.5f);
         }
 
+        // ------------------------------------------------------------------------------------------------------------
+        // Five biomes (docs/NEW_BIOMES_AIR_VIRUS.md, decision D2): two rows of three slots.
+
+        [Test]
+        public void Biomes5_CardsFillTwoRowsOfThreeSlots_TheTreeButtonTakesTheLastSlot()
+        {
+            Assert.AreEqual(5, BiomeTheme.Count);
+            Assert.AreEqual(3, MenuScreen.CardsPerRow);
+            Assert.AreEqual(2, MenuScreen.CardRows, "five cards and the skill tree slot: two rows");
+            Assert.AreEqual(290f, MenuScreen.CardRowPitch, 1e-6f);
+            Assert.AreEqual(1250f, MenuScreen.CardsY, 1e-6f);
+            Assert.AreEqual(960f, MenuScreen.CardsLowY, 1e-6f, "row 2 center = CardsY - CardRowPitch");
+
+            // Row 1 (Liquid, Fire, Electricity) does not depend on the skill tree button.
+            foreach (bool tree in new[] { false, true })
+            {
+                AssertSlot(new Vector2(-320f, 145f), MenuScreen.CardSlotPosition((int)BiomeId.Liquid, tree), "Liquid, tree " + tree);
+                AssertSlot(new Vector2(0f, 145f), MenuScreen.CardSlotPosition((int)BiomeId.Fire, tree), "Fire, tree " + tree);
+                AssertSlot(new Vector2(320f, 145f), MenuScreen.CardSlotPosition((int)BiomeId.Electric, tree), "Electric, tree " + tree);
+            }
+            // Row 2 with the skill tree button: Air, Virus, then the button in the third slot (raised by TreeSlotRise).
+            AssertSlot(new Vector2(-320f, -145f), MenuScreen.CardSlotPosition((int)BiomeId.Air, true), "Air beside the tree button");
+            AssertSlot(new Vector2(0f, -145f), MenuScreen.CardSlotPosition((int)BiomeId.Virus, true), "Virus beside the tree button");
+            Assert.AreEqual(22f, MenuScreen.TreeSlotRise, 1e-6f);
+            Assert.AreEqual(190f, MenuScreen.TreeButtonSize, 1e-6f, "as big as the slot allows since 2026-12-04 (150 before)");
+            AssertSlot(new Vector2(320f, -145f + MenuScreen.TreeSlotRise), MenuScreen.TreeSlotPosition(), "the tree button in slot 3 of row 2");
+            // Row 2 without the button (skill tree mode off): the two cards are centered.
+            AssertSlot(new Vector2(-160f, -145f), MenuScreen.CardSlotPosition((int)BiomeId.Air, false), "Air centered");
+            AssertSlot(new Vector2(160f, -145f), MenuScreen.CardSlotPosition((int)BiomeId.Virus, false), "Virus centered");
+
+            // The block is centered midway between the rows: the slot y offsets are the row centers above the safe bottom.
+            float blockCenter = (MenuScreen.CardsY + MenuScreen.CardsLowY) * 0.5f;
+            Assert.AreEqual(MenuScreen.CardsY, blockCenter + MenuScreen.CardSlotPosition(0, false).y, 1e-4f);
+            Assert.AreEqual(MenuScreen.CardsLowY, blockCenter + MenuScreen.CardSlotPosition(4, false).y, 1e-4f);
+            // Every slot of a row stays inside the CardRow width (selected card, rim included), so CardRowScale covers both rows.
+            for (int i = 0; i < BiomeTheme.Count; i++)
+            {
+                foreach (bool tree in new[] { false, true })
+                {
+                    float edge = Mathf.Abs(MenuScreen.CardSlotPosition(i, tree).x)
+                                 + (MenuScreen.CardWidth * 0.5f + MenuScreen.CardRim) * MenuScreen.SelectedCardScale;
+                    Assert.That(edge, Is.LessThanOrEqualTo(MenuScreen.CardRowWidth * 0.5f + 0.5f), "card " + i + " inside the row, tree " + tree);
+                }
+            }
+        }
+
+        [Test]
+        public void Biomes5_TheTwoCardRowsStayBetweenTheBiomeLabelAndTheColorLabel()
+        {
+            // A selected card with its rim reaches (CardHeight / 2 + CardRim) x SelectedCardScale from its row center.
+            float selectedHalf = (MenuScreen.CardHeight * 0.5f + MenuScreen.CardRim) * MenuScreen.SelectedCardScale;
+            float labelBottom = MenuScreen.CardsY + MenuScreen.CardHeight * 0.5f + 52f - MenuScreen.BiomeLabelHeight * 0.5f;
+            Assert.That(labelBottom - (MenuScreen.CardsY + selectedHalf), Is.GreaterThanOrEqualTo(0f), "row 1 under the Biome label");
+            float colorTop = MenuScreen.ColorLabelY + 30f;
+            Assert.That((MenuScreen.CardsLowY - selectedHalf) - colorTop, Is.GreaterThanOrEqualTo(20f), "row 2 above the Color label");
+            // Two neighbouring rows: a selected card (row 1) and the unselected card under it do not touch.
+            Assert.That(MenuScreen.CardRowPitch - selectedHalf - MenuScreen.CardHeight * 0.5f, Is.GreaterThan(0f), "rows apart");
+            // The skill tree button (and its label, 28 under its edge, 44 high) stays inside its slot of row 2: its rim
+            // (5 around the face) does not pass the top of the slot, its label does not pass the bottom.
+            float treeCenter = MenuScreen.CardsLowY + MenuScreen.TreeSlotRise;
+            Assert.That(treeCenter + MenuScreen.TreeButtonSize * 0.5f + 5f, Is.LessThanOrEqualTo(MenuScreen.CardsLowY + MenuScreen.CardHeight * 0.5f), "tree button under the top of the slot");
+            Assert.That(MenuScreen.TreeButtonSize + 10f, Is.LessThanOrEqualTo(MenuScreen.CardWidth), "tree button no wider than a card");
+            float treeLabelBottom = treeCenter - (MenuScreen.TreeButtonSize * 0.5f + 28f) - 22f;
+            Assert.That(treeLabelBottom, Is.GreaterThanOrEqualTo(MenuScreen.CardsLowY - MenuScreen.CardHeight * 0.5f), "tree label inside the slot");
+            Assert.That(treeLabelBottom - colorTop, Is.GreaterThan(0f), "tree label above the Color label");
+            // The rest of the column keeps its order: color label, swatches, JOUER, side buttons, best line.
+            Assert.That(MenuScreen.ColorLabelY, Is.GreaterThan(MenuScreen.SwatchY));
+            Assert.That(MenuScreen.SwatchY, Is.GreaterThan(MenuScreen.PlayY));
+            Assert.That(MenuScreen.PlayY, Is.GreaterThan(MenuScreen.OptionsY));
+            Assert.That(MenuScreen.OptionsY, Is.GreaterThan(MenuScreen.BestY));
+        }
+
+        [Test]
+        public void Biomes5_FiveWordmarksLoad_OneDistinctImagePerBiome()
+        {
+            Assert.AreEqual("UI/logo_", MenuScreen.LogoResourcePrefix);
+            var seen = new HashSet<Texture2D>();
+            for (int i = 0; i < BiomeTheme.Count; i++)
+            {
+                string path = MenuScreen.LogoResourcePrefix + BiomeTheme.CommandNameOf((BiomeId)i);
+                var tex = Resources.Load<Texture2D>(path);
+                Assert.IsNotNull(tex, path + " exists");
+                Assert.AreEqual(1600, tex.width, path + " width");
+                Assert.AreEqual(640, tex.height, path + " height");
+                Assert.IsTrue(seen.Add(tex), path + " is its own image");
+            }
+            Assert.AreEqual(5, seen.Count);
+        }
+
+        [Test]
+        public void Biomes5_TheTitleShowsTheWordmarkOfTheSelectedBiome()
+        {
+            BiomeId saved = BiomeTheme.Current.Id;
+            BiomeTheme.SetCurrent(BiomeId.Liquid);
+            UiRoot ui = UiRoot.Create(null);
+            try
+            {
+                MenuScreen menu = ui.Menu;
+                Image front = menu.Safe.Find("Logo/LogoFront").GetComponent<Image>();
+                for (int i = 0; i < BiomeTheme.Count; i++)
+                {
+                    var biome = (BiomeId)i;
+                    BiomeTheme.SetCurrent(biome);
+                    for (int k = 0; k < 30; k++) menu.Tick(1f / 60f);   // past the 0.35 s crossfade
+                    Assert.AreEqual(biome, menu.LogoBiome, biome + ": the logo follows the selection");
+                    Assert.IsTrue(menu.LogoShown, biome + ": a wordmark is shown, not the text title");
+                    Assert.IsNotNull(front.sprite, biome + ": front sprite");
+                    Assert.AreEqual("logo_" + BiomeTheme.CommandNameOf(biome), front.sprite.texture.name, biome + ": its own wordmark, not the liquid fallback");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(ui.gameObject);
+                BiomeTheme.SetCurrent(saved);
+            }
+        }
+
+        private static void AssertSlot(Vector2 expected, Vector2 actual, string message)
+        {
+            Assert.AreEqual(expected.x, actual.x, 1e-3f, message + " (x)");
+            Assert.AreEqual(expected.y, actual.y, 1e-3f, message + " (y)");
+        }
+
         [Test]
         public void WaveC_MenuResultsAndPauseLayoutsStayApartAtTheCheckedAspects()
         {
@@ -297,13 +420,30 @@ namespace PainterIO.Tests
                 Assert.AreEqual(UiKit.SoftBandFeatherPixels, scrimImg.sprite.border.w, 1e-3f, "feathered top");
 
                 menu.Tick(1f / 60f);
+                Assert.AreEqual(5, BiomeTheme.Count, "five biome cards");
                 for (int i = 0; i < BiomeTheme.Count; i++)
                 {
                     Transform face = menu.Safe.Find("CardRow/BiomeCard" + i + "/Face");
                     Assert.IsNotNull(face, "card " + i + " in the CardRow");
+                    var card = (RectTransform)face.parent;
+                    Vector2 slot = MenuScreen.CardSlotPosition(i, menu.TreeButtonShown);
+                    Assert.AreEqual(slot.x, card.anchoredPosition.x, 1e-3f, "card " + i + " in its slot (x)");
+                    Assert.AreEqual(slot.y, card.anchoredPosition.y, 1e-3f, "card " + i + " in its slot (y)");
                     if ((BiomeId)i == BiomeId.Liquid) continue;
                     Assert.AreEqual(1f, face.GetComponent<Image>().color.a, 1e-6f, "unselected card face is opaque");
                 }
+                Assert.IsNull(menu.Safe.Find("CardRow/BiomeCard" + BiomeTheme.Count), "no sixth card");
+                // Decision D2: the skill tree button lives in the CardRow block (third slot of row 2).
+                Transform tree = menu.Safe.Find("CardRow/SkillTree");
+                Assert.IsNotNull(tree, "the skill tree button is in the CardRow block");
+                Assert.IsNotNull(tree.Find("Face"), "its Face (SkillTreeFlowTests finds it by name)");
+                Vector2 treeSlot = MenuScreen.TreeSlotPosition();
+                Assert.AreEqual(treeSlot.x, ((RectTransform)tree).anchoredPosition.x, 1e-3f);
+                Assert.AreEqual(treeSlot.y, ((RectTransform)tree).anchoredPosition.y, 1e-3f);
+                Assert.IsNull(menu.Safe.Find("SkillTree"), "no longer a direct child of Safe");
+                var row = (RectTransform)menu.Safe.Find("CardRow");
+                Assert.AreEqual(MenuScreen.CardRowWidth, row.sizeDelta.x, 1e-3f);
+                Assert.AreEqual(MenuScreen.CardsY - MenuScreen.CardsLowY + MenuScreen.CardHeight, row.sizeDelta.y, 1e-3f, "the block covers both rows");
 
                 Transform chevron = ui.Hud.Safe.Find("RivalArea/Chevron");
                 Assert.IsNotNull(chevron);
@@ -351,6 +491,16 @@ namespace PainterIO.Tests
                 for (int k = 0; k < 60; k++) menu.Tick(1f / 60f);
                 Assert.AreEqual(1, menu.PreviewPaintCount(BiomeId.Fire) - fire, "the deselected card keeps one still frame");
                 Assert.AreEqual(15, menu.PreviewPaintCount(BiomeId.Electric) - elec);
+
+                // The two new biomes animate the same way (PaintAir, PaintVirus).
+                foreach (BiomeId biome in new[] { BiomeId.Air, BiomeId.Virus })
+                {
+                    int was = menu.PreviewPaintCount(biome), other = menu.PreviewPaintCount(BiomeId.Liquid);
+                    BiomeTheme.SetCurrent(biome);
+                    for (int k = 0; k < 60; k++) menu.Tick(1f / 60f);
+                    Assert.AreEqual(15, menu.PreviewPaintCount(biome) - was, biome + " selected: 15 paints in 1 s");
+                    Assert.AreEqual(0, menu.PreviewPaintCount(BiomeId.Liquid) - other, biome + " selected: Liquid stays still");
+                }
 
                 byte[] mask = BiomePreview.CornerMask;
                 Assert.AreSame(mask, BiomePreview.CornerMask, "the corner mask is computed once");

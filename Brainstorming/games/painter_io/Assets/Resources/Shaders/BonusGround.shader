@@ -14,7 +14,7 @@
 // stand out (the coins also carry a dark halo); the gold hues are left out of the wheel (_GoldSkip). Nothing moves faster
 // than about 0.3 Hz and there is no full-screen brightness change: the mean value stays the same while the hues turn.
 // _Clock is the only per-frame input (seconds since the level started, unscaled, set by BonusGround.cs).
-// Portability: float math only, no texture, no loop, no derivative; the hashes avoid sin of large arguments (GLES3, Vulkan
+// Portability: float math only, no loop, no derivative, one optional texture (the wall map of rule v2.11, LOD 0 fetch); the hashes avoid sin of large arguments (GLES3, Vulkan
 // and D3D11). Cost per pixel: about 18 transcendental operations, no fetch; the composite is not drawn meanwhile.
 Shader "PainterIO/BonusGround"
 {
@@ -40,6 +40,10 @@ Shader "PainterIO/BonusGround"
         _SparkleAmount ("Sparkle strength", Range(0, 1)) = 0.32
         _GoldSkip ("Share of the hue wheel left out around gold (turns)", Range(0, 0.4)) = 0.22
         _GoldDim ("Darkening next to the gold gap", Range(0, 0.5)) = 0.06
+        [NoScaleOffset] _WallTex ("Wall map: signed distance to the arena outline (BonusGround.cs)", 2D) = "black" {}
+        _WallRect ("World rect of the wall map (x, y, 1 / width, 1 / height)", Vector) = (0, 0, 1, 1)
+        _WallRange ("Distance (u) the wall map spans on each side of the outline", Float) = 2
+        _WallOn ("1 while the level has walls", Float) = 0
         [HideInInspector] _PIO_ShaderId ("id", Float) = 1
     }
     SubShader
@@ -81,8 +85,14 @@ Shader "PainterIO/BonusGround"
                 float _SparkleAmount;
                 float _GoldSkip;
                 float _GoldDim;
+                float4 _WallRect;
+                float _WallRange;
+                float _WallOn;
                 float _PIO_ShaderId;
             CBUFFER_END
+
+            TEXTURE2D(_WallTex);
+            SAMPLER(sampler_WallTex);
 
             #define PIO_BG_TAU 6.2831853
             #define PIO_BG_GOLD_HUE 0.12
@@ -191,6 +201,22 @@ Shader "PainterIO/BonusGround"
                 float blink = max(sin(PIO_BG_TAU * (t * (0.20 + 0.10 * sz) + sr.x)), 0.0);
                 blink = blink * blink * blink * step(0.45, sz);
                 color = lerp(color, float3(0.95, 0.95, 0.92), saturate(arms + core) * blink * _SparkleAmount);
+
+                // Rule v2.11: the walls of a maze or of the runner track, from the wall map (0.5 on the outline, more inside
+                // the walls). The floor darkens a little along a wall (a soft contact shadow), the walls are a deep violet
+                // with a slow sheen, and a light line runs along their edge. No derivative is needed: one LOD 0 fetch.
+                if (_WallOn > 0.5)
+                {
+                    float2 wallUv = (w - _WallRect.xy) * _WallRect.zw;
+                    float wd = (SAMPLE_TEXTURE2D_LOD(_WallTex, sampler_WallTex, wallUv, 0).r - 0.5) * 2.0 * _WallRange;
+                    float shadow = smoothstep(-1.1, 0.0, wd);
+                    color *= 1.0 - 0.28 * shadow * shadow;
+                    float sheen = 0.5 + 0.5 * sin((w.x - w.y) * 0.9 + t * 0.6);
+                    float3 wall = lerp(float3(0.15, 0.10, 0.29), float3(0.23, 0.16, 0.41), 0.5 * sheen + 0.5 * saturate(wd * 0.6));
+                    float edge = 1.0 - smoothstep(0.05, 0.13, abs(wd - 0.13));
+                    wall = lerp(wall, float3(0.93, 0.95, 1.0), edge * 0.85);
+                    color = lerp(color, wall, smoothstep(-0.04, 0.04, wd));
+                }
 
                 // sRGB to linear (the project renders in linear space).
                 color = color * (color * (color * 0.305306011 + 0.682171111) + 0.012522878);

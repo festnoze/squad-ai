@@ -29,6 +29,8 @@ namespace PainterIO.Runtime
             {
                 case BiomeId.Fire: return typeof(FireFx);
                 case BiomeId.Electric: return typeof(ElectricFx);
+                case BiomeId.Air: return typeof(AirFx);
+                case BiomeId.Virus: return typeof(VirusFx);
                 default: return typeof(LiquidFx);
             }
         }

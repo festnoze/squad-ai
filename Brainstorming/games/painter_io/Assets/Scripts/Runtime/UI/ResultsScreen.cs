@@ -13,6 +13,10 @@
 // conquis à 100 % !" (a rival's: "Safran a conquis tout le territoire."), a time-up end adds "Le plus grand territoire
 // l'emporte.", and the buttons are SUIVANT (the country screen, GameDirector.ToCountryScreen) and REJOUER (the same
 // country again).
+// Rule v2.9 (contract 38): on a defeat that GameDirector can undo, CONTINUER (the "watch an ad" icon, the label and a 10 s
+// countdown: a number and a draining ring, unscaled time, held under an ad) sits above REJOUER and RETOUR, which move into
+// the room of the rewarded help offer (hidden meanwhile). Watched to the end, the ad resumes the round (GameDirector.Continue);
+// closed early, or at 0, the button goes away for this death and the help offer comes back as before.
 using PainterIO.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -50,6 +54,14 @@ namespace PainterIO.Runtime
         private AdOffer offer;
         private bool offerClaimed;
         private HumanOutcome outcome;
+        // Rule v2.9 (contract 38): the CONTINUER button above REJOUER and RETOUR on a defeat that can be undone.
+        private readonly RectTransform nextButton;
+        private readonly RectTransform continueGroup;
+        private readonly Button continueButton;
+        private readonly Text continueLabel, continueNumber;
+        private readonly Image continueRing;
+        private bool continueActive, continueClaiming;
+        private float continueTotal = 10f, continueLeft = 10f;
         private float shownAt = -10f;
         private float appear;
         // Rule v2.1: set when the results show a counted victory on a country in skill tree mode; taken by whoever opens the tree.
@@ -93,6 +105,7 @@ namespace PainterIO.Runtime
             RectTransform next = UiKit.PrimaryButton(Safe, "NextCountry", ReplaySize, Palette.ColorOf(0), 72, OnPrimary,
                                                      out replayBg, out replayLabel);
             UiKit.Place(next, UiKit.BottomCenter, new Vector2(0f, ReplayY), ReplaySize);
+            nextButton = next;
             Button replay = UiKit.Btn(Safe, "Replay", new Vector2(440f, 124f), UiKit.WithAlpha(UiKit.NavyLight, 0.95f), 62f, 52, UiKit.Light, OnSecondary, out menuLabel);
             secondaryButton = (RectTransform)replay.transform;
             UiKit.Place(secondaryButton, UiKit.BottomCenter, new Vector2(0f, 250f), new Vector2(440f, 124f));
@@ -104,6 +117,99 @@ namespace PainterIO.Runtime
             offerLabel.resizeTextMinSize = 26;
             offerLabel.resizeTextMaxSize = 40;
             offerButton.gameObject.SetActive(false);
+
+            // Rule v2.9: CONTINUER, a green pill: the "watch an ad" icon on the left, the label, the countdown on the right
+            // (a number from 10 to 0 inside a ring that drains). Hidden unless the defeat can be undone.
+            continueGroup = UiKit.PrimaryButton(Safe, "Continue", ContinueSize, ContinueFill, 64, aOnContinue, out Image continueFace, out continueLabel);
+            UiKit.Place(continueGroup, UiKit.BottomCenter, new Vector2(0f, ContinueY), ContinueSize);
+            continueButton = continueFace.GetComponent<Button>();
+            RectTransform labelRect = continueLabel.rectTransform;
+            labelRect.offsetMin = new Vector2(ContinueSize.y, 0f);
+            labelRect.offsetMax = new Vector2(-ContinueSize.y, 0f);
+            continueLabel.resizeTextForBestFit = true;
+            continueLabel.resizeTextMinSize = 40;
+            continueLabel.resizeTextMaxSize = 64;
+            BuildAdIcon(continueFace.transform);
+            Image ringBack = UiKit.Img(continueFace.transform, "RingBack", UiKit.RingSprite, UiKit.WithAlpha(UiKit.Navy, 0.35f));
+            UiKit.Place(ringBack.rectTransform, new Vector2(1f, 0.5f), new Vector2(-ContinueSize.y * 0.5f - 6f, 0f), new Vector2(112f, 112f));
+            continueRing = UiKit.Img(continueFace.transform, "Ring", UiKit.RingSprite, UiKit.Light);
+            continueRing.type = Image.Type.Filled;
+            continueRing.fillMethod = Image.FillMethod.Radial360;
+            continueRing.fillOrigin = (int)Image.Origin360.Top;
+            continueRing.fillClockwise = false;
+            continueRing.fillAmount = 1f;
+            UiKit.Place(continueRing.rectTransform, new Vector2(1f, 0.5f), new Vector2(-ContinueSize.y * 0.5f - 6f, 0f), new Vector2(112f, 112f));
+            continueNumber = UiKit.Label(continueFace.transform, "Countdown", 54, UiKit.Light, TextAnchor.MiddleCenter, true, true);
+            UiKit.Place(continueNumber.rectTransform, new Vector2(1f, 0.5f), new Vector2(-ContinueSize.y * 0.5f - 6f, 2f), new Vector2(112f, 112f));
+            UiKit.AddOutline(continueNumber.gameObject, 2f, 0.35f);
+            continueGroup.gameObject.SetActive(false);
+        }
+
+        // Rule v2.9: the layout of the three buttons while CONTINUER is shown (the rewarded help offer is hidden then, so
+        // RETOUR takes the bottom slot). Bottom anchored centers in reference units: the pill (with its rim) tops out at
+        // y = 601, under the stack of a defeat (a two-line cause, a WHY line, two stats lines and the tuning tag end at 635
+        // on a 1080 x 1920 screen); REJOUER below it, RETOUR at the bottom where the help offer was.
+        public const float ContinueY = 520f;
+        public static readonly Vector2 ContinueSize = new Vector2(700f, 150f);
+        public const float ReplayYWithContinue = 330f;
+        public const float SecondaryYWithContinue = 165f;
+        public const float SecondaryY = 250f;
+        private static readonly Color ContinueFill = new Color32(0x2E, 0xB8, 0x6B, 0xFF);
+
+        /// <summary>The Resources path of the "watch an ad" icon (Assets/Resources/UI/ad-continue.png).</summary>
+        public const string ContinueIconPath = "UI/ad-continue";
+
+        /// <summary>Rule v2.9: CONTINUER is on the screen (tests).</summary>
+        public bool ContinueShown => continueActive && continueGroup.gameObject.activeSelf;
+
+        /// <summary>Rule v2.9: seconds left on the CONTINUER countdown (tests).</summary>
+        public float ContinueSecondsLeft => continueLeft;
+
+        /// <summary>Rule v2.9: the number the countdown shows (tests).</summary>
+        public string ContinueCountdownText => continueNumber.text;
+
+        /// <summary>Rule v2.9: what CONTINUER does, for accessibility tools; never drawn on the screen (the icon says it).</summary>
+        public static string ContinueHint => Strings.Get("results.continue_hint");
+
+        /// <summary>The "watch an ad" icon inside CONTINUER, on its left; a drawn screen with a play triangle when the picture is missing.</summary>
+        private static void BuildAdIcon(Transform face)
+        {
+            var anchor = new Vector2(0f, 0.5f);
+            var center = new Vector2(ContinueSize.y * 0.5f + 8f, 0f);
+            Sprite sprite = LoadSprite(ContinueIconPath);
+            if (sprite != null)
+            {
+                Image icon = UiKit.Img(face, "AdIcon", sprite, Color.white);
+                icon.preserveAspect = true;
+                UiKit.Place(icon.rectTransform, anchor, center, new Vector2(140f, 134f));
+                return;
+            }
+            Image screen = UiKit.Rounded(face, "AdIcon", UiKit.Navy, 16f);
+            UiKit.Place(screen.rectTransform, anchor, center, new Vector2(120f, 86f));
+            UiKit.AddOutline(screen.gameObject, 3f, 0.9f);
+            Image play = UiKit.Img(screen.transform, "Play", UiKit.TriangleSprite, UiKit.Light);
+            UiKit.Place(play.rectTransform, UiKit.Center, new Vector2(4f, 0f), new Vector2(44f, 44f));
+            play.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -90f);   // the sprite points up: now it points right
+        }
+
+        /// <summary>A Resources sprite, or a sprite made from the texture when it was imported as a plain texture; null when missing.</summary>
+        private static Sprite LoadSprite(string path)
+        {
+            try
+            {
+                Sprite s = Resources.Load<Sprite>(path);
+                if (s != null) return s;
+                Texture2D tex = Resources.Load<Texture2D>(path);
+                if (tex == null) return null;
+                s = Sprite.Create(tex, new UnityEngine.Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+                s.name = tex.name;
+                return s;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] icon " + path + " failed to load: " + e.Message);
+                return null;
+            }
         }
 
         /// <summary>The rewarded offer button: its place above the bottom edge and its size.</summary>
@@ -129,7 +235,15 @@ namespace PainterIO.Runtime
             appear = 0f;
             treePending = TreeDueAfter(o);
             offerClaimed = false;
-            offer = AdDirector.OfferFor(Director, Session, o);
+            // Rule v2.9: CONTINUER when the director still offers it and an ad can show; when it cannot, the offer ends
+            // here (the defeat is recorded) before the rewarded help offer is computed, which then shows as before.
+            GameDirector d = Director;
+            continueTotal = AdService.Config.continueSeconds;
+            continueLeft = continueTotal;
+            continueClaiming = false;
+            continueActive = d != null && d.CanContinue && AdDirector.ContinueAvailable(Session);
+            if (!continueActive && d != null && d.ContinueOffered) d.DeclineContinue();
+            offer = continueActive ? AdOffer.None : AdDirector.OfferFor(d, Session, o);
             Fill();
         }
 
@@ -196,6 +310,72 @@ namespace PainterIO.Runtime
             float k = 1f - (1f - appear) * (1f - appear);
             float s = Mathf.Lerp(0.82f, 1f, k);
             panel.localScale = new Vector3(s, s, 1f);
+            TickContinue(dt);
+        }
+
+        /// <summary>
+        /// Rule v2.9: the CONTINUER countdown, on unscaled time (dt), held while its ad (or any ad) is on screen and while a
+        /// player build is in the background. At 0 the button goes away and the offer ends (GameDirector.DeclineContinue).
+        /// </summary>
+        private void TickContinue(float dt)
+        {
+            if (!continueActive) return;
+            GameDirector d = Director;
+            if (!Visible || d == null || d.State != GameState.Results) return;
+            if (!continueClaiming && !d.ContinueOffered)
+            {
+                EndContinueOffer();
+                return;
+            }
+            bool background = !Application.isFocused && !Application.isBatchMode && !Application.isEditor;
+            bool hold = continueClaiming || AdDirector.Busy || AdService.Showing || background;
+            if (!hold) continueLeft = Mathf.Max(0f, continueLeft - dt);
+            UpdateCountdown();
+            if (continueLeft <= 0f && !continueClaiming) EndContinueOffer();
+        }
+
+        private void UpdateCountdown()
+        {
+            continueNumber.text = Mathf.CeilToInt(continueLeft).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            continueRing.fillAmount = continueTotal > 0f ? Mathf.Clamp01(continueLeft / continueTotal) : 0f;
+        }
+
+        /// <summary>Rule v2.9: CONTINUER goes away for this death; the defeat is recorded and the help offer comes back as before.</summary>
+        private void EndContinueOffer()
+        {
+            continueActive = false;
+            continueClaiming = false;
+            GameDirector d = Director;
+            if (d != null) d.DeclineContinue();
+            offer = AdDirector.OfferFor(d, Session, outcome);
+            Fill();
+        }
+
+        private async void aOnContinue()
+        {
+            if (!AcceptsInput || !continueActive || continueClaiming || AdDirector.Busy) return;
+            continueClaiming = true;
+            continueButton.interactable = false;
+            bool earned = false;
+            try
+            {
+                earned = await AdDirector.aClaimContinue();
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[PainterIO] Continue ad failed: " + e.Message);
+            }
+            if (continueLabel == null) return;   // the screen was destroyed under the ad
+            continueClaiming = false;
+            continueButton.interactable = true;
+            GameDirector d = Director;
+            if (earned && d != null && d.Continue())
+            {
+                continueActive = false;   // the round resumes: the results are hidden by the state change
+                return;
+            }
+            // Closed early, failed, or the round can no longer resume: the button is gone for this death.
+            EndContinueOffer();
         }
 
         private void Fill()
@@ -206,6 +386,13 @@ namespace PainterIO.Runtime
             replayLabel.text = Strings.Get(failed ? "results.retry" : "results.next_country");
             menuLabel.text = Strings.Get(failed ? "results.return_map" : "results.replay");
             secondaryButton.sizeDelta = new Vector2(failed ? 600f : 440f, 124f);
+            // Rule v2.9: CONTINUER above REJOUER and RETOUR, the two moved down into the room of the hidden help offer.
+            continueGroup.gameObject.SetActive(continueActive);
+            continueLabel.text = Strings.Get("results.continue");
+            continueButton.interactable = !continueClaiming;
+            nextButton.anchoredPosition = new Vector2(0f, continueActive ? ReplayYWithContinue : ReplayY);
+            secondaryButton.anchoredPosition = new Vector2(0f, continueActive ? SecondaryYWithContinue : SecondaryY);
+            if (continueActive) UpdateCountdown();
             int human = Session != null && Session.HumanIndex >= 0 ? Session.HumanIndex : 0;
             Color hc = Palette.ColorOf(human);
             replayBg.color = hc;
@@ -396,7 +583,7 @@ namespace PainterIO.Runtime
         private void FillOffer()
         {
             if (offerButton == null) return;
-            bool show = offer != AdOffer.None;
+            bool show = offer != AdOffer.None && !continueActive;   // rule v2.9: hidden while CONTINUER is offered
             offerButton.gameObject.SetActive(show);
             if (!show) return;
             offerButton.interactable = !offerClaimed;
@@ -434,13 +621,28 @@ namespace PainterIO.Runtime
             if (!AcceptsInput || AdDirector.Busy) return;
             GameDirector d = Director;
             if (d == null) return;
+            GiveUpContinue(d);
             AdDirector.aLeaveResults(() =>
             {
                 if (d != null && d.State == GameState.Results) d.StartRound();
             });
         }
 
-        /// <summary>Enter / Space: the main button (retry after a defeat, next country after a win), after the input guard like a click.</summary>
+        /// <summary>
+        /// Rule v2.9: leaving the results gives up CONTINUER; the defeat is recorded first, so the interstitial decision of
+        /// these results (AdDirector.OnRoundEnded) is made before aLeaveResults reads it.
+        /// </summary>
+        private void GiveUpContinue(GameDirector d)
+        {
+            if (!continueActive && !d.ContinueOffered) return;
+            continueActive = false;
+            d.DeclineContinue();
+        }
+
+        /// <summary>
+        /// Enter / Space: the main button (retry after a defeat, next country after a win), after the input guard like a click.
+        /// Rule v2.9: never CONTINUER (a key press must not start an ad); REJOUER stays the main action.
+        /// </summary>
         public override bool PrimaryAction()
         {
             Press(replayBg.GetComponent<Button>());
@@ -472,6 +674,7 @@ namespace PainterIO.Runtime
             if (!AcceptsInput || AdDirector.Busy) return;
             GameDirector d = Director;
             if (d == null) return;
+            GiveUpContinue(d);
             AdDirector.aLeaveResults(() =>
             {
                 if (d == null || d.State != GameState.Results) return;

@@ -1,15 +1,16 @@
 // Ads (docs/ADS.md): the Google AdMob adapter (Google Mobile Ads Unity plugin, package com.google.ads.mobile, with the
 // UMP consent SDK it ships). This whole assembly only compiles with the symbol PIO_ADS_ADMOB: the assembly definition
 // sets it by itself when the package is installed through the Package Manager (OpenUPM), and it can be added by hand in
-// Player Settings > Scripting Define Symbols after a .unitypackage install. Then set "provider": "admob" in
-// Resources/Config/ads.json.
+// Player Settings > Scripting Define Symbols after a .unitypackage install. It is the provider of the "test" and "real"
+// modes of Resources/Config/ads.json: the test mode uses Google's TEST ad units (AdConfig.GoogleTestIds), the real mode
+// the ids of the admob block of that file.
 //
-// NEVER COMPILED YET: it was written from the official documentation read on 2026-12-01 (quick start, interstitial,
-// rewarded, privacy and targeting pages of developers.google.com/admob/unity), without the SDK in the project. Expect to
-// fix small API differences at the first build: the names used here are InterstitialAd.Load / RewardedAd.Load with an
+// COMPILED, NEVER RUN: written from the official documentation read on 2026-12-01, then compiled on 2026-12-04 against
+// the assemblies of the plugin 11.7.0 (the version of Packages/manifest.json), outside Unity. It has not been compiled
+// by Unity itself nor run on a device yet. The API it uses: InterstitialAd.Load / RewardedAd.Load with an
 // (ad, LoadAdError) callback, CanShowAd, Show, OnAdFullScreenContentClosed / OnAdFullScreenContentFailed, Destroy,
-// ConsentInformation.Update (ConsentRequestParameters.TagForUnderAgeOfConsent, written from memory and not from the
-// pages above), ConsentForm.LoadAndShowConsentFormIfRequired, ConsentInformation.CanRequestAds,
+// ConsentInformation.Update (ConsentRequestParameters.TagForUnderAgeOfConsent),
+// ConsentForm.LoadAndShowConsentFormIfRequired, ConsentInformation.CanRequestAds,
 // ConsentInformation.PrivacyOptionsRequirementStatus, ConsentForm.ShowPrivacyOptionsForm, and
 // RequestConfiguration.AgeRestrictedTreatment / MaxAdContentRating (AgeRestrictedTreatment replaces the deprecated
 // TagForChildDirectedTreatment and TagForUnderAgeOfConsent; an older plugin does not have it).
@@ -24,6 +25,8 @@ using GoogleMobileAds.Api;
 using GoogleMobileAds.Ump.Api;
 using PainterIO.Runtime;
 using UnityEngine;
+// The plugin has its own GoogleMobileAds.Api.AdFormat: the game's one is meant everywhere in this file.
+using AdFormat = PainterIO.Runtime.AdFormat;
 
 namespace PainterIO.Adapters
 {
@@ -33,6 +36,8 @@ namespace PainterIO.Adapters
         private const int RetrySeconds = 30;
 
         private AdConfig config = AdConfig.Defaults();
+        /// <summary>The ids of the config's mode: Google's test ids, or the real ones.</summary>
+        private AdNetworkIds ids = new AdNetworkIds();
         private InterstitialAd interstitial;
         private RewardedAd rewarded;
         private bool loadingInterstitial, loadingRewarded;
@@ -51,6 +56,14 @@ namespace PainterIO.Adapters
         public async Task<bool> aInitialize(AdConfig adConfig)
         {
             config = adConfig ?? AdConfig.Defaults();
+            ids = config.AdMobIds();
+            if (string.IsNullOrEmpty(ids.interstitialAdUnitId) && string.IsNullOrEmpty(ids.rewardedAdUnitId))
+            {
+                // The real mode before the real ids are in ads.json: nothing to load, so no consent form either.
+                Debug.LogWarning("[Ads] AdMob: mode '" + config.mode + "' has no ad unit id (the admob block of ads.json): no ad this session");
+                return false;
+            }
+            Debug.Log("[Ads] AdMob: mode '" + config.mode + "'" + (config.mode == AdConfig.ModeReal ? string.Empty : ", Google's TEST ad units"));
             try
             {
                 MobileAds.SetRequestConfiguration(new RequestConfiguration
@@ -154,14 +167,14 @@ namespace PainterIO.Adapters
 
         private void LoadInterstitial()
         {
-            if (loadingInterstitial || string.IsNullOrEmpty(config.admob.interstitialAdUnitId)) return;
+            if (loadingInterstitial || string.IsNullOrEmpty(ids.interstitialAdUnitId)) return;
             loadingInterstitial = true;
             if (interstitial != null)
             {
                 interstitial.Destroy();
                 interstitial = null;
             }
-            InterstitialAd.Load(config.admob.interstitialAdUnitId, new AdRequest(), (InterstitialAd ad, LoadAdError error) =>
+            InterstitialAd.Load(ids.interstitialAdUnitId, new AdRequest(), (InterstitialAd ad, LoadAdError error) =>
             {
                 loadingInterstitial = false;
                 if (error != null || ad == null)
@@ -179,14 +192,14 @@ namespace PainterIO.Adapters
 
         private void LoadRewarded()
         {
-            if (loadingRewarded || string.IsNullOrEmpty(config.admob.rewardedAdUnitId)) return;
+            if (loadingRewarded || string.IsNullOrEmpty(ids.rewardedAdUnitId)) return;
             loadingRewarded = true;
             if (rewarded != null)
             {
                 rewarded.Destroy();
                 rewarded = null;
             }
-            RewardedAd.Load(config.admob.rewardedAdUnitId, new AdRequest(), (RewardedAd ad, LoadAdError error) =>
+            RewardedAd.Load(ids.rewardedAdUnitId, new AdRequest(), (RewardedAd ad, LoadAdError error) =>
             {
                 loadingRewarded = false;
                 if (error != null || ad == null)

@@ -1,4 +1,5 @@
-// Audio rework (phase 2): DSP shared by the synthesizers (SfxSynth, FireSfx, ElectricSfx). Pure C# in doubles, no
+// Audio rework (phase 2): DSP shared by the synthesizers (SfxSynth, FireSfx, ElectricSfx, AirSfx, VirusSfx; the two
+// new sets also share the building blocks of SfxBiomeSynth). Pure C# in doubles, no
 // UnityEngine API and no shared mutable state, so the worker threads of Sfx may call it.
 // - SfxVar: the parameters of one version of a sound. Version 0 is the reference clip (the one the clip sets store in their
 //   slots and the tests measure); versions 1..n-1 get other noise seeds and small deterministic pitch and timing offsets,

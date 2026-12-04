@@ -164,6 +164,39 @@ namespace PainterIO.Core
             picks.Clear();
         }
 
+        private int domainVersion = -1;   // OwnerGrid.Version at the last RunDomain sweep
+
+        /// <summary>
+        /// Rule v2.11 (SimConfig.CollectByDomain, bonus loop level): every item still on the field whose cell belongs to a
+        /// living player is picked up by that player, at the current sim time, in ascending item index (CollectiblePicked,
+        /// as a head pickup). Runs after Run, and only when the ownership grid changed since the last sweep (a capture, a
+        /// trait that grows a domain), so a tick without a capture costs one comparison.
+        /// </summary>
+        public void RunDomain(Simulation sim)
+        {
+            if (Left == 0) return;
+            OwnerGrid grid = sim.Grid;
+            if (grid.Version == domainVersion) return;
+            domainVersion = grid.Version;
+            IReadOnlyList<PlayerState> players = sim.Players;
+            for (int k = 0; k < items.Length; k++)
+            {
+                Collectible item = items[k];
+                if (item.Taken) continue;
+                byte owner = grid.OwnerAt(item.Pos);
+                if (owner == OwnerGrid.Neutral || owner == OwnerGrid.Void) continue;
+                int who = owner - 1;
+                if (who < 0 || who >= players.Count || !players[who].Alive) continue;
+                item.Take(sim.Time, who);
+                Left--;
+                sim.Emit(new SimEvent
+                {
+                    Type = SimEventType.CollectiblePicked, Time = sim.Time, Player = who, Point = item.Pos,
+                    Other = (int)item.Kind, Value = item.Index,
+                });
+            }
+        }
+
         /// <summary>
         /// The candidates of the tick, in ascending item index: every item still on the field whose bucket meets the box of
         /// a living head's segment grown by r + QueryPad. Any item a head touches is among them.

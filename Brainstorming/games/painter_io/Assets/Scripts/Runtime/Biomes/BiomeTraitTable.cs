@@ -14,7 +14,9 @@
 // or removes one trait on top of the set so far; repeatable, applied in order).
 // The trait matrix (hidden test settings, one row per trait, one checkbox per biome) is stored in SaveData.TraitMatrix as
 // canonical text: only the rows that differ from the table, ascending trait id, "Id=letters" with L (Liquide), F (Feu),
-// E (Electricite) or "-" for no biome, joined by ';' (for example "SparkSpeed=LFE;KillShield=-"); "" = the table. A trait
+// E (Electricite), A (Air), V (Virus) or "-" for no biome, joined by ';' (for example "SparkSpeed=LFE;KillShield=-"); "" =
+// the table. Air and Virus have empty lines, so a text written before them (three letters) parses to the same masks and
+// stays canonical. A trait
 // assigned to a biome whose line lists it keeps that line's parameters; elsewhere it takes TraitDefaults' parameters.
 using System;
 using System.Collections.Generic;
@@ -39,9 +41,16 @@ namespace PainterIO.Runtime
             /* Liquide     */ new[] { T(TraitId.Inertia, 420.0), T(TraitId.Coalescence, 2.0), T(TraitId.KillShield, 3.0) },
             /* Feu         */ new[] { T(TraitId.Propagation, 4.0, 1.0), T(TraitId.SparkSpeed, 2.1), T(TraitId.ScorchedEarth, 15.0), T(TraitId.KillInheritance, 1.0) },
             /* Electricite */ new[] { T(TraitId.Conduction, 1.30), T(TraitId.ArcReach, 1.40), T(TraitId.SparkSpeed, 1.5), T(TraitId.RingInterval, 10.0), T(TraitId.KillSpeedBoost, 0.10, 0.30) },
+            // Air and Virus (2026-12-03) came after rule v2.0: they never held a power, so their lines are empty.
+            /* Air         */ new TraitSpec[0],
+            /* Virus       */ new TraitSpec[0],
         };
 
-        private static readonly char[] Letters = { 'L', 'F', 'E' };
+        /// <summary>
+        /// The letter of each biome in the matrix text, in BiomeId order. New biomes only append letters: a matrix text
+        /// saved with three letters keeps its meaning (its rows simply leave the new biomes unticked).
+        /// </summary>
+        private static readonly char[] Letters = { 'L', 'F', 'E', 'A', 'V' };
         private static readonly RuleTraits[] defaults = BuildDefaults();
         private static readonly object logLock = new object();
         private static string loggedArgsError;
@@ -67,7 +76,10 @@ namespace PainterIO.Runtime
             return TableSpec(id, Index(biome)) != null;
         }
 
-        /// <summary>Bit b set = the table assigns the trait to biome b (bit 0 Liquide, 1 Feu, 2 Electricite).</summary>
+        /// <summary>
+        /// Bit b set = the table assigns the trait to biome b (bit 0 Liquide, 1 Feu, 2 Electricite, 3 Air, 4 Virus; the
+        /// last two are never set).
+        /// </summary>
         public static int DefaultMask(TraitId id)
         {
             int mask = 0;
@@ -88,7 +100,7 @@ namespace PainterIO.Runtime
             return own != null ? own.Clone() : TraitDefaults.Spec(id);
         }
 
-        /// <summary>The letter of a biome in the matrix text: L, F or E.</summary>
+        /// <summary>The letter of a biome in the matrix text: L, F, E, A or V.</summary>
         public static char LetterOf(BiomeId biome)
         {
             return Letters[Index(biome)];
@@ -126,7 +138,7 @@ namespace PainterIO.Runtime
 
         /// <summary>
         /// Parses matrix text into per-trait masks (only the rows present). Lenient: rows "Id=letters" separated by ';',
-        /// ids by name (case-insensitive) or number, letters L / F / E in any order and case, "-" or nothing for no
+        /// ids by name (case-insensitive) or number, letters L / F / E / A / V in any order and case, "-" or nothing for no
         /// biome; unknown ids, letters and malformed rows are skipped. Null or "" gives no override.
         /// </summary>
         public static Dictionary<TraitId, int> ParseMatrix(string text)

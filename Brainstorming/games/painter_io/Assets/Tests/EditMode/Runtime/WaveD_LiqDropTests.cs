@@ -397,7 +397,9 @@ namespace PainterIO.Tests
         public void WaveD_OtherBiomeShaders_NeverReadTheDome()
         {
             foreach (string f in new[] { "FireComposite.hlsl", "FireBead.hlsl", "FireOverlay.hlsl", "ElectricComposite.hlsl",
-                                         "ElectricBead.hlsl", "ElectricOverlay.hlsl", "Overlay.hlsl", "Bead.hlsl" })
+                                         "ElectricBead.hlsl", "ElectricOverlay.hlsl", "Overlay.hlsl", "Bead.hlsl",
+                                         "AirComposite.hlsl", "AirBead.hlsl", "AirOverlay.hlsl",
+                                         "VirusComposite.hlsl", "VirusBead.hlsl", "VirusOverlay.hlsl" })
             {
                 Assert.IsFalse(StripComments(ShaderSource(f)).Contains("_PIO_DomainDome"), f + " reads the dome field");
             }

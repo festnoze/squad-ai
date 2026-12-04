@@ -30,21 +30,21 @@
       "SwitchWithValues": "switch plus one stepper line per value; values dimmed (0.45) while the switch is off, still editable",
       "Switch": "switch only (Lasso)",
       "ValueOnly": "no switch, one stepper (spark speed factor, bridge width)",
-      "Choice": "segmented control (severed territory, round time, country size); RoundDuration and CountryScale reach SaveData through PowerSettings.GetChoice/SetChoice",
+      "Choice": "segmented control (severed territory, round time); RoundDuration reaches SaveData through PowerSettings.GetChoice/SetChoice. The country size row was removed on 2026-12-04 (docs/COUNTRY_SIZE.md: each country gets its own play area from a config rule)",
       "AutoValue": "'Auto' caption and switch (the switch means Auto), stepper dimmed and read-only while Auto is on"
     },
     "touch_targets": "switch 150 x 80, stepper buttons 84 x 84, segments 84 high, preset buttons 84 high, reset 76 high, back 88 high (same sizes as the Options panel)",
     "scaling": "rows are ListWidth 1000 wide, narrower when the safe area is (FitWidth on Tick); children are anchored to the row edges so no relayout is needed; the preset buttons are resized in LayoutPresets",
     "write_path": "every control calls PowerSettings (SetOn, SetValue, SetChoice, ApplyPreset, ResetToDefaults); the page keeps no state and Refresh() re-reads PowerSettings on every SaveData.Changed (UiRoot relabels all screens), so the attract match restart (GameSession.RefreshAttractTraits) and the biome swatches are untouched",
-    "icons": "TraitIcons.ForPower(powerId): trait drawings reused for the 7 biome powers, the two bonuses (bolt, shield), spark speed and the round clock; new generated shapes (no binary asset) for lasso, border ride, severed territory, bridge band, conquest goal, country size and bot difficulty"
+    "icons": "TraitIcons.ForPower(powerId): trait drawings reused for the 7 biome powers, the two bonuses (bolt, shield), spark speed and the round clock; new generated shapes (no binary asset) for lasso, border ride, severed territory, bridge band, conquest goal and bot difficulty (the country size icon went with its row on 2026-12-04)"
   },
   "decisions": [
-    "Country size exists in exactly one place: the Powers page (Round group). Options keeps Son, Vibrations, Langue, Qualité and the version label.",
+    "Country size existed in exactly one place: the Powers page (Round group); it moved to Options on 2026-12-02 and was removed everywhere on 2026-12-04 (docs/COUNTRY_SIZE.md). Options keeps Son, Vibrations, Langue, Qualité and the version label.",
     "Options lost: the hidden test settings (spark speed, round time, ring delay, Réinitialiser) and the five-tap reveal, the 'Règles des biomes' switch, the trait matrix button, the lasso switch, the country size row. Round time and spark speed are rows of the Powers page; the ring delay is gone with the ring.",
     "Deleted: UI/TraitMatrixPanel.cs, UI/BiomeRulesView.cs (it also held TraitChipRow), with their .meta files.",
     "SaveData.BiomeRulesOn, TraitMatrix, ResetTraitMatrix and BiomeTraitTable.SetAssigned still exist (retired, nothing reads them); removing them is a separate cleanup.",
     "UiSwitch gained a public Rect property (the page re-anchors the switch to the right edge of its row).",
-    "Reset has no confirmation (one tap); it does not touch round time and country size (external rows).",
+    "Reset has no confirmation (one tap); it does not touch the round time (the only external row since the country size row was removed on 2026-12-04).",
     "'-uidemo powers' opens the page for screenshots (like options and quit); '-uidemo options' no longer reveals test settings."
   ],
   "strings": {

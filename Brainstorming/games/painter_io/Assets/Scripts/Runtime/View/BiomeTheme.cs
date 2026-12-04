@@ -1,13 +1,13 @@
 // Owned by BI (wave B-2). Contract 25.1 and 25.2: a biome is a complete visual and audio theme for a round (Liquide,
-// Feu, Électricité). The rules and the whole Core are identical in every biome; a biome only changes shading, beads,
+// Feu, Électricité, Air, Virus). The rules and the whole Core are identical in every biome; a biome only changes shading, beads,
 // overlays, extra effects, palette, fill timing and sounds.
 //
 // Every view reads BiomeTheme.Current (never a hard-coded shader name or color) and re-binds its materials on
 // BiomeTheme.Changed without a restart. GameDirector sets Current when a session starts (GameSession.Biome, else the
-// "-biome liquid|fire|electric" command line, else SaveData.Biome) and when a biome card is picked in the menu.
+// "-biome liquid|fire|electric|air|virus" command line, else SaveData.Biome) and when a biome card is picked in the menu.
 //
-// The values of each biome live in their own file (Biomes/LiquidTheme.cs, FireTheme.cs, ElectricTheme.cs, one static
-// Create() each), so the biome agents never edit the same file.
+// The values of each biome live in their own file (Biomes/LiquidTheme.cs, FireTheme.cs, ElectricTheme.cs, AirTheme.cs,
+// VirusTheme.cs, one static Create() each), so the biome agents never edit the same file.
 //
 // Shader resolution with fallback: a biome whose shader is missing from Resources/Shaders (or not supported on the
 // device) uses the liquid one instead and logs it once, so every biome is playable at all times.
@@ -17,12 +17,12 @@ using UnityEngine;
 
 namespace PainterIO.Runtime
 {
-    public enum BiomeId { Liquid = 0, Fire = 1, Electric = 2 }
+    public enum BiomeId { Liquid = 0, Fire = 1, Electric = 2, Air = 3, Virus = 4 }
 
     public sealed class BiomeTheme
     {
         /// <summary>Number of biomes (BiomeId values 0..Count-1).</summary>
-        public const int Count = 3;
+        public const int Count = 5;
 
         /// <summary>Liquid shader names, the fallback of every biome shader.</summary>
         public const string LiquidCompositeShader = "LiquidComposite";
@@ -31,16 +31,16 @@ namespace PainterIO.Runtime
 
         public BiomeId Id;
 
-        /// <summary>Strings key of the biome name: biome.liquid / biome.fire / biome.electric.</summary>
+        /// <summary>Strings key of the biome name: biome.liquid / biome.fire / biome.electric / biome.air / biome.virus.</summary>
         public string NameKey;
 
-        /// <summary>Resources/Shaders name of the composite: "LiquidComposite" | "FireComposite" | "ElectricComposite".</summary>
+        /// <summary>Resources/Shaders name of the composite: "LiquidComposite" | "FireComposite" | "ElectricComposite" | "AirComposite" | "VirusComposite".</summary>
         public string CompositeShader;
 
-        /// <summary>Resources/Shaders name of the bead impostor: "Bead" | "FireBead" | "ElectricBead".</summary>
+        /// <summary>Resources/Shaders name of the bead impostor: "Bead" | "FireBead" | "ElectricBead" | "AirBead" | "VirusBead".</summary>
         public string BeadShader;
 
-        /// <summary>Resources/Shaders name of the overlay shapes: "Overlay" | "FireOverlay" | "ElectricOverlay".</summary>
+        /// <summary>Resources/Shaders name of the overlay shapes: "Overlay" | "FireOverlay" | "ElectricOverlay" | "AirOverlay" | "VirusOverlay".</summary>
         public string OverlayShader;
 
         /// <summary>4 sRGB colors, index = palette index (Palette.ColorIndexOf still applies).</summary>
@@ -67,7 +67,7 @@ namespace PainterIO.Runtime
         /// <summary>Free per-biome shader parameters, published as the _PIO_BiomeParams global (BI addition).</summary>
         public Vector4 ShaderParams;
 
-        /// <summary>Lower-case id used on the command line and in DevShot file names: liquid, fire, electric.</summary>
+        /// <summary>Lower-case id used on the command line and in DevShot file names: liquid, fire, electric, air, virus.</summary>
         public string CommandName => CommandNameOf(Id);
 
         private static readonly BiomeTheme[] cache = new BiomeTheme[Count];
@@ -97,6 +97,8 @@ namespace PainterIO.Runtime
             {
                 case BiomeId.Fire: t = FireTheme.Create(); break;
                 case BiomeId.Electric: t = ElectricTheme.Create(); break;
+                case BiomeId.Air: t = AirTheme.Create(); break;
+                case BiomeId.Virus: t = VirusTheme.Create(); break;
                 default: t = LiquidTheme.Create(); break;
             }
             Sanitize(t, (BiomeId)k);
@@ -134,19 +136,21 @@ namespace PainterIO.Runtime
             return value >= 0 && value < Count ? (BiomeId)value : BiomeId.Liquid;
         }
 
-        /// <summary>"liquid" / "fire" / "electric".</summary>
+        /// <summary>"liquid" / "fire" / "electric" / "air" / "virus".</summary>
         public static string CommandNameOf(BiomeId id)
         {
             switch (id)
             {
                 case BiomeId.Fire: return "fire";
                 case BiomeId.Electric: return "electric";
+                case BiomeId.Air: return "air";
+                case BiomeId.Virus: return "virus";
                 default: return "liquid";
             }
         }
 
         /// <summary>
-        /// Parses a command-line biome: liquid|fire|electric (also liquide, feu, electricite, elec, water) or 0|1|2,
+        /// Parses a command-line biome: liquid|fire|electric|air|virus (also liquide, feu, electricite, elec, water, bulle, bubble) or 0..4,
         /// case-insensitive. Null when the text is not a biome.
         /// </summary>
         public static BiomeId? Parse(string text)
@@ -158,6 +162,8 @@ namespace PainterIO.Runtime
                 case "0": case "liquid": case "liquide": case "water": return BiomeId.Liquid;
                 case "1": case "fire": case "feu": return BiomeId.Fire;
                 case "2": case "electric": case "electricity": case "elec": case "electricite": case "électricité": return BiomeId.Electric;
+                case "3": case "air": case "bulle": case "bubble": return BiomeId.Air;
+                case "4": case "virus": return BiomeId.Virus;
                 default: return null;
             }
         }

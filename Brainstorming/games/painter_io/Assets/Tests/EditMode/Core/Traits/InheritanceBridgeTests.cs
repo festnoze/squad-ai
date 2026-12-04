@@ -575,6 +575,7 @@ namespace PainterIO.Tests
             {
                 Seed = seed, TickRate = rate, LassoEnabled = lasso, Traits = TraitTestKit.FireV11, InheritanceBridge = bridge,
                 SingleDomain = SingleDomainRule.Off,
+                EnteredHole = EnteredHoleRule.Off,   // rule v2.14 off: these rounds are the v1.6 rules, bit-identical
             };
             return new Simulation(config, controllers, new SimSetup { HumanIndex = -1 });
         }
