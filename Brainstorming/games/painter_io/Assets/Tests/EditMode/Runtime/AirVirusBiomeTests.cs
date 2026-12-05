@@ -2,7 +2,8 @@
 // (id 4) biomes, modelled on FireBiomeTests:
 // - the character recolor of section 3 of the brief: source hue, hue window, the palette index that keeps the original
 //   image and the rotation direction hues.w per target color (the brief's table, Liquid palette); the three older
-//   characters keep their values;
+//   characters keep their values; since 2026-12-05 (designer request) the Air bubble keeps its original image for every
+//   color (CharacterRecolor.AlwaysOriginal);
 // - the body scale of the two larger bodies (their ball has the on-screen radius of the Liquid and Electric balls) and
 //   the outline kept for Liquid only;
 // - the two sound sets fill every slot (ambience and Grow included) with their expected lengths and names;
@@ -38,7 +39,7 @@ namespace PainterIO.Tests
             Assert.AreEqual(BiomeTheme.Count, CharacterRecolor.BrightSide.Length);
             for (int i = 0; i < 4; i++)
             {
-                Assert.AreEqual(i == 1, CharacterRecolor.KeepsOriginal(BiomeId.Air, i), "Air keeps its image for teal only, index " + i);
+                Assert.IsTrue(CharacterRecolor.KeepsOriginal(BiomeId.Air, i), "Air keeps its image for every color (2026-12-05), index " + i);
                 Assert.AreEqual(i == 3, CharacterRecolor.KeepsOriginal(BiomeId.Virus, i), "Virus keeps its image for violet only, index " + i);
                 Assert.AreEqual(i == 0, CharacterRecolor.KeepsOriginal(BiomeId.Liquid, i), "Liquid unchanged, index " + i);
                 Assert.AreEqual(i == 0, CharacterRecolor.KeepsOriginal(BiomeId.Fire, i), "Fire unchanged, index " + i);
@@ -47,11 +48,12 @@ namespace PainterIO.Tests
         }
 
         // The brief's table (section 3): expected hues.w per target of the Liquid palette (0 coral, 1 teal, 2 saffron,
-        // 3 lilac); 0 marks the color that keeps the original image.
-        [TestCase(BiomeId.Air, 0, -1f)]
+        // 3 lilac); 0 marks the color that keeps the original image. Air: every color keeps it since 2026-12-05 (designer
+        // request; the brief's directions were -1 on coral, saffron and lilac).
+        [TestCase(BiomeId.Air, 0, 0f)]
         [TestCase(BiomeId.Air, 1, 0f)]
-        [TestCase(BiomeId.Air, 2, -1f)]
-        [TestCase(BiomeId.Air, 3, -1f)]
+        [TestCase(BiomeId.Air, 2, 0f)]
+        [TestCase(BiomeId.Air, 3, 0f)]
         [TestCase(BiomeId.Virus, 0, 1f)]
         [TestCase(BiomeId.Virus, 1, -1f)]
         [TestCase(BiomeId.Virus, 2, 1f)]
@@ -90,6 +92,49 @@ namespace PainterIO.Tests
             Assert.AreEqual(1f, elecCoral.w, 1e-6f, "Electric on coral: plain rotation");
             Assert.AreEqual(48f * Deg, elecCoral.x, 1e-6f);
             Assert.AreEqual(40f * Deg, elecCoral.z, 1e-6f);
+        }
+
+        [Test]
+        public void Biomes5_AirKeepsItsOriginalImageForEveryColor_TheOtherBiomesUnchanged()
+        {
+            // Designer request 2026-12-05: the soap bubble is drawn as its original picture whatever the color, the human's
+            // and the rivals' alike; no hue rotation, no outline, no fallback tint. Only Air is concerned.
+            Assert.IsTrue(CharacterRecolor.AlwaysOriginal(BiomeId.Air));
+            foreach (BiomeId b in new[] { BiomeId.Liquid, BiomeId.Fire, BiomeId.Electric, BiomeId.Virus })
+                Assert.IsFalse(CharacterRecolor.AlwaysOriginal(b), b + " is still recolored");
+
+            for (int i = 0; i < Palette.Colors.Length; i++)
+            {
+                // Every biome's color of that index (a bot of the Air character may play in another biome's round) and the
+                // Liquid one.
+                for (int t = 0; t < BiomeTheme.Count; t++)
+                {
+                    Color color = BiomeTheme.Get((BiomeId)t).PlayerColors[i];
+                    CharacterRecolor.ParamsFor(BiomeId.Air, i, color, out float recolor, out _, out _);
+                    Assert.AreEqual(0f, recolor, "Air is not recolored, palette index " + i + " of biome " + (BiomeId)t);
+                    Assert.AreEqual(Color.white, CharacterRecolor.FallbackTint(BiomeId.Air, i, color), "Air has no fallback tint, index " + i);
+                }
+                CharacterRecolor.OutlineFor(BiomeId.Air, Palette.Colors[i], 1254, 1254, out Vector4 outline, out _, out _);
+                Assert.AreEqual(Vector4.zero, outline, "Air has no outline tinted with the player's color, index " + i);
+            }
+
+            // The other four characters keep the recolor table of 2026-12-01 / 2026-12-03 and the old fallback tint.
+            var recolored = new (BiomeId biome, float[] byIndex)[]
+            {
+                (BiomeId.Liquid, new[] { 0f, 1f, 1f, 1f }),
+                (BiomeId.Fire, new[] { 0f, 1f, 1f, 1f }),
+                (BiomeId.Electric, new[] { 1f, 0f, 0f, 1f }),
+                (BiomeId.Virus, new[] { 1f, 1f, 1f, 0f }),
+            };
+            foreach (var row in recolored)
+                for (int i = 0; i < Palette.Colors.Length; i++)
+                {
+                    CharacterRecolor.ParamsFor(row.biome, i, Palette.Colors[i], out float recolor, out _, out _);
+                    Assert.AreEqual(row.byIndex[i], recolor, row.biome + " recolor at palette index " + i);
+                    Color expectedTint = i == 0 ? Color.white : Color.Lerp(Color.white, Palette.Colors[i], .55f);
+                    Assert.AreEqual(expectedTint, CharacterRecolor.FallbackTint(row.biome, i, Palette.Colors[i]),
+                        row.biome + " fallback tint at palette index " + i);
+                }
         }
 
         [Test]

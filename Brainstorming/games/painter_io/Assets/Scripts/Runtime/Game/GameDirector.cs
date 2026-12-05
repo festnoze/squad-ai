@@ -411,6 +411,7 @@ namespace PainterIO.Runtime
                 SetSession(level, GameState.Playing);   // also drops the due level: it is being played now, never again
                 gateDelay = (float)BonusLevelRules.GateSeconds;
                 BonusTreeDue = treeDueAfter;
+                AttachBonusDriver(level);
                 Debug.Log("[PainterIO] bonus level " + index + " (" + level.BonusMode + ") started"
                           + (force ? " (forced)" : "") + (treeDueAfter ? " (tree due after)" : ""));
                 return true;
@@ -420,6 +421,40 @@ namespace PainterIO.Runtime
                 Debug.LogError("[PainterIO] StartBonusLevel failed: " + e);
                 return false;
             }
+        }
+
+        // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 8): the level's own runtime behaviour (BonusLevelView.Attach) lives on
+        // a child object of the director, destroyed when the session is replaced (SetSession).
+        private GameObject bonusDriverHost;
+
+        /// <summary>The object that holds the components of the bonus level being played; null outside one or without a driver.</summary>
+        public GameObject BonusDriverHost => bonusDriverHost;
+
+        private void AttachBonusDriver(GameSession level)
+        {
+            BonusLevelView view = level != null ? level.LevelView : null;
+            if (view == null || view.Attach == null) return;
+            bonusDriverHost = new GameObject("Bonus level driver");
+            bonusDriverHost.transform.SetParent(transform, false);
+            GameObject host = bonusDriverHost;
+            Guard("BonusDriver", () => view.Attach(level, host));
+        }
+
+        /// <summary>
+        /// Rule v2.15: ends the bonus level being played before its time is up (the chest is open, the finish line is
+        /// crossed, every piggy bank is burst): the results come after beatSeconds of unscaled time (the celebration),
+        /// and with freeze the simulation stops at this instant (the pawn no longer moves, the timer no longer runs).
+        /// False outside a bonus level or when its end is already on its way. Coins won during the beat still count
+        /// (the haul is read when the results show).
+        /// </summary>
+        public bool EndBonusLevel(float beatSeconds = 0f, bool freeze = true)
+        {
+            GameSession s = Session;
+            if (s == null || !InBonusLevel || resultsScheduled || resultsShown) return false;
+            if (LastOutcome == null) LastOutcome = BuildOutcome(s, false);
+            if (freeze) s.Runner.Paused = true;
+            ScheduleResults(Mathf.Max(0f, beatSeconds), false);
+            return true;
         }
 
         /// <summary>
@@ -714,6 +749,12 @@ namespace PainterIO.Runtime
             stockConsumed = false;
             BonusTreeDue = false;   // StartBonusLevel sets it again for its own session
             dueBonusLevel = -1;     // rule v2.7: a due level not started from its results is lost
+            if (bonusDriverHost != null)
+            {
+                // Rule v2.15: the runtime behaviour of the bonus level that ends here goes with its session.
+                Destroy(bonusDriverHost);
+                bonusDriverHost = null;
+            }
 
             Session = next;
             next.Runner.TimeScale = 1f;
@@ -806,7 +847,9 @@ namespace PainterIO.Runtime
         private void UpdateReadyGate(GameSession s, float dt)
         {
             if (!s.AwaitingStart || IsPaused || State != GameState.Playing) return;
-            gateTimer += dt;
+            // Rule v2.15 (agent BM): a long frame (a level start that builds its world) counts as at most
+            // CameraRig.MaxDeltaTime, so it cannot open the gate before the player saw anything.
+            gateTimer += Mathf.Min(dt, CameraRig.MaxDeltaTime);
             bool steered = s.HumanController != null && s.HumanController.Desired.HasValue;
             if (steered || gateTimer >= gateDelay) s.Begin();
         }

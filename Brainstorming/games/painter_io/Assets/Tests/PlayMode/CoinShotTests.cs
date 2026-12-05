@@ -194,7 +194,7 @@ public sealed class CoinShotTests
                     yield return null;
                 }
                 SaveData.Biome = (int)biome;
-                SaveData.GroundPicture = GroundPictures.Auto;
+                SaveData.GroundPicture = GroundPictures.Classic;
                 root = new GameObject("Coin shot test");
                 GameDirector director = root.AddComponent<GameDirector>();
                 director.SuppressAutoPause = true;
@@ -349,7 +349,9 @@ public sealed class CoinShotTests
         {
             float mean = darkening / (3f * ring);
             Debug.Log("[CoinShot] " + label + ": the halo darkens the ring around the coin by " + mean.ToString("0.0") + " levels");
-            Assert.That(mean, Is.GreaterThan(1.5f), label + ": no dark halo around the coin");
+            // 1.2 since 2026-12-05: the coins are shot over each biome's procedural ground (the Auto ground choice that
+            // gave a picture was removed); over the dark Fire ground the halo darkens the ring by about 1.4 levels.
+            Assert.That(mean, Is.GreaterThan(1.2f), label + ": no dark halo around the coin");
         }
     }
 

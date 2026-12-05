@@ -120,13 +120,13 @@ public sealed class EuropeMenuTests
             Assert.That(map.Display, Is.Not.Null);
             // The opening intro (designer, 2026-12-04) ends on the arrival pose: exactly 40 degrees, the framing reached.
             yield return WaitIntroEnd(map);
-            Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.DefaultTilt), "the map arrives at 40 degrees (designer, 2026-12-04; 35 before)");
+            Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.DefaultTilt), "the map arrives at 40 degrees (designer, 2026-12-05 evening; 50, 40 and 35 before)");
             Assert.That(map.ViewSize, Is.EqualTo(map.TargetViewSize));
             // PC: the tilt angle is written at the bottom right of the map and follows the camera.
             if (EuropeScreen.ShowsTilt)
             {
                 yield return null;
-                Assert.That(screen.TiltLabelText, Is.EqualTo("40°"), "the map opens at 40 degrees (designer, 2026-12-04; 35 before)");
+                Assert.That(screen.TiltLabelText, Is.EqualTo("40°"), "the map opens at 40 degrees (designer, 2026-12-05 evening; 50, 40 and 35 before)");
                 map.TiltBy(10f);
                 yield return null;
                 Assert.That(screen.TiltLabelText, Is.EqualTo("50°"));
@@ -365,10 +365,11 @@ public sealed class EuropeMenuTests
     }
 
     /// <summary>
-    /// The opening intro (designer, 2026-12-04): right after the screen opens the camera is at the widest zoom with the
-    /// grazing IntroTilt and the sky is drawn; while it plays the tilt and the zoom only move toward the arrival pose; it
-    /// ends exactly on it (40 degrees, today's arrival framing, no sky). A gesture during the intro ends it at once and
-    /// then acts as usual. Leaves the map open on its arrival pose (40 degrees).
+    /// The opening intro (designer, 2026-12-04; on the globe since 2026-12-05): right after the screen opens the camera
+    /// has the whole globe in view (widest zoom, IntroTilt) and the sky around it is drawn; while it plays the tilt and
+    /// the zoom only move toward the arrival pose; it ends exactly on it (40 degrees, the arrival framing; the limb of the
+    /// globe can show there for a wide framing). A gesture during the intro ends it at once and then acts as usual.
+    /// Leaves the map open on its arrival pose (40 degrees).
     /// </summary>
     private static IEnumerator AssertOpeningIntro(UiRoot ui, EuropeScreen screen, EuropeMapView map)
     {
@@ -377,13 +378,14 @@ public sealed class EuropeMenuTests
         ui.OpenEurope();
         Assert.That(map.IntroPlaying, Is.True, "each opening plays the intro");
         Assert.That(screen.IntroPlaying, Is.True);
-        Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.IntroTilt).Within(1e-3f), "the intro starts at 85 degrees");
-        Assert.That(map.ViewSize, Is.EqualTo(map.MaxZoomOutSize).Within(1e-4f), "the intro starts at the widest zoom");
+        Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.IntroTilt).Within(1e-3f), "the intro starts face on");
+        Assert.That(map.ViewSize, Is.EqualTo(map.MaxZoomOutSize).Within(1e-4f), "the intro starts with the whole globe in view");
+        Assert.That(map.EffectiveTilt(), Is.EqualTo(0f).Within(1e-3f), "the widest view looks straight at the globe");
         float arrivalSize = map.TargetViewSize;
         Vector3 arrivalCenter = map.TargetViewCenter;
         Assert.That(arrivalSize, Is.LessThanOrEqualTo(map.ViewSize + 1e-4f));
 
-        // The sky behind the map: the procedural EuropeSky shader, drawn at the grazing start.
+        // The sky around the globe: the procedural EuropeSky shader, drawn at the start (the whole planet in view).
         var skyShader = Resources.Load<Shader>("Shaders/EuropeSky");
         Assert.That(skyShader, Is.Not.Null, "Resources/Shaders/EuropeSky.shader");
         Assert.That(skyShader.name, Is.EqualTo("PainterIO/EuropeSky"));
@@ -392,7 +394,7 @@ public sealed class EuropeMenuTests
         Assert.That(map.Sky, Is.Not.Null, "the sky quad exists");
         Assert.That(map.Sky.gameObject.activeInHierarchy, Is.True);
         Assert.That(map.Sky.sharedMaterial.shader, Is.SameAs(skyShader));
-        Assert.That(map.SkyVisible, Is.True, "at 85 degrees the view looks above the horizon");
+        Assert.That(map.SkyVisible, Is.True, "with the whole globe in view the corners look past it");
         // The full screen backdrop continues the sky around the viewport (same rays, same shared HLSL).
         var backdropShader = Resources.Load<Shader>("Shaders/EuropeSkyBackdrop");
         Assert.That(backdropShader, Is.Not.Null, "Resources/Shaders/EuropeSkyBackdrop.shader");
@@ -400,23 +402,23 @@ public sealed class EuropeMenuTests
         if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
             Assert.That(backdropShader.isSupported, Is.True);
         Assert.That(screen.Backdrop, Is.Not.Null);
-        Assert.That(map.BackdropSkyVisible, Is.True, "the screen around the map shows the sky at the grazing start");
+        Assert.That(map.BackdropSkyVisible, Is.True, "the screen around the map shows the sky at the start");
         Assert.That(screen.Backdrop.material.shader, Is.SameAs(backdropShader));
 
         float previousTilt = map.Tilt, previousSize = map.ViewSize;
-        int between = 0, highestLabel = -1;
+        int between = 0, lowestLabel = int.MaxValue;
         float start = Time.realtimeSinceStartup;
         while (map.IntroPlaying)
         {
             Assert.That(Time.realtimeSinceStartup - start, Is.LessThan(EuropeMapView.IntroSeconds + 8f), "the intro ends");
             yield return null;
-            Assert.That(map.Tilt, Is.LessThanOrEqualTo(previousTilt + 1e-4f), "the tilt only goes down toward 40");
-            Assert.That(map.Tilt, Is.GreaterThanOrEqualTo(EuropeMapView.DefaultTilt - 1e-4f));
+            Assert.That(map.Tilt, Is.GreaterThanOrEqualTo(previousTilt - 1e-4f), "the tilt only goes up toward 40");
+            Assert.That(map.Tilt, Is.LessThanOrEqualTo(EuropeMapView.DefaultTilt + 1e-4f));
             Assert.That(map.ViewSize, Is.LessThanOrEqualTo(previousSize + 1e-4f), "the zoom only goes in toward the arrival");
             Assert.That(map.ViewSize, Is.GreaterThanOrEqualTo(arrivalSize - 1e-4f));
-            if (map.IntroPlaying && map.Tilt < EuropeMapView.IntroTilt - 0.5f && map.Tilt > EuropeMapView.DefaultTilt + 0.5f) between++;
+            if (map.IntroPlaying && map.Tilt > EuropeMapView.IntroTilt + 0.5f && map.Tilt < EuropeMapView.DefaultTilt - 0.5f) between++;
             if (EuropeScreen.ShowsTilt && int.TryParse(screen.TiltLabelText.TrimEnd('°'), out int shown))
-                highestLabel = Mathf.Max(highestLabel, shown);
+                lowestLabel = Mathf.Min(lowestLabel, shown);
             previousTilt = map.Tilt;
             previousSize = map.ViewSize;
         }
@@ -425,12 +427,15 @@ public sealed class EuropeMenuTests
         Assert.That(map.ViewSize, Is.EqualTo(arrivalSize), "the intro ends exactly on today's arrival zoom");
         Assert.That(map.TargetViewSize, Is.EqualTo(arrivalSize));
         Assert.That(map.ViewCenter, Is.EqualTo(arrivalCenter));
-        Assert.That(map.SkyVisible, Is.False, "no sky at the arrival pose: the picture keeps the ocean color at its edges");
-        Assert.That(map.BackdropSkyVisible, Is.False, "no sky around the map at the arrival pose");
-        Assert.That(screen.Backdrop.material, Is.SameAs(screen.Backdrop.defaultMaterial), "the backdrop is the flat ocean image of before");
+        // The limb of the globe can show at the arrival pose (it depends on the selected country and on the viewport), so
+        // only the backdrop's material is checked against what the map reports.
+        if (map.BackdropSkyVisible)
+            Assert.That(screen.Backdrop.material.shader, Is.SameAs(backdropShader), "the backdrop continues the sky");
+        else
+            Assert.That(screen.Backdrop.material, Is.SameAs(screen.Backdrop.defaultMaterial), "no sky: the backdrop is the flat ocean image");
         if (EuropeScreen.ShowsTilt)
         {
-            Assert.That(highestLabel, Is.GreaterThan((int)EuropeMapView.DefaultTilt), "the label shows the angle while it changes");
+            Assert.That(lowestLabel, Is.LessThan((int)EuropeMapView.DefaultTilt), "the label shows the angle while it changes");
             yield return null;
             Assert.That(screen.TiltLabelText, Is.EqualTo("40°"));
         }

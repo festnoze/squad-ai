@@ -119,6 +119,28 @@ namespace PainterIO.Core
         /// </summary>
         public bool CollectByDomain;
 
+        /// <summary>
+        /// Rule v2.15 (bonus SLALOM, docs/BONUS_LEVELS_V3.md section 4): the slalom control. Every pawn runs along +y and
+        /// its x follows the target its controller hands over (ISlalomPilot), within the cone of SlalomSteer; turbo zones
+        /// give the Boost. Null (the default) = off: never read, the round is bit-identical. Not hashed.
+        /// </summary>
+        public SlalomSteer Slalom;
+
+        /// <summary>
+        /// Rule v2.15 (bonus piggy level, docs/BONUS_LEVELS_V3.md section 6): per player index, true when that player's
+        /// returns capture nothing: its trail is cleared at the return as usual (a Return event with no cell), but its
+        /// domain never grows and it never takes a cell of anybody. The piggy banks of the level keep their small nest
+        /// forever, so their loops stay exposed trails and they can never take the human's land. Null (the default) or a
+        /// shorter array = every player captures as usual (bit-identical to the simulation without it). Not hashed.
+        /// </summary>
+        public bool[] NonCapturingPlayers;
+
+        /// <summary>Rule v2.15: true when NonCapturingPlayers marks that player (its returns capture nothing).</summary>
+        public bool CapturesNothing(int playerIndex)
+        {
+            return NonCapturingPlayers != null && playerIndex >= 0 && playerIndex < NonCapturingPlayers.Length && NonCapturingPlayers[playerIndex];
+        }
+
         // Contacts and La Revanche (R10 to R13).
         public double HeadRadius = Tuning.HeadRadius;
         public double TrailHalfWidth = Tuning.TrailHalfWidth;
@@ -450,6 +472,7 @@ namespace PainterIO.Core
             var copy = (SimConfig)MemberwiseClone();
             copy.Traits = Traits == null ? RuleTraits.Classic : Traits.Clone();
             if (PawnSpeedFactors != null) copy.PawnSpeedFactors = (double[])PawnSpeedFactors.Clone();
+            if (NonCapturingPlayers != null) copy.NonCapturingPlayers = (bool[])NonCapturingPlayers.Clone();
             if (Skills != null)
             {
                 copy.Skills = new PlayerSkills[Skills.Length];

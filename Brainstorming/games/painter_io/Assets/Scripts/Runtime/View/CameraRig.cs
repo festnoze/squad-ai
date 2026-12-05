@@ -115,6 +115,24 @@ namespace PainterIO.Runtime
         /// <summary>The start and rest zoom of the previous automatic mode (AutoZoomLimited false).</summary>
         public const float WideAutoZoomStart = 2f;
 
+        // Desktop offset of the automatic zoom (designer, 2026-12-05): on a Windows screen the automatic view is too
+        // close, on a phone it is right. The zoom the automatic mode computes (AutomaticZoom, its range and its tests are
+        // unchanged) is shown AutoZoomDesktopOffset lower on Windows: x1.5 becomes x1.1. The manual Zoom option is not
+        // touched. AutoZoomOffsetOverride forces an offset (tests; null = the platform rule).
+        public const float AutoZoomDesktopOffset = -0.4f;
+        public static float? AutoZoomOffsetOverride;
+
+        /// <summary>The offset of that platform: AutoZoomDesktopOffset on Windows (player and editor), 0 elsewhere.</summary>
+        public static float AutoZoomOffsetFor(RuntimePlatform platform) =>
+            platform == RuntimePlatform.WindowsPlayer || platform == RuntimePlatform.WindowsEditor ? AutoZoomDesktopOffset : 0f;
+
+        /// <summary>The offset in use: AutoZoomOffsetOverride, else the platform rule.</summary>
+        public static float AutoZoomOffset => AutoZoomOffsetOverride ?? AutoZoomOffsetFor(Application.platform);
+
+        /// <summary>The zoom shown for an automatic zoom: the offset added, kept within the range of the Zoom option.</summary>
+        public static float ShownAutoZoom(float automatic) =>
+            Mathf.Clamp(automatic + AutoZoomOffset, SaveData.MinCameraZoom, SaveData.MaxCameraZoom);
+
         public const float AutoZoomRadius = 32f;
         public const float AutoZoomPadding = 1.5f;
         public const float AutoZoomCenterFraction = 0.7f;
@@ -146,6 +164,8 @@ namespace PainterIO.Runtime
         /// <summary>The current view scale (1 = 18 u wide in portrait, 20 u high in landscape).</summary>
         public float ViewScale => displayScale;
         public float AutomaticZoom => automaticZoom;
+        /// <summary>The automatic zoom as shown on this platform (ShownAutoZoom): what a manual zoom starts from.</summary>
+        public float AutomaticZoomShown => ShownAutoZoom(automaticZoom);
 
         /// <summary>What the rig did during the last LateUpdate.</summary>
         public CameraMode Mode { get; private set; } = CameraMode.Attract;
@@ -381,6 +401,105 @@ namespace PainterIO.Runtime
             return Mathf.Max(RunnerViewWidth * 0.5f / aspect, RunnerMinHalfHeight);
         }
 
+        // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 5): the treasure maze (BonusCamera.Maze).
+        /// <summary>
+        /// The treasure maze follows the pawn from close, MazeViewWidth (u) across in portrait (the height in landscape): four
+        /// to five corridors. It looks MazeAhead (u) ahead along the heading, follows with MazeHalfLife and stays within the
+        /// maze plus MazeOverscan. The opening shot: the whole maze for MazeOverviewSeconds of the camera's own clock (the
+        /// frame time capped at MaxDeltaTime, so a long first frame cannot eat it, and NOT tied to the ready gate, which may
+        /// open on its own after a long frame), cut short only by a deliberate steer of the player (MazeOverviewHolds), then
+        /// a zoom of MazeZoomSeconds onto the pawn. During the
+        /// chest's opening (TreasureMazeDriver.SequenceFocus) the view leans toward the chest and closes in to MazeFocusZoom.
+        /// </summary>
+        public const float MazeViewWidth = 22f, MazeOverviewSeconds = 1.5f, MazeZoomSeconds = 0.55f, MazeHalfLife = 0.07f,
+                           MazeAhead = 2.2f, MazeOverscan = 3f, MazeFocusZoom = 0.78f;
+
+        private GameSession mazeSession;
+        private float mazeClock, mazeZoomStart = -1f;
+        private Vector2 mazeLook;
+        private bool mazeOpening;
+
+        /// <summary>True while the treasure maze's opening shot or its zoom is on screen for that session (TreasureMazeDriver hides its compass then).</summary>
+        public bool MazeOpeningOn(GameSession s) => s != null && s == mazeSession && mazeOpening;
+
+        /// <summary>
+        /// True while the treasure maze's opening shot holds the whole maze: less than MazeOverviewSeconds on the camera's
+        /// clock, the player has not steered yet and the level has not ended. The ready gate plays no part.
+        /// </summary>
+        public static bool MazeOverviewHolds(float clock, bool steered, bool ended)
+        {
+            return clock < MazeOverviewSeconds && !steered && !ended;
+        }
+
+        /// <summary>Orthographic size of the treasure maze's follow view at that aspect.</summary>
+        public static float MazeOrthoSize(float aspect)
+        {
+            if (!(aspect > 0f)) aspect = 9f / 16f;
+            return aspect <= 1f ? MazeViewWidth * 0.5f / aspect : MazeViewWidth * 0.5f;
+        }
+
+        /// <summary>
+        /// The treasure maze's opening shot share at a time: 0 = the whole maze, 1 = the follow view (smoothstep over
+        /// MazeZoomSeconds from zoomStart; zoomStart below 0 = still in the opening shot).
+        /// </summary>
+        public static float MazeZoomAt(float clock, float zoomStart)
+        {
+            if (zoomStart < 0f) return 0f;
+            float k = Mathf.Clamp01((clock - zoomStart) / MazeZoomSeconds);
+            return k * k * (3f - 2f * k);
+        }
+
+        /// <summary>A view centre kept so the view (half sizes) stays within the area grown by overscan; the area's centre when it cannot.</summary>
+        public static Vector2 ClampToArea(Vector2 center, Rect area, float halfWidth, float halfHeight, float overscan)
+        {
+            float x0 = area.xMin - overscan + halfWidth, x1 = area.xMax + overscan - halfWidth;
+            float y0 = area.yMin - overscan + halfHeight, y1 = area.yMax + overscan - halfHeight;
+            float x = x0 > x1 ? area.center.x : Mathf.Clamp(center.x, x0, x1);
+            float y = y0 > y1 ? area.center.y : Mathf.Clamp(center.y, y0, y1);
+            return new Vector2(x, y);
+        }
+
+        /// <summary>The treasure maze's view this frame. True while the opening shot or its zoom runs (no spring then).</summary>
+        private bool StepMazeView(GameSession s, BonusLevelView v, float aspect, float dt, out float ortho, out Vector2 goal)
+        {
+            if (s != mazeSession)
+            {
+                mazeSession = s;
+                mazeClock = 0f;
+                mazeZoomStart = -1f;
+                mazeLook = Vector2.zero;
+            }
+            else mazeClock += dt;
+            if (!(aspect > 0f)) aspect = 9f / 16f;
+            PlayerState p = s.Sim.Players[s.HumanIndex];
+            Vector2 head = p.Alive ? s.RenderPos(s.HumanIndex) : ToVector(p.Pos);
+            float follow = MazeOrthoSize(aspect);
+            bool moving = !s.AwaitingStart && !s.Sim.Ended && !s.Runner.Paused;
+            Vector2 ahead = moving ? new Vector2(Mathf.Cos((float)p.Heading), Mathf.Sin((float)p.Heading)) * MazeAhead : Vector2.zero;
+            mazeLook = Vector2.MoveTowards(mazeLook, ahead, dt * 3f * MazeAhead);
+            Vector2 followGoal = ClampToArea(head + mazeLook, v.Area, follow * aspect, follow, MazeOverscan);
+            if (TreasureMazeDriver.SequenceFocus(s, out Vector2 focus, out float weight))
+            {
+                follow *= Mathf.Lerp(1f, MazeFocusZoom, weight);
+                followGoal = Vector2.Lerp(followGoal, Vector2.Lerp(head, focus, 0.75f), weight);
+            }
+            bool steered = s.HumanController != null && s.HumanController.Desired.HasValue;
+            bool overview = mazeZoomStart < 0f && MazeOverviewHolds(mazeClock, steered, s.Sim.Ended);
+            if (!overview && mazeZoomStart < 0f) mazeZoomStart = mazeClock;
+            float k = MazeZoomAt(mazeClock, mazeZoomStart);
+            mazeOpening = k < 1f;
+            if (k >= 1f)
+            {
+                ortho = follow;
+                goal = followGoal;
+                return false;
+            }
+            float wide = FitOrthoSize(v.Area.width, v.Area.height, FitPadding, aspect);
+            ortho = Mathf.Exp(Mathf.Lerp(Mathf.Log(wide), Mathf.Log(follow), k));
+            goal = Vector2.Lerp(v.Area.center, followGoal, k);
+            return true;
+        }
+
         /// <summary>
         /// Rule v2.11: the camera of a bonus level with a view plan (BonusLevelView.Camera Fit or Runner). The player's zoom
         /// option and the automatic zoom do not apply: the level decides what is on screen. False when the session has no
@@ -392,11 +511,17 @@ namespace PainterIO.Runtime
             if (v == null || v.Camera == BonusCamera.Follow || s.HumanIndex < 0) return false;
             float ortho, halfLife;
             Vector2 goal;
+            bool direct = false;   // rule v2.15 (treasure maze): the opening shot and its zoom take the goal as it is
             if (v.Camera == BonusCamera.Fit)
             {
                 ortho = FitOrthoSize(v.Area.width, v.Area.height, FitPadding, aspect);
                 goal = v.Area.center;
                 halfLife = HoldHalfLife;
+            }
+            else if (v.Camera == BonusCamera.Maze)
+            {
+                direct = StepMazeView(s, v, aspect, dt, out ortho, out goal);
+                halfLife = MazeHalfLife;
             }
             else if (v.Camera == BonusCamera.Wide)
             {
@@ -407,6 +532,12 @@ namespace PainterIO.Runtime
                 Vector2 head = p.Alive ? s.RenderPos(s.HumanIndex) : ToVector(p.Pos);
                 goal = ClampCenter(head, ortho * aspect, ortho, ArenaHalfOf(s), ArenaOverscan);
                 halfLife = FollowHalfLife;
+            }
+            else if (SlalomCamera.Frame(s, aspect, dt, snapPending, out goal, out ortho))
+            {
+                // Rule v2.15 (the slalom, docs/BONUS_LEVELS_V3.md section 4): close, a little wider as the speed rises, the
+                // pawn in the lower third, x following it with a look-ahead into the next bend (SlalomCamera).
+                halfLife = SlalomCamera.HalfLife;
             }
             else
             {
@@ -419,7 +550,7 @@ namespace PainterIO.Runtime
             Mode = director != null && director.State == GameState.Results ? CameraMode.ResultsHold : CameraMode.Follow;
             holding = false;
             hasFront = false;
-            if (snapPending)
+            if (snapPending || direct)
             {
                 snapPending = false;
                 position = goal;
@@ -549,7 +680,7 @@ namespace PainterIO.Runtime
                 automaticZoomVelocity = 0f;
             }
             wasAutoZoom = useAutoZoom;
-            if (useAutoZoom) zoom = automaticZoom;
+            if (useAutoZoom) zoom = ShownAutoZoom(automaticZoom);
 
             Vector2 target = followTarget;
             float halfLife = HoldHalfLife;
@@ -643,7 +774,7 @@ namespace PainterIO.Runtime
                             automaticZoom = Mathf.Clamp(automaticZoom, zoomLo, zoomHi);
                             automaticZoomVelocity = 0f;
                         }
-                        zoom = automaticZoom;
+                        zoom = ShownAutoZoom(automaticZoom);
                     }
                     followTarget = target;
                     halfLife = useAutoZoom ? AutoZoomFollowHalfLife : FollowHalfLife;

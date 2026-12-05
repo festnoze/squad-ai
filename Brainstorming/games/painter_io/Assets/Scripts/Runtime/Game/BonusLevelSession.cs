@@ -25,6 +25,8 @@ namespace PainterIO.Runtime
         Runner = 2,
         /// <summary>Follows the pawn inside the arena with a fixed, wide view of BonusLevelView.ViewWidth (the loop level: the clusters must be seen to plan a loop).</summary>
         Wide = 3,
+        /// <summary>Rule v2.15, the treasure maze: the whole BonusLevelView.Area as an opening shot, then a close follow of the pawn (CameraRig.MazeViewWidth).</summary>
+        Maze = 5,
     }
 
     /// <summary>Rule v2.11: how a bonus level is shown (GameSession.LevelView; null = the open field of rule v2.7).</summary>
@@ -43,6 +45,32 @@ namespace PainterIO.Runtime
 
         /// <summary>Camera Wide: the visible width (u) in portrait (the visible height in landscape).</summary>
         public float ViewWidth;
+
+        /// <summary>
+        /// Rule v2.15 (docs/BONUS_LEVELS_V3.md section 8): the level's own runtime behaviour. GameDirector calls it once,
+        /// right after the session became its session, with a host object that lives as long as the session: the level
+        /// adds its components there (effects, its own HUD parts, the code that pays GameSession.AddBonusExtraCoins or
+        /// calls GameDirector.EndBonusLevel). Null = none.
+        /// </summary>
+        public Action<GameSession, GameObject> Attach;
+
+        /// <summary>
+        /// Rule v2.15 (the piggy bank level): the LINEAR colour the actors draw a player in (its trail, its pawn, its
+        /// splash; ActorContext.LinearColor), or null for the palette colour. Null (the default) = the palette for everyone.
+        /// </summary>
+        public Func<int, Color?> PlayerColor;
+
+        /// <summary>
+        /// Rule v2.15 (the piggy bank level): true for a player whose pawn the level draws itself (PearlView then shows no
+        /// character over its bead). Null (the default) = none.
+        /// </summary>
+        public Func<int, bool> OwnPawn;
+
+        /// <summary>
+        /// Rule v2.15 (the slalom): a cheap signed distance to the walls (negative inside, exact within BonusGround.WallRange)
+        /// that the ground's wall map reads instead of Arena.SignedDistance; null (the default) = the arena's own.
+        /// </summary>
+        public Func<Vec2d, double> WallDistance;
     }
 
     public static class BonusLevelSession
@@ -50,12 +78,15 @@ namespace PainterIO.Runtime
         /// <summary>Visible width (u) of the loop level in portrait: most of its 48 u arena, so the clusters can be seen.</summary>
         public const float LoopViewWidth = 30f;
 
-        /// <summary>Most cells per side of the runner's ownership grid: its track is long and narrow, so the cells stay well under the arena margin.</summary>
-        public const int RunnerGridCells = 1024;
+        /// <summary>
+        /// Most cells per side of the slalom's ownership grid: its track is long (about 500 u), so the arena square is big;
+        /// 1536 keeps the cells (about 0.33 u) under the head's margin, so a head that hugs a wall never stands on a void cell.
+        /// </summary>
+        public const int RunnerGridCells = 1536;
 
         /// <summary>
         /// Test and launch hook: the mode CreateForLevel plays whatever the level index; null (the default) = the launch
-        /// flag "-bonusmode field|runner|maze|loop", else the rotation of BonusLevelRules.ModeOf.
+        /// flag "-bonusmode field|runner|maze|loop|piggy", else the rotation of BonusLevelRules.ModeOf.
         /// </summary>
         public static BonusLevelMode? ForcedMode { get; set; }
 
@@ -76,10 +107,11 @@ namespace PainterIO.Runtime
         /// Rule v2.11: a bonus level session of that index in that mode. Every mode: the human alone (ExternalController),
         /// nothing can eliminate it, no field bonus, no speed skill, CountsForStats false, IsBonusLevel true, the session
         /// waits at the ready gate; the coins are items of kind Credit and the level ends at time up
-        /// (BonusLevelRules.DurationOf). Field: Create(levelIndex), the open field of rule v2.7. Runner: the track of
-        /// BonusTrack (the arena is its outline, all of it the human's), the speed ramp of the track and the steering cone.
-        /// Maze: the maze of BonusMaze (the arena is its outline, all of it the human's), the camera fixed on the whole
-        /// maze. Loop: the small classic arena of BonusLoopField, neutral around the usual start disc, where a coin lying
+        /// (BonusLevelRules.DurationOf). Field: Create(levelIndex), the open field of rule v2.7. Runner (rule v2.15, the
+        /// slalom): the track of BonusTrack (the arena is its outline, all of it the human's), its speed ramp, the slalom
+        /// control (SimConfig.Slalom), the gates and the finish line of SlalomDriver.
+        /// Maze (rule v2.15, the treasure maze): the maze of BonusMaze (the arena is its outline, all of it the human's), the
+        /// pawn at BonusLevelRules.MazeSpeedFactor, the close follow camera, the chest of TreasureMazeDriver. Loop: the small classic arena of BonusLoopField, neutral around the usual start disc, where a coin lying
         /// on the human's domain is taken (SimConfig.CollectByDomain) and crossing its own trail is safe.
         /// </summary>
         public static GameSession Create(int levelIndex, BonusLevelMode mode)
@@ -90,50 +122,67 @@ namespace PainterIO.Runtime
                 case BonusLevelMode.Runner: return CreateRunner(index);
                 case BonusLevelMode.Maze: return CreateMaze(index);
                 case BonusLevelMode.Loop: return CreateLoop(index);
+                case BonusLevelMode.Piggy: return PiggyLevel.CreateSession(index);   // rule v2.15, agent BP
                 default: return Create(levelIndex);
             }
         }
 
+        // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 4, agent BS): the SLALOM. The track of BonusTrack is the arena (all of
+        // it the human's); BonusTrack.ApplyTo sets the speed ramp up to the finish line, the slalom control
+        // (SimConfig.Slalom: the pawn runs forward, its x follows ExternalController.TargetX, clamped into the corridor)
+        // and the turbo strips. SteeringInput moves TargetX with a relative drag (SlalomSteering), the camera follows from
+        // close (SlalomCamera), SlalomDriver pays the gates and the finish line (GameSession.AddBonusExtraCoins) and ends
+        // the level there (GameDirector.EndBonusLevel).
         private static GameSession CreateRunner(int index)
         {
             SimConfig config = Config(index);
-            double duration = BonusLevelRules.DurationOf(BonusLevelMode.Runner);
-            BonusTrack track = BonusTrack.Generate(config.Seed, config.PawnSpeed, duration);
-            config.ArenaHalfSize = track.ArenaHalfSize;
-            config.ArenaCornerRadius = 0.0;
-            config.ArenaBoundary = new ArenaPolygon(track.Outline, track.Start);
-            config.CellSize = Math.Max(Tuning.CellSize, 2.0 * track.ArenaHalfSize / RunnerGridCells);
-            config.RoundDuration = duration;
-            config.SpeedRampStart = BonusTrack.StartFactor;
-            config.SpeedRampEnd = BonusTrack.EndFactor;
-            config.SpeedRampSeconds = duration;
-            var controller = new ExternalController
-            {
-                ConeAxis = track.StartHeading, ConeHalfAngle = BonusTrack.ConeHalfAngleDeg * Math.PI / 180.0,
-            };
+            BonusTrack track = BonusTrack.Generate(config.Seed, config.PawnSpeed);
+            track.ApplyTo(config, RunnerGridCells);
+            config.RoundDuration = BonusLevelRules.DurationOf(BonusLevelMode.Runner);
+            var controller = new ExternalController { TargetX = track.Start.X, Corridor = track };
             var view = new BonusLevelView
             {
                 Camera = BonusCamera.Runner, Walls = true,
-                Area = new Rect((float)-BonusTrack.HalfWidth, (float)track.Bottom, (float)(2.0 * BonusTrack.HalfWidth), (float)(track.Top - track.Bottom)),
+                Area = new Rect((float)track.MinX, (float)track.Bottom, (float)(track.MaxX - track.MinX), (float)(track.Top - track.Bottom)),
+                WallDistance = p => track.SignedDistance(p, SlalomLevel.WallDistanceRange),
+                Attach = SlalomLevel.Attach,
             };
-            return Build(config, track.Start, track.StartHeading, true, track.Coins, controller, index, BonusLevelMode.Runner, view);
+            GameSession session = Build(config, track.Start, track.StartHeading, true, track.Coins, controller, index, BonusLevelMode.Runner, view);
+            session.BonusExtraCoinsPossible = SlalomScore.MaxCoins(track.Gates.Length);
+            SlalomLevel.Register(session, track);
+            return session;
         }
 
+        // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 5, agent BM): the treasure maze. The maze of BonusMaze is the arena
+        // (all of it the human's), the pawn runs at BonusLevelRules.MazeSpeedFactor (a flat speed ramp) and turns at
+        // MazeTurnRateDeg; the camera opens on the whole maze then follows from close (BonusCamera.Maze); the few coins are
+        // items, the chest and the time bonus are paid by TreasureMazeDriver through GameSession.AddBonusExtraCoins.
         private static GameSession CreateMaze(int index)
         {
             SimConfig config = Config(index);
             BonusMaze maze = BonusMaze.Generate(config.Seed);
+            double duration = BonusLevelRules.DurationOf(BonusLevelMode.Maze);
             config.ArenaHalfSize = BonusMaze.ArenaHalfSize;
             config.ArenaCornerRadius = 0.0;
             config.ArenaBoundary = new ArenaPolygon(maze.Outline, maze.Start);
             config.CellSize = Tuning.CellSize;
-            config.RoundDuration = BonusLevelRules.DurationOf(BonusLevelMode.Maze);
+            config.RoundDuration = duration;
+            config.SpeedRampStart = BonusLevelRules.MazeSpeedFactor;
+            config.SpeedRampEnd = BonusLevelRules.MazeSpeedFactor;
+            config.SpeedRampSeconds = duration;
+            config.TurnRateDeg = BonusLevelRules.MazeTurnRateDeg;
+            Vec2d chest = maze.Treasure;
             var view = new BonusLevelView
             {
-                Camera = BonusCamera.Fit, Walls = true,
+                Camera = BonusCamera.Maze, Walls = true,
                 Area = new Rect((float)(-0.5 * BonusMaze.Width), (float)(-0.5 * BonusMaze.Height), (float)BonusMaze.Width, (float)BonusMaze.Height),
+                Attach = (s, host) => TreasureMazeDriver.Attach(s, host, chest),
+                // The lattice's own distance: the polygon's ~280 edges per texel froze the level start (TreasureMazeTests).
+                WallDistance = maze.WallDistance,
             };
-            return Build(config, maze.Start, maze.StartHeading, true, maze.Coins, new ExternalController(), index, BonusLevelMode.Maze, view);
+            GameSession session = Build(config, maze.Start, maze.StartHeading, true, maze.Coins, new ExternalController(), index, BonusLevelMode.Maze, view);
+            session.BonusExtraCoinsPossible = TreasureChestPayout.MostCoins(duration);
+            return session;
         }
 
         private static GameSession CreateLoop(int index)
@@ -252,6 +301,9 @@ namespace PainterIO.Runtime
                 haul.CoinsOnField++;
                 if (c.Taken && human >= 0 && c.TakenBy == human) haul.Coins++;
             }
+            // Rule v2.15: the coins that are not items (chest, piggy banks, time bonus).
+            haul.Coins += Math.Max(0, session.BonusExtraCoins);
+            haul.CoinsOnField += Math.Max(session.BonusExtraCoins, session.BonusExtraCoinsPossible);
             return haul;
         }
 

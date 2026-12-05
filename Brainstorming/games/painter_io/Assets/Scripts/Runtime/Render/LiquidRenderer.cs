@@ -451,14 +451,14 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Publishes the ground picture of the option for the current biome (_PIO_GroundTex, _PIO_GroundTexParams), or none.
+        /// Publishes the ground picture of the option (_PIO_GroundTex, _PIO_GroundTexParams), or none.
         /// Called when the renderer is built, when the biome changes and when the option changes; the picture is loaded only
         /// when it changes and the previous one is unloaded. A missing file falls back to the procedural ground (logged once).
         /// </summary>
         private void ApplyGroundPicture()
         {
             if (groundRandom < 0) RollGroundPicture();
-            GroundPictures.Entry entry = GroundPictures.Resolve(SaveData.GroundPicture, BiomeTheme.Current.Id, groundRandom);
+            GroundPictures.Entry entry = GroundPictures.Resolve(SaveData.GroundPicture, groundRandom);
             if (entry != groundEntry || (entry != null && groundTexture == null && !groundMissing))
             {
                 Texture2D previous = groundTexture;

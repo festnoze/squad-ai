@@ -219,6 +219,7 @@ namespace PainterIO.Runtime
                 case BonusLevelMode.Runner: return "bonus.mode.runner";
                 case BonusLevelMode.Maze: return "bonus.mode.maze";
                 case BonusLevelMode.Loop: return "bonus.mode.loop";
+                case BonusLevelMode.Piggy: return "bonus.mode.piggy";
                 default: return null;
             }
         }
@@ -338,6 +339,7 @@ namespace PainterIO.Runtime
             bound = s;
             CountField(s.Sim, out coinsOnField, out otherItems);
             coinsTaken = -1;
+            ExtraCoinsInFlight = 0;
             pop = 0f;
             counterRect.localScale = Vector3.one;
             cardWanted = s.AwaitingStart && s.Sim.Time <= 1e-9;
@@ -351,10 +353,19 @@ namespace PainterIO.Runtime
             Relabel();
         }
 
+        /// <summary>
+        /// Rule v2.15 (docs/BONUS_LEVELS_V3.md section 8): coins already paid to GameSession.BonusExtraCoins that the counter
+        /// must not show yet because they are still flying to it (the level's own code raises it when it pays and lowers it
+        /// as each coin lands, so the counter steps and pops at the landing). Reset to 0 with every new level.
+        /// </summary>
+        public static int ExtraCoinsInFlight { get; set; }
+
         /// <summary>Rewrites the counter when the coins taken changed; a rise pops it and flashes the frame.</summary>
         private void RefreshCounter(Simulation sim)
         {
             int taken = CoinsTakenIn(sim);
+            // Rule v2.15: plus the coins that are not items of the field (chest, piggy banks), once they have landed.
+            if (bound != null) taken += Math.Max(0, bound.BonusExtraCoins - Math.Max(0, ExtraCoinsInFlight));
             if (taken == coinsTaken) return;
             int gained = coinsTaken >= 0 ? taken - coinsTaken : 0;
             coinsTaken = taken;

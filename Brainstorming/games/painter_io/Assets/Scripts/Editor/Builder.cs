@@ -208,6 +208,7 @@ namespace PainterIO.Editor
         private static int Build(BuildTarget target, BuildTargetGroup group, string output)
         {
             var shaderErrors = new List<string>();
+            string previousVersion = null;
             Application.LogCallback capture = (message, stack, type) =>
             {
                 if ((type == LogType.Error || type == LogType.Exception) && message != null
@@ -233,6 +234,12 @@ namespace PainterIO.Editor
                 ApplyProjectSettings();
                 EnsureScene();
                 AssetDatabase.SaveAssets();
+
+                // The version shown in the Options (Application.version) is the build's local date and time, set only
+                // for this build: ProjectSettings keeps its own value, so a build does not change the repository.
+                previousVersion = PlayerSettings.bundleVersion;
+                PlayerSettings.bundleVersion = BuildVersion(DateTime.Now);
+                Debug.Log(LogTag + "Version " + PlayerSettings.bundleVersion);
 
                 bool development = HasFlag("-development");
                 var options = new BuildPlayerOptions
@@ -273,6 +280,19 @@ namespace PainterIO.Editor
                 Debug.LogError(LogTag + "Build " + target + " threw: " + e);
                 return 1;
             }
+            finally
+            {
+                if (previousVersion != null) PlayerSettings.bundleVersion = previousVersion;
+            }
+        }
+
+        /// <summary>
+        /// The version of a build made at that local time: "yy.MM.dd.HH.mm", for example "26.12.05.14.35" for
+        /// 5 December 2026 at 14:35 (shown in the Options as "Version 26.12.05.14.35").
+        /// </summary>
+        public static string BuildVersion(DateTime when)
+        {
+            return when.ToString("yy.MM.dd.HH.mm", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>True when the binary AndroidManifest.xml of the APK contains the permission string (UTF-16 or UTF-8 pool).</summary>

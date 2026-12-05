@@ -54,6 +54,7 @@ namespace PainterIO.Runtime
         private static readonly BoolPref autoZoomOn = new BoolPref("AutoZoomOn", DefaultAutoZoomOn);
         private static readonly BoolPref charactersOn = new BoolPref("CharactersOn", true);
         private static readonly BoolPref skillTreeShowLocked = new BoolPref("SkillTreeShowLocked", false);   // hidden by default (designer, 2026-12-04)
+        private static readonly BoolPref showFps = new BoolPref("ShowFps", false);
         private static readonly IntPref language = new IntPref("Language", 0, 0, 1);
         private static readonly IntPref quality = new IntPref("Quality", 0, 0, 3);
         private static readonly IntPref colorIndex = new IntPref("ColorIndex", 0, 0, 3);
@@ -119,6 +120,13 @@ namespace PainterIO.Runtime
         /// the nodes that can be bought next show (the button at the top of the screen).
         /// </summary>
         public static bool SkillTreeShowLocked { get => skillTreeShowLocked.Get(); set => Set(skillTreeShowLocked, value); }
+
+        /// <summary>
+        /// Admin option "Affichage du nombre d'images par seconde" / "Show frames per second" (default off, key "pio.ShowFps"):
+        /// the frames per second label at the top left of every screen (FpsCounter). A pure display preference, deliberately
+        /// outside the "Pw." power storage: no preset, no PowerSettings.ResetToDefaults, no round config or fingerprint reads it.
+        /// </summary>
+        public static bool ShowFps { get => showFps.Get(); set => Set(showFps, value); }
 
         /// <summary>
         /// The music level, 0..1 (Options "Musique"; default 1 = the music as loud as before the sliders). MusicPlayer
@@ -356,6 +364,7 @@ namespace PainterIO.Runtime
                 RingDelay = (float)Tuning.LassoFirstSpawn;
                 BiomeRulesOn = true;
                 TraitMatrix = "";
+                ShowFps = false;
                 PowerSettings.ResetToDefaults();
             });
         }
@@ -388,6 +397,7 @@ namespace PainterIO.Runtime
             miniMapSize.Invalidate();
             groundPicture.Invalidate();
             skillTreeShowLocked.Invalidate();
+            showFps.Invalidate();
             cameraZoomMigrated = false;
             volumesMigrated = false;
             mutedMusic = mutedSfx = -1f;

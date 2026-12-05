@@ -1,9 +1,9 @@
-// Full screen backdrop of the country screen while the sky of the Europe map is in view (EuropeMapView.AttachBackdrop
+// Full screen backdrop of the country screen while the sky of the Europe globe is in view (EuropeMapView.AttachBackdrop
 // gives this material to EuropeScreen's "Ocean" Image, and takes it away when no sky is in view: the Image is then the
 // flat ocean color of the default UI material). A canvas Image shader: the vertices are in canvas space (as UI/Default
 // and RectMask2D assume), _Picture maps them to the picture coordinates of the map viewport (-1..1 across it, beyond it
 // outside), and the shared EuropeSkyColor (EuropeSkyCommon.hlsl) continues the map's sky over the whole screen: the
-// ocean color under the horizon, the same atmosphere and stars above it, lined up with the map picture. The color of the
+// ocean color where the ray meets the globe, the same limb glow and stars elsewhere, lined up with the map picture. The color of the
 // vertices is not used (the Image keeps its ocean color for the flat case); only their alpha, which carries the fade of
 // the screen's CanvasGroup.
 Shader "PainterIO/EuropeSkyBackdrop"
@@ -12,14 +12,14 @@ Shader "PainterIO/EuropeSkyBackdrop"
     {
         [PerRendererData] _MainTex ("Sprite (unused)", 2D) = "white" {}
         _Ground ("Ground color (clear color)", Color) = (0.098, 0.275, 0.376, 1)
-        _Origin ("Sea origin (world)", Vector) = (0, 1000, 0, 0)
+        _Origin ("Globe centre (world)", Vector) = (0, 1000, 0, 0)
         _CamPos ("Camera position (world)", Vector) = (0, 1100, 0, 0)
         _CamRight ("Camera right (world)", Vector) = (1, 0, 0, 0)
         _CamUp ("Camera up (world)", Vector) = (0, 0, 1, 0)
         _Forward ("Camera forward (world)", Vector) = (0, -1, 0, 0)
-        _View ("Half width, half height (map units), screen pixels in the half height, tilt", Vector) = (10, 10, 500, 40)
+        _View ("tan(half fov) x aspect, tan(half fov), screen pixels in the half height, unused", Vector) = (0.27, 0.27, 500, 0)
         _Picture ("Viewport in canvas space: centre xy, half size zw", Vector) = (0, 0, 1, 1)
-        _Radius ("Curvature radius", Float) = 110
+        _Radius ("Globe radius", Float) = 63.71
         _Overscan ("Quad size / view size (sky quad only)", Float) = 1
         [HideInInspector] _PIO_ShaderId ("id", Float) = 1
     }

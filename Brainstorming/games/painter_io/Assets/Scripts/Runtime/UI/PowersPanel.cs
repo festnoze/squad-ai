@@ -15,6 +15,8 @@
 // "Mélange de biomes" / "Biome mix" (SkillProgress.BiomeMixOn, off by default). While the skill tree is on, what it overrides
 // is shown greyed and does not react: the preset buttons and the rows of PowerSettings.OverriddenByTree (the biome powers, both
 // field bonuses, safe self-crossing and the lasso). The base rules, the round rows and the bot difficulty stay active.
+// A third option row, "Affichage du nombre d'images par seconde" / "Show frames per second" (SaveData.ShowFps, off by
+// default), is a pure display preference (FpsCounter): the Reset button and the presets leave it alone.
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -94,13 +96,16 @@ namespace PainterIO.Runtime
             scroll.decelerationRate = 0.135f;
             scroll.scrollSensitivity = WheelSensitivity;
 
-            // Rule v2.1: the two options of the page (skill tree mode, biome mix), the first things of the list.
+            // Rule v2.1: the options of the page (skill tree mode, biome mix, then the frames per second display), the first things of the list.
             float y = 0f;
             options.Add(new OptionRowView(Box("OptionTree", y, OptionRowView.Height), "power.option.tree.name", "power.option.tree.desc",
                                           () => SkillProgress.TreeOn, on => { SkillProgress.TreeOn = on; RefreshAll(); }));
             y += OptionRowView.Height + RowGap;
             options.Add(new OptionRowView(Box("OptionBiomeMix", y, OptionRowView.Height), "power.option.mix.name", "power.option.mix.desc",
                                           () => SkillProgress.BiomeMixOn, on => { SkillProgress.BiomeMixOn = on; RefreshAll(); }));
+            y += OptionRowView.Height + RowGap;
+            options.Add(new OptionRowView(Box("OptionFps", y, OptionRowView.Height), "power.option.fps.name", "power.option.fps.desc",
+                                          () => SaveData.ShowFps, on => { SaveData.ShowFps = on; RefreshAll(); }));
             y += OptionRowView.Height + RowGap;
 
             // Preset block (greyed while the skill tree is on: a preset only sets skill switches).
@@ -206,7 +211,7 @@ namespace PainterIO.Runtime
         /// <summary>The rows of the list, in table order (tests).</summary>
         internal IReadOnlyList<PowerRowView> Rows => rows;
 
-        /// <summary>The two option rows of the top of the list: 0 the skill tree, 1 the biome mix (tests).</summary>
+        /// <summary>The option rows of the top of the list: 0 the skill tree, 1 the biome mix, 2 the frames per second display (tests).</summary>
         internal IReadOnlyList<OptionRowView> Options => options;
 
         /// <summary>The scroll rect of the list (tests).</summary>
@@ -679,7 +684,7 @@ namespace PainterIO.Runtime
     /// <summary>
     /// Rule v2.1 (docs/skills/SKILLS_CONTRACT.md): one option row of the top of the skills page: a name, a one-line
     /// description and a switch. Not a PowerDef: the row reads and writes its option through the two delegates
-    /// (SkillProgress.TreeOn, SkillProgress.BiomeMixOn; both raise SaveData.Changed, which relabels the page).
+    /// (SkillProgress.TreeOn, SkillProgress.BiomeMixOn, SaveData.ShowFps; each raises SaveData.Changed, which relabels the page).
     /// </summary>
     public sealed class OptionRowView
     {

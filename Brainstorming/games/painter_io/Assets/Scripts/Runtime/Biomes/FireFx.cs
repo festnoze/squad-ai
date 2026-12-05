@@ -504,7 +504,7 @@ namespace PainterIO.Runtime
 
             // The rest of the fuse (from the front to the head), for the saved-return burn-out.
             Vector2 tip = s.RenderPos(p);
-            double lr = TrailCurve.RenderLength(ps, tip);
+            double lr = TrailCurve.RenderLength(ps, tip) - ThreadView.HeadGap(s, p, s.Sim.Config.HeadRadius);
             f.RestCount = 0;
             int rseg = -1;
             for (double sk = sr; sk < lr && f.RestCount < f.Rest.Length; sk += 0.6)

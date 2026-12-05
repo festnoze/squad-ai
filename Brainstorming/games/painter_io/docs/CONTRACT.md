@@ -1170,7 +1170,12 @@ Two field sources feed one composite:
   0.15 u, the sim trail stays exact), visible radius 0.17 u, a slight thinning just before the pearl, and a neck widened up
   to 2.2x only over the first 0.3 u from the exit point (field fusion with the puddle makes the rest of the junction).
   Elsewhere, wherever the thread is exposed, its visible half width stays within 0.03 u of TrailHalfWidth, so what visibly
-  touches is what cuts. The tip always ends at the interpolated head position.
+  touches is what cuts. The tip ends at the interpolated head position, except behind a see-through pawn
+  (2026-12-05, PearlView.SeeThroughPawn: the Air soap bubble with characters on): there the drawn thread ends
+  ThreadView.HeadGap = 0.75 x the ball radius (about 0.40 u) behind the head, walked back along the trail, the first
+  piece grows from nothing over 0.3 u, the tip thinning stays measured from the head, the trait shimmer and the fire fuse
+  stop at the same point, and the pearl's neck blob fades out while trailing, so the ground shows through the bubble.
+  Opaque pawns hide that area and keep the tip at the head. Rendering only: the sim trail is untouched.
 - Pearl (B2, PearlView): an analytic bead impostor (Bead graph) of visible radius HeadRadius (0.45), plus a FieldBlob neck
   (A = 1.0, visible radius 0.8 * HeadRadius) only to form the necks with its thread and puddle. Squash and stretch along
   velocity (up to 1.15 / 0.9), springy wobble on exit and turns. While trailing, the bead keeps its full round silhouette
@@ -1392,31 +1397,50 @@ with "OUI" (Application.Quit) and "NON".
   A confirmation of something that cannot be undone (reset, refund) never answers these keys, and nothing does while an
   ad is on screen. In play (no pause) the keys do nothing.
 - On the country screen the mouse wheel zooms the map while the cursor is over it (EuropeMapGestures.WheelSteps: 1.5 zoom
-  steps per notch, at most 3 notches per frame); a drag pans. Since 2026-12-02 the up and down arrows no longer zoom: they tilt the camera (`EuropeMapView.TiltBy`, 40 degrees per second, from the top view 0 to 65 degrees from the vertical, 40 when the map opens (35 before 2026-12-04); up = lower view), and the angle is shown at the bottom right of the map on non mobile platforms (`EuropeScreen.TiltText`).
-- Opening intro of the map (designer, 2026-12-04): each time the country screen is shown (`EuropeScreen.OnShow` calls
-  `EuropeMapView.PlayIntro` before the selection), the camera starts at the widest zoom a pinch or the wheel can reach
-  (`MaxZoomOutSize`, about 31 map units of half height on a 9:16 portrait screen) over the centre of the map with a tilt of
-  `IntroTilt` = 85 degrees (beyond the 65 of the keys: only the intro goes there), and in `IntroSeconds` = 1.5 s of unscaled
-  time reaches the arrival pose: the framing of the selection (or of the newly unlocked flags) at 40 degrees, exactly, as
-  the map arrived before. One smoothstep parameter drives the centre, the zoom (on its logarithm) and the tilt together;
-  the tilt label shows the angle as it changes. A tap, a drag, a pinch, the wheel, the tilt keys or the arrow buttons end
-  the intro at once on the arrival pose, then act as before. The flags of a reveal rise when the intro ends. Tests and
-  probes read `IntroPlaying` and call `FinishIntro` (or `HoldIntro(true)` to keep its first frame; EuropeShot's map plan
-  saves it as map_intro_start.png). The curved sea extends 80 map units around the land (50 before) so the grazing start
-  shows sea down to the bottom of the view.
-- Sky above the horizon (2026-12-04): the map camera is orthographic, so every point of the screen has a camera ray, the
-  ones outside the map viewport being the linear extension of the picture's. Each ray is traced against the curved sea
-  (the paraboloid of `SurfaceHeight`): rays that meet it keep `OceanBackground` (the clear color), rays above it get a pale
-  rim and a blue haze hugging the limb (by their clearance above it), fading upward into dark space with hashed static
-  stars (three sizes and brightness levels, sized in screen pixels, fixed on screen except for scrolling with the tilt).
+  steps per notch, at most 3 notches per frame); a drag turns the globe (since 2026-12-05, `EuropeMapView.Rotate`, with a
+  short fling on release; docs/europe/GLOBE.md). Since 2026-12-02 the up and down arrows no longer zoom: they tilt the camera (`EuropeMapView.TiltBy`, 40 degrees per second, from the top view 0 to 65 degrees from the vertical, 40 when the map opens (designer, 2026-12-05 evening; 50 earlier that day, 40 on 2026-12-04, 35 before); up = lower view), and the angle is shown at the bottom right of the screen on non mobile platforms (`EuropeScreen.TiltText`).
+- Full screen map (designer, 2026-12-05 evening): the map picture covers the whole screen (the "Map viewport" stretched
+  over the canvas, right above the "Ocean" backdrop); there is no middle window any more, so the countries show wherever
+  the globe does. "Europe", the progress and the difficulty (and the bonus stock line, which makes the card taller) sit in
+  a "Heading card" at the top, the same navy rounded card as the country card at the bottom. Both cards swallow taps and
+  drags (a listener-less Button each), so the map under them is never picked. The framings fill the space between the two
+  cards (`EuropeMapView.SetFramingArea`, fed by `EuropeScreen.MatchViewport` every frame): the camera axis is shifted to
+  the middle of that space by an off-centre projection (m12 of the projection matrix; the sky shaders read the same
+  shift in `_View.w`), and a footprint's north-south extent and margin are divided by the space's share of the height.
+- Globe (designer, 2026-12-05; replaces the curved local map of 2026-12-04/05, docs/europe/GLOBE.md): the map is a
+  sphere of the real Earth radius at the countries' scale (`EuropeMapView.GlobeRadius` = 6371 km x 0.01 = 63.71 map
+  units). The playable countries stand at their true place (their EPSG:3035 catalog coordinates turned back to latitude
+  and longitude by the exact ellipsoidal inverse, `EuropeGlobe.CatalogToGeo`), extruded radially by `LandHeight`; the
+  rest of the world (`WorldLand`, Resources/Europe/world_land.json) lies lower (`GreyLandHeight`) in neutral grey, never
+  selectable, without flags; without that file the globe shows Europe alone. The ocean is the sphere itself (the same
+  texture and tint, projected triplanar, with a pale haze toward the limb).
+- Opening intro of the map (designer, 2026-12-04; on the globe 2026-12-05): each time the country screen is shown
+  (`EuropeScreen.OnShow` calls `EuropeMapView.PlayIntro` before the selection), the camera starts at the widest zoom a
+  pinch or the wheel can reach (`MaxZoomOutSize`: the whole globe and its atmosphere in view for the viewport's aspect)
+  with `IntroTilt` = 0 (face on), centred 12 degrees south and 35 degrees west of the middle of the playable countries,
+  and in `IntroSeconds` = 3 s of unscaled time swoops to the arrival pose: the framing of the selection (or of the newly
+  unlocked flags) at 40 degrees, exactly. One smoothstep parameter drives the latitude and longitude, the zoom (on its
+  logarithm) and the tilt together; the tilt label shows the angle as it changes. A tap, a drag, a pinch, the wheel, the
+  tilt keys or the arrow buttons end the intro at once on the arrival pose, then act as before. The flags of a reveal rise
+  when the intro ends. Tests and probes read `IntroPlaying` and call `FinishIntro` (or `HoldIntro(true)` to keep its first
+  frame; EuropeShot's map plan saves it as map_intro_start.png).
+- Camera and gestures on the globe: a perspective camera (30 degree vertical field of view, north always up) looks at the
+  view centre (latitude, longitude) from `ViewSize` / tan(15 degrees), tilted from the local vertical; the tilt fades out
+  on the widest views (`EffectiveTilt`) so the planet is seen face on. A drag turns the globe so the grabbed point follows
+  the pointer (the latitude of the view centre stays within 80 degrees), with a short fling on release; selecting a
+  country turns the globe (eased, `FocusRate`) to bring it to the view centre at its framing.
+- Sky around the globe (2026-12-04, globe 2026-12-05): every point of the screen has a camera ray, the ones outside the
+  map viewport being the linear extension of the picture's. Each ray is traced against the ocean sphere: rays that meet it
+  keep `OceanBackground` (the clear color, under the ocean drawn over it), rays beside it get a pale rim and a blue haze
+  hugging the limb (by their clearance above it, a glow around the planet), fading outward into dark space with hashed
+  stars fixed in the world (three sizes and brightness levels, sized in screen pixels; they turn with the camera).
   The math lives in one include, `EuropeSkyCommon.hlsl`, used by two procedural shaders of Resources/Shaders:
   `EuropeSky.shader`, a quad child of the map camera (queue Background, no depth write) inside the map picture, and
   `EuropeSkyBackdrop.shader`, a canvas Image shader given to the screen's full screen "Ocean" backdrop
   (`EuropeMapView.AttachBackdrop`; ZTest [unity_GUIZTestMode], no depth write, vertex color ignored except its alpha, the
-  screen's fade), so the horizon, the haze and the stars run on across the viewport's edges behind the whole UI. Each one is
-  drawn only while a corner of its area looks above the horizon (`SkyVisible`, `BackdropSkyVisible`); otherwise the quad
-  is off and the backdrop's material is reset to the default UI material, the flat ocean image of before. Never at the 40
-  degree arrival framing nor anywhere the 40 degree camera can be zoomed or panned to, so the arrival screen is unchanged.
+  screen's fade), so the limb glow and the stars run on across the viewport's edges behind the whole UI. Each one is
+  drawn only while a corner of its area looks past the globe (`SkyVisible`, `BackdropSkyVisible`); otherwise the quad
+  is off and the backdrop's material is reset to the default UI material, the flat ocean image of before.
   Both draw linear colors through the same final UI pass (the picture through its sRGB render texture and the RawImage), so
   they match; captures: `europe_intro_start.png` (the picture) and `europe_intro_screen.png` (the whole screen).
 - On the skill tree a node shows the name of its skill after 0.5 s under the pointer (SKILLS_CONTRACT section 7).
@@ -1425,28 +1449,104 @@ with "OUI" (Application.Quit) and "NON".
 The free ground of a round (what no domain covers) can be a repeatable picture instead of the biome's procedural ground.
 The pictures are the textures of Assets/Resources/Backgrounds (1024 x 1024 tiles, copied from ArtHandoff/Backgrounds):
 View/GroundPictures.cs scans that folder once, at its first use (Resources.LoadAll to read the names, unloaded at once),
-so adding a picture to the game is dropping a repeatable PNG in the folder, without any code change. A picture can have
-settings in GroundPictures.Known (translated name, side of a tile in world units, brightness); a file not listed there
-takes the defaults (16 units, brightness 1) and is named after its file.
-A picture that is not a tile yet goes through `tools/backgrounds/make_tile.py <source> <tile> [--blend N]`: it resizes to
-1024 x 1024 and, with `--blend`, cross fades N source pixels of the opposite edges (local contrast kept) so a concept
-picture repeats; it prints a seam score before and after (under about 3 the wrapped edge is not a line). Made that way on
-2026-12-04: `circuit-frost-tile` (from `circuit3.png`, already repeatable, resize only; "Circuit givré" / "Frosted
-circuit", 18 units), `sandstone-tile` and `frost-tile` (from `sandstone-concept.png` and `frost-concept.png`, `--blend
-160`; "Sable minéral" / "Mineral sand" and "Givre" / "Frost", 16 units).
-Removed from the folder the same day (designer's choice; the tiles stay in ArtHandoff/Backgrounds, a save that held one
+so adding a picture to the game is dropping a repeatable PNG in the folder, without any code change.
+**No code per picture (since 2026-12-05, designer's rule).** The folder alone decides what the game offers: adding,
+removing or renaming a file never needs a code or test change. No picture has settings of its own: every tile covers
+GroundPictures.TileUnits (16) world units and is drawn as painted (brightness 1); a picture that must be darker or denser
+is changed in the PNG itself (the former dimming of Tôle antidérapante v2 (x0.8), Tapis tissé v2, Lin and Lin v2 (x0.85)
+was baked into their pixels, in linear light, that day; the former per-picture scales of 12 to 20 units were dropped). A
+stored choice whose file left the folder (removed or renamed) gives Random. The code names no picture at all: the Auto
+choice (each biome with its own picture, GroundPictures.BiomePicture) was removed the same day at the designer's request,
+leaving Random (default), Classic (each biome's procedural ground) and the pictures; a stored "auto" gives Random. The
+tests check rules on whatever the folder holds, never a list of names (GroundPictureShotTests shoots every picture of the
+folder, picture i under biome i % 5).
+
+**Names (since 2026-12-05).** The name shown in the Options comes from the file name, which holds both languages:
+`Nom français (English name).png` (GroundPictures.LabelOf). French shows the part before the last " (", English the part
+inside the parentheses; a file without that form (or with an empty part) shows its whole name in both languages. French
+names keep their accents and capital first letter (`Mosaïque hexagonale (Hexagonal mosaic).png`). File names are NFC
+UTF-8 strings (GroundPicturesTests checks it), so a name compares equal on every platform. The variants of one material are named "X", "X v2" and
+"X raccord" / "Y", "Y v2", "Y seamless" so the source of each stays traceable. There are no `Strings` keys per picture any
+more (only `ground.random` and `ground.classic`).
+**Order.** The Options list Random, Classic, then the pictures in the alphabetical order of the label of the current
+language, ignoring case and accents (GroundPictures.MenuOrder / SortForMenu / SortKey: a fixed folding table, not the
+culture's collation, ties broken by file name). The random draw uses GroundPictures.Entries, sorted by file name
+(ordinal), which does not depend on the language.
+**Drop-down (since 2026-12-05, UI/GroundPicker.cs).** The "Fond de carte" button shows the current choice; a tap opens a
+drop-down list of every choice in that order (Entries.Count + 2 rows, labels from GroundPictures.Label, rebuilt at every
+opening and when the language changes while it is open) over the whole Options screen: a light navy backdrop covers the
+panel, the list sits under the button when it fits in the safe area, else above it, else as high as the safe area allows,
+scaled like the panel, at most 9.5 rows (104 reference px each, thumb sized) and never taller than the safe area. The
+current choice is highlighted (light row, navy text, like a selected segment) and scrolled to the middle of the view.
+Tapping a row stores it (SaveData.GroundPicture, through GroundPictures.Canonical), relabels the button and closes the
+list. A tap outside the list (the backdrop, also over the panel's Close button), Escape or the Android back
+(UiRoot.HandleBack, before the reset confirmation and the panel), Enter, opening the reset confirmation or the panel
+closing close it without change. Scrolling: a ScrollRect (viewport with a RectMask2D and a transparent hit image,
+elastic, inertia for the finger flick, mouse wheel at the Powers page's 60 units per notch) and a uGUI Scrollbar always
+shown on the right: a thin grip that the mouse drags (44 px hit area for a 12 px drawn grip), a position indicator on a
+phone. A drag that starts on a row scrolls and never picks it (the row Button has no drag handler: the event system gives
+the drag to the ScrollRect and cancels the click). A Button without listener on the list itself swallows the taps between
+the rows so they never reach the backdrop. GroundPictures.Next (Random, Classic, the pictures, around) is kept for the
+tests; the button no longer calls it.
+**Former names.** The ten pictures of before 2026-12-05 were renamed with their metas (guids kept):
+`brushed-metal-horizontal-tile` = Acier brossé (Brushed steel), `cells-tile` = Cellules (Cells), `circuit-frost-tile` =
+Circuit givré (Frosted circuit), `circuit-gold-tile` = Circuit doré (Gold circuit), `clouds-light-tile` = Nuages clairs
+(Light clouds), `clouds-tile` = Nuages (Clouds), `embers-warm-tile` = Braises chaudes (Warm embers), `frost-tile` = Givre
+(Frost), `sandstone-tile` = Sable minéral (Mineral sand), `water-ripples-tile` = Eau turquoise (Turquoise water).
+Until later that day GroundPictures.Renamed mapped them to their new names; it was removed with the rule above, so a
+save that holds a former name gives Random.
+
+**Making a tile.** A picture that is not a tile yet goes through `tools/backgrounds/make_tile.py <source> <tile>
+[--crop W H [X Y]] [--blend N | --blend PX,PY] [--find-band MIN MAX] [--heal-centre REACH]` (documented in its header): it resizes to 1024 x 1024;
+`--blend` cross fades N source pixels of the opposite edges (local contrast kept) so a stochastic concept picture (stone,
+moss, cork) repeats; for a structured pattern (tiles, tread plate, setts) `--find-band` picks, per axis, the band that
+fades the pattern over itself one or more modules further (in phase, no ghosting); `--crop` keeps a rectangle first (for
+example whole plank rows). It prints a seam score before and after (under about 3 the wrapped edge is not a line; a low
+score does not prove a structured pattern lines up: look at a 2 x 2 tiling). Made that way on 2026-12-04: Circuit givré
+(from `circuit3.png`, resize only, 18 units), Sable minéral and Givre (from `sandstone-concept.png` and `frost-concept.png`,
+`--blend 160`, 16 units).
+**Adding a picture.** Make the tile, name it `Nom français (English name).png`, put it in Assets/Resources/Backgrounds, then
+(after the picture, never before: a meta without its asset is deleted by the editor) its `.meta` as a copy of another
+tile's meta with a fresh 32 hex guid. Nothing else (no code, no test).
+**The 27 pictures of 2026-12-05** (from ArtHandoff/Backgrounds; units 16 and brightness 1 unless said):
+- Concepts, `--blend 160`: Ardoise en relief (Embossed slate), Mousse de forêt (Forest moss), Calcaire à fossiles (Fossil
+  limestone), Basalte volcanique (Volcanic basalt).
+- Tôle antidérapante (Tread plate), `materiau-metal-antiderapant`: v1 and v2 `--find-band 40 230` (bands 97 / 100, in
+  phase), raccord resize only; 12 units, brightness 0.8. The raccord shows a row of kinked lugs on its top/bottom seam.
+- Tapis tissé (Woven carpet), `materiau-tapis-tisse`, v1 and v2 `--blend 48`; brightness 0.85.
+- Carrelage (Tiles), `materiau-carrelage`, v1, v2, raccord: resize only (exactly 16 x 16 tiles in the source); 20 units.
+- Pavés (Cobblestones), `materiau-paves`: v1 (round cobbles) `--blend 48`; v2 (rows of setts) `--find-band 40 230`;
+  raccord resize only; v2 and raccord 12 units.
+- Mosaïque hexagonale (Hexagonal mosaic), `materiau-mosaique-hexagonale`, v1 and v2 resize only; 18 units.
+- Planches de bois (Wood planks), `materiau-bois`: v1 `--crop 1254 1110 0 93 --blend 144,0`, v2 `--crop 1156 1108 0 92
+  --blend 48,0` (whole plank rows, fade along the grain only); 14 units.
+- Lin (Linen), `materiau-lin`, v1 and v2 resize only (already repeat); brightness 0.85.
+- Dalles en ardoise (Slate flagstones), `materiau-dalles-ardoise`, v1 and v2 `--blend 48`.
+- Liège (Cork), `materiau-liege`, and Bronze martelé (Hammered bronze), `materiau-bronze-martele`, v1 and v2 `--blend 160`.
+37 pictures in the folder since then.
+**Later on 2026-12-05.** The designer removed eight variants from the folder (the sources stay in ArtHandoff/Backgrounds): Tôle antidérapante (v1) and raccord, Tapis tissé (v1), Carrelage v2 and raccord,
+Planches de bois (v1), Liège v2, Bronze martelé v2. Seven landscapes were added (units 16, brightness 1): Canopée et
+clairières (Canopy and clearings) from `canopee-clairieres-finale` (resize only), and six pictures their painter had made
+repeatable with a half-picture roll, which leaves a faint step of tone along the middle column and row; they are made
+with `--heal-centre 120` (the step becomes a smooth ramp of 120 source pixels on each side, the detail is untouched; the
+script prints a middle line score, under about 4 there is no line): Nuages et ciel clair (Clouds and clear sky) from
+`nuages-ciel-clair-raccord`, Forêt de sapins sombre (Dark fir forest) from `sapins-sombres-raccord`, Désert et dunes
+(Desert and dunes) from `desert-dunes-raccord`, Glacier (Glacier) from `glacier-raccord`, Montagne rocheuse (Rocky
+mountain) from `montagne-rocheuse-raccord`, Montagnes alpines aux arêtes grises (Alpine mountains with grey ridges) from
+`alpes-aretes-raccord`. 36 pictures in the folder since then.
+**Earlier, on 2026-12-04.** Removed from the folder (designer's choice; the tiles stay in ArtHandoff/Backgrounds, a save that held one
 gives Random): `brushed-metal-light-tile`, `copper-hex-tile`, `electronics-tile`, `embers-tile`, with their `Known` entries
 and strings. Ten pictures in the folder since then.
 Also on 2026-12-04 the picture of `circuit-gold-tile` was replaced (same file name, meta, `Known` entry and Auto role in
 Électricité, so stored choices keep working) by a sparser, darker, asymmetric circuit made from
 `ArtHandoff/Backgrounds/circuit-gold-reseau-asymetrique.png` (already repeatable, resize only; the tile is also kept as
 `circuit-gold-reseau-asymetrique-tile.png`). The former mirrored picture stays as `ArtHandoff/Backgrounds/circuit-gold-tile.png`.
-The option "Fond de carte" of the Options (SaveData.GroundPicture, a name; a button steps through the choices) is: Random,
+The option "Fond de carte" of the Options (SaveData.GroundPicture, a name; a button opens a drop-down list of the choices) is: Random,
 the default (LiquidRenderer draws another picture of the folder at every session start, never the same twice in a row:
-GroundPictures.PickRandom), Auto (since 2026-12-04: water-ripples in Liquide, embers-warm in Feu, circuit-gold in Électricité,
-clouds in Air, cells in Virus; Feu had embers and Électricité electronics until those two tiles left the folder, Liquide
-had clouds before 2026-12-03, section 39.7: GroundPictures.BiomePicture), Classic (no picture, the procedural grounds of sections 12 and 25) or one picture for every
-biome, by file name (a stored picture that left the folder gives Random). LiquidRenderer loads the one picture in use and
+GroundPictures.PickRandom), Classic (no picture, the procedural grounds of sections 12 and 25) or one picture for every
+biome, by file name (a stored picture that left the folder gives Random). Until 2026-12-05 there was also Auto (each biome
+with its own picture, GroundPictures.BiomePicture); it was removed that day, a stored "auto" gives Random.
+LiquidRenderer loads the one picture in use and
 publishes _PIO_GroundTex and _PIO_GroundTexParams; every composite (five since 2026-12-03) reads it through PIO_GroundPicture
 (CountryDistance.hlsl), world mapped, mip level from the pixel size. Each composite keeps what it draws over its ground:
 rim shadow and frame of the arena, shadows of the liquid, glow of the fires and ash, hex traces of the circuit only where
@@ -1469,8 +1569,8 @@ a domain lights them, shadow and tint of the banks of mist (Air), glow of the ti
   the hand when interactable); a Button without transition is a surface (dialog blockers, tap-outside backdrops) and
   shows the arrow; a backdrop Button that keeps a transition carries `UiCursorHint(Arrow, Arrow)` (Options reset dialog,
   skills page explanation); a control that must not reveal itself carries one too (the hidden reset tap target of the
-  country screen). A map that pans carries `UiCursorHint(Pan, PanGrab)` on its drag area (country screen map image;
-  skill tree viewport).
+  country screen). A map that is dragged carries `UiCursorHint(Pan, PanGrab)` on its drag area (country screen globe
+  image, which turns; skill tree viewport, which pans).
 - Play: the cursor system only reads (no raycast blocking, no Selectable change, no event taken); over the field the
   system arrow stays, over the HUD buttons (pause, leaderboard) the hand shows.
 - Reset to the system arrow when the application loses the focus, when the driver is disabled or destroyed, and when
@@ -2596,6 +2696,18 @@ docs/powers_api.md. Report: docs/powers_core.json.
   switch, the country size row and the trait matrix (`TraitMatrixPanel`, deleted). Two layouts were possible (list under the cards, or a
   page behind a button); the menu has no room under the cards (the cards, swatches, JOUER and the buttons fill the 1920 design height), so
   the page behind a button was chosen.
+- Frames per second display (2026-12-05): a third option row of the Admin page, under "Skill tree" and "Biome mix",
+  "Affichage du nombre d'images par seconde" / "Show frames per second" (`power.option.fps.name` / `.desc`), off by default.
+  Saved as `SaveData.ShowFps` (PlayerPrefs key `pio.ShowFps`, outside the `pio.Pw.*` power storage): a pure display preference,
+  never part of a preset, of the page's Reset (`PowerSettings.ResetToDefaults`), of `ResolvedPowers` or of any round
+  fingerprint; only the Options "Reset all" (`SaveData.ResetOptionsAndPowers`) turns it back off. While it is on, `FpsCounter`
+  (`UI/FpsCounter.cs`, its own overlay canvas at `UiRoot.FpsOrder` 1000, above every screen and the simulated ad) shows at the
+  top left of the safe area, in every state, "60 FPS" / "60 i/s" (`fps.value`) and below it "min 41" (`fps.min`). Measure
+  (`FpsMeter`): `Time.unscaledDeltaTime` (real time, independent of `timeScale` and of the 0.1 s clamp of the UI's dt), whole
+  frames counted over a 0.5 s real-time window, average = frames / summed time (not 1 / deltaTime, not an exponential average);
+  "min" is the rate of the longest frame of the same window; a frame of 5 s or more (app resumed) is dropped. The texts change at
+  most twice a second, only when a shown integer changes, from per-language cached strings. No raycast target, and its
+  CanvasGroup never blocks raycasts.
 
 ## 36. Bonus level (rule v2.7, reworked on 2026-12-03 after the designer's playtest)
 
@@ -3033,7 +3145,9 @@ The colors, sizes, speeds and levels below are what the code holds; the looks ar
 
 - Files: `Resources/BiomeCharacters/Air/Body.png`, `Air/Face.png`, `Virus/Body.png`, `Virus/Face.png` (what `PearlView`
   loads as `BiomeCharacters/<Name>/Body` and `/Face`). The two faces are byte copies of the Electric face. The bodies
-  (1254 x 1254) come from `ArtHandoff/NouveauxBiomes/<Name>/Body.png`, cleaned: the detached cut-out halo (alpha 1 to
+  (1254 x 1254; since 2026-12-05 the Air body is a byte copy of `ArtHandoff/NouveauxBiomes/Air/Body-translucide.png`, the
+  same bubble with a translucent heart, alpha about 85 of 255 in its middle, not cleaned: designer request, what follows
+  describes the Virus body and the Air body it replaced) come from `ArtHandoff/NouveauxBiomes/<Name>/Body.png`, cleaned: the detached cut-out halo (alpha 1 to
   23, separated from the silhouette by a 1 px gap) and the specks around the virus spikes were removed, the opaque art
   is unchanged, the soft edge pixels take the color of their opaque neighbours and transparent pixels the color of the
   nearest kept pixel up to 8 px (no halo color pulled in by bilinear sampling). The full illustrations `Air.png` and
@@ -3060,6 +3174,14 @@ The colors, sizes, speeds and levels below are what the code holds; the looks ar
   blue heart of the bubble and leaves its pink and yellow reflections alone; Virus's 180 degree window turns the whole
   image. Accepted weak cells (brightness rules, not base colors): Air on saffron turns mustard brown, Virus on teal is a
   very dark green-blue.
+- Air keeps its picture (designer request 2026-12-05, supersedes the Air part of the line above): the soap bubble is
+  drawn as its original `Body.png` for every color, the human's and the rivals'. `CharacterRecolor.AlwaysOriginal` is
+  true for Air only and `KeepsOriginal(Air, any index)` returns true, so `ParamsFor` gives `recolor` 0 for every palette
+  index; `CharacterRecolor.FallbackTint` (the old tint used by `PearlView` when the shader is missing: white for palette
+  index 0, else white 55 % of the way to the player's color) is white for Air. The face is drawn as before. Air's
+  `SourceHueDeg`, `WindowDeg` and `BrightSide` entries stay in the tables but no longer change the picture. Liquid, Fire,
+  Electric and Virus are unchanged. Every Air player therefore shows the same bubble; the domain and trail colors tell
+  them apart.
 - Outline: `HasOutline` stays Liquid only; both new bodies carry their own bright rim.
 
 ### 39.6 Menu (15.2, 26.4)
@@ -3096,7 +3218,8 @@ The colors, sizes, speeds and levels below are what the code holds; the looks ar
 ### 39.7 Ground pictures (15.9)
 
 - `GroundPictures.BiomePicture` in BiomeId order: `water-ripples-tile`, `embers-tile`, `electronics-tile`,
-  `clouds-tile`, `cells-tile` (Liquid had `clouds-tile` before).
+  `clouds-tile`, `cells-tile` (Liquid had `clouds-tile` before). Files renamed on 2026-12-05 and Fire / Electric pictures
+  changed on 2026-12-04: the current list is in 15.9.
 - New `Resources/Backgrounds/cells-tile.png`: 1024 x 1024, seamless, generated (toroidal Voronoi cells with a periodic
   warp): soft rounded cells with dark gaps, a faint membrane ring and a plum / violet tint per cell, mean sRGB about
   (21, 12, 26), low contrast, darker than `embers-tile`. `Known` entry: key `ground.cells` ("Cellules" / "Cells"),

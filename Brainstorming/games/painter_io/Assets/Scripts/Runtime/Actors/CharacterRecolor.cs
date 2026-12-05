@@ -11,12 +11,16 @@
 // 2026-12-02: the Liquid body also gets a shader outline (OutlineFor, below).
 // 2026-12-03 (docs/NEW_BIOMES_AIR_VIRUS.md section 3, board ArtHandoff/NouveauxBiomes/planche-rotation-couleurs.png):
 // - Air (a blue soap bubble, source 215, window 50) keeps the original image for teal (1); only the blue heart rotates,
-//   the pink and yellow iridescent reflections lie outside the window and stay.
+//   the pink and yellow iridescent reflections lie outside the window and stay. (Superseded on 2026-12-05, below.)
 // - Virus (violet / magenta, source 315, window 180) keeps the original image for violet (3); the whole image rotates.
 // - The direction rule above assumes the bright side of the image is on the positive side of its source hue (true for the
 //   red and yellow images). BrightSide gives that side per image (the bubble's is the negative one, toward cyan) and is
 //   multiplied into the direction. It is a fixed table, not derived from the source hue: a derivation from the luminance
 //   of the hue gives the wrong sign for the virus at 315.
+// 2026-12-05 (designer request): the Air bubble is no longer recolored. It keeps its original image for every palette
+// index, the human's color and the rivals' alike (AlwaysOriginal, folded into KeepsOriginal so ParamsFor, PearlView and
+// its fallback tint all follow it); the face is drawn as before. Its SourceHueDeg, WindowDeg and BrightSide entries stay
+// in the tables but no longer change the picture. The four other characters are unchanged.
 using UnityEngine;
 
 namespace PainterIO.Runtime
@@ -35,13 +39,19 @@ namespace PainterIO.Runtime
         /// </summary>
         public static readonly float[] BrightSide = { 1f, 1f, 1f, -1f, 1f };
 
+        /// <summary>
+        /// True for the characters drawn as their original image whatever the player's color: no hue rotation, no tint
+        /// (Air, designer request 2026-12-05).
+        /// </summary>
+        public static bool AlwaysOriginal(BiomeId biome) => biome == BiomeId.Air;
+
         /// <summary>True when this character keeps its original image for this palette index (0 Coral, 1 Teal, 2 Saffron, 3 Violet).</summary>
         public static bool KeepsOriginal(BiomeId biome, int colorIndex)
         {
+            if (AlwaysOriginal(biome)) return true;
             switch (biome)
             {
                 case BiomeId.Electric: return colorIndex == 1 || colorIndex == 2;
-                case BiomeId.Air: return colorIndex == 1;
                 case BiomeId.Virus: return colorIndex == 3;
                 default: return colorIndex == 0;
             }
@@ -62,6 +72,15 @@ namespace PainterIO.Runtime
             float side = b < BrightSide.Length ? BrightSide[b] : 1f;
             hues = new Vector4(SourceHueDeg[b] / 360f, target, WindowDeg[b] / 360f, (mirror ? -1f : 1f) * side);
             shade = new Vector4(yellow ? 0.5f : 1f, red ? 0.3f : 1f, yellow ? 0f : 1f, 0f);
+        }
+
+        /// <summary>
+        /// The sprite tint used instead of the recolor when the shader is missing (sRGB): white for palette index 0 and for
+        /// the characters that always keep their image (AlwaysOriginal), else white 55 % of the way to the player's color.
+        /// </summary>
+        public static Color FallbackTint(BiomeId biome, int colorIndex, Color playerColor)
+        {
+            return colorIndex == 0 || AlwaysOriginal(biome) ? Color.white : Color.Lerp(Color.white, playerColor, .55f);
         }
 
         // ------------------------------------------------------------------------------------------------------------

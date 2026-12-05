@@ -41,6 +41,8 @@ namespace PainterIO.Runtime
         public const int OptionsOrder = 40;
         public const int PauseOrder = 50;
         public const int QuitOrder = 60;
+        /// <summary>The frames per second label (FpsCounter): above every screen and the simulated ad (500).</summary>
+        public const int FpsOrder = 1000;
 
         /// <summary>The live UiRoot (null before GameDirector.Awake built it, or after it was destroyed).</summary>
         public static UiRoot Instance { get; private set; }
@@ -82,6 +84,8 @@ namespace PainterIO.Runtime
         public BonusLevelHud BonusHud { get; private set; }
         /// <summary>Rule v2.6: the summary shown in the Results state of a bonus level.</summary>
         public BonusSummaryScreen BonusSummary { get; private set; }
+        /// <summary>The frames per second label of the Admin option SaveData.ShowFps (every state, on top of everything).</summary>
+        public FpsCounter Fps { get; private set; }
 
         /// <summary>
         /// Dev aid for screenshots: "-uidemo options,powers,quit,pause,board,hint,selfcross" forces those screens visible (visual only: the pause
@@ -129,6 +133,7 @@ namespace PainterIO.Runtime
             ui.Build("Powers", () => ui.Powers = new PowersPanel(ui));
             ui.Build("Pause", () => ui.Pause = new PausePanel(ui));
             ui.Build("Quit", () => ui.Quit = new QuitPanel(ui));
+            ui.Build("Fps", () => ui.Fps = new FpsCounter(ui));
             if (d != null)
             {
                 d.SessionStarted += ui.OnSessionStarted;
@@ -159,7 +164,8 @@ namespace PainterIO.Runtime
         // Public API.
 
         /// <summary>
-        /// Escape / Android back in Menu: closes Options if open, else toggles the "Quitter ?" panel. Deduplicated per
+        /// Escape / Android back in Menu: closes Options if open (first its ground list or its reset
+        /// confirmation), else toggles the "Quitter ?" panel. Deduplicated per
         /// frame (UiRoot's own Escape handling and SteeringInput may both call it). Returns false outside Menu.
         /// </summary>
         public bool HandleBack()
@@ -179,6 +185,8 @@ namespace PainterIO.Runtime
                 // Rule v2.11: Escape first closes the hidden bonus level list of the country screen.
                 if (europe == null || !europe.HandleBack()) CloseEurope();
             }
+            // The ground picture drop-down list closes first (without change), then the reset confirmation, then Options.
+            else if (optionsOpen && Settings != null && Settings.GroundListOpen) Settings.CloseGroundList();
             else if (optionsOpen && Settings != null && Settings.ResetConfirmationOpen) Settings.CancelReset();
             else if (optionsOpen) CloseOptions();
             else if (quitOpen) HideQuitPanel();
@@ -669,6 +677,7 @@ namespace PainterIO.Runtime
             Show(Powers, st == GameState.Menu && powersOpen, instant);
             Show(Pause, st == GameState.Playing && (paused || DemoShows("pause")), instant);
             Show(Quit, st == GameState.Menu && quitOpen, instant);
+            Show(Fps, SaveData.ShowFps, instant);   // a display option: every state, whatever else is open
             if (Menu != null) Menu.SetInteractable(!optionsOpen && !quitOpen && !europeOpen && !powersOpen && !skillTreeOpen);
         }
 

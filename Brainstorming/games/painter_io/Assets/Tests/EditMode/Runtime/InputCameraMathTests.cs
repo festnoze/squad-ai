@@ -329,6 +329,29 @@ namespace PainterIO.Tests
             finally { CameraRig.AutoZoomLimited = true; }
         }
 
+        [Test]
+        public void Camera_AutoZoomIsShownLowerOnWindowsOnly()
+        {
+            // Designer, 2026-12-05: on Windows the automatic view is 0.4 "x" wider (x1.5 shows as x1.1); a phone is unchanged.
+            Assert.AreEqual(-0.4f, CameraRig.AutoZoomDesktopOffset, 1e-6f);
+            Assert.AreEqual(-0.4f, CameraRig.AutoZoomOffsetFor(RuntimePlatform.WindowsPlayer), 1e-6f);
+            Assert.AreEqual(-0.4f, CameraRig.AutoZoomOffsetFor(RuntimePlatform.WindowsEditor), 1e-6f);
+            Assert.AreEqual(0f, CameraRig.AutoZoomOffsetFor(RuntimePlatform.Android), 1e-6f);
+            Assert.AreEqual(0f, CameraRig.AutoZoomOffsetFor(RuntimePlatform.IPhonePlayer), 1e-6f);
+            float? saved = CameraRig.AutoZoomOffsetOverride;
+            try
+            {
+                CameraRig.AutoZoomOffsetOverride = CameraRig.AutoZoomDesktopOffset;
+                Assert.AreEqual(1.1f, CameraRig.ShownAutoZoom(1.5f), 1e-6f);
+                Assert.AreEqual(1.6f, CameraRig.ShownAutoZoom(CameraRig.AutoZoomRest), 1e-6f);
+                Assert.AreEqual(1.0f, CameraRig.ShownAutoZoom(CameraRig.AutoZoomMin), 1e-6f);
+                Assert.AreEqual(SaveData.MinCameraZoom, CameraRig.ShownAutoZoom(SaveData.MinCameraZoom), 1e-6f, "never under the range of the Zoom option");
+                CameraRig.AutoZoomOffsetOverride = 0f;
+                Assert.AreEqual(1.5f, CameraRig.ShownAutoZoom(1.5f), 1e-6f, "a phone shows the automatic zoom as computed");
+            }
+            finally { CameraRig.AutoZoomOffsetOverride = saved; }
+        }
+
         // ------------------------------------------------------------------------------------------------------------
         // Contract 14: chase framing.
 

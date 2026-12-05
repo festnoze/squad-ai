@@ -110,7 +110,9 @@ namespace PainterIO.Tests
             yield return null;
             CameraRig rig = CameraRig.Current;
             Assert.AreEqual(2f, rig.AutomaticZoom, 0.01f);
-            Assert.AreEqual(CameraRig.MagnifiedViewScale(CameraRig.BaseOrthoSize(rig.Camera.aspect), 2f),
+            // 2026-12-05: the view shows the automatic zoom with the platform offset (x1.6 on Windows, x2 on a phone).
+            Assert.AreEqual(CameraRig.ShownAutoZoom(2f), rig.AutomaticZoomShown, 0.01f);
+            Assert.AreEqual(CameraRig.MagnifiedViewScale(CameraRig.BaseOrthoSize(rig.Camera.aspect), CameraRig.ShownAutoZoom(2f)),
                             rig.Camera.orthographicSize, 0.02f);
             Press(keyboard.downArrowKey);
             yield return null;

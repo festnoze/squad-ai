@@ -2,10 +2,12 @@
 
 ## Current map presentation
 
-The country data and playable outlines are unchanged. The map is rendered on a curved local globe surface, with a
-matching curved ocean; this is a regional approximation, not a full spherical Earth. Drag the map with the mouse or one
-finger, pinch with two fingers, and hold Up/Down on the keyboard to zoom. A tap selects a country; drags and pinches do
-not. The smaller Back button sits beside Play this country. Unlocked countries show their national flag; conquered
+The country data and playable outlines are unchanged. Since 2026-12-05 the map is a full globe of the real Earth radius
+(docs/europe/GLOBE.md): the playable countries stand at their true place, the rest of the world lies lower in grey and
+cannot be selected, the ocean is the sphere and the atmosphere glows around it against the stars. A drag with the mouse
+or one finger turns the globe (with a short fling on release), a pinch or the mouse wheel zooms from a close view out
+to the whole planet, and Up/Down on the keyboard tilt the camera. A tap selects a country; drags and pinches do not.
+Each opening starts with the whole planet in view and swoops down to the selected country. The smaller Back button sits beside Play this country. Unlocked countries show their national flag; conquered
 countries keep the same flag and gain a gold crown and a subtle gold glow at the pole's base. Locked countries have no
 flag. This presentation supersedes the older medal descriptions below.
 
@@ -88,7 +90,8 @@ The older automatic unlock and upgrade of powers at each conquest (`CampaignPowe
 | `Assets/Scripts/Core/Europe/EuropeGraph.cs` | Pure C#. Land adjacency from the exactly shared ring edges of `countries.json` (vertices compared at 1 m), shared border lengths, area-weighted centroids. Independent of input order. |
 | `Assets/Scripts/Core/Europe/EuropeProgression.cs` | Pure C#. `CountryProgress` (Locked, Unlocked, Won), the campaign state, `RecordWin`, `PickUnlocks`, `Reset`, `UnlockAll`, the pending reveal list, `ToData` / `FromData` (`EuropeProgressData`). |
 | `Assets/Scripts/Runtime/Game/EuropeProgress.cs` | Unity side: builds the graph once from `EuropeCatalog`, loads and saves the JSON under its own PlayerPrefs key, the win hook, the command line flags, the `Changed` event. |
-| `Assets/Scripts/Runtime/View/EuropeMapView.cs` | The 3D map: state tints, floating flags, medals, selection lift and ring, focus camera, reveal, close-up. |
+| `Assets/Scripts/Runtime/View/EuropeMapView.cs` | The 3D globe: state tints, floating flags, medals, selection lift and ring, orbit camera, rotation and fling, grey world land, reveal, intro, close-up. |
+| `Assets/Scripts/Runtime/View/EuropeGlobe.cs` | Globe math: exact inverse (and forward) EPSG:3035 projection, latitude and longitude onto the sphere. |
 | `Assets/Scripts/Runtime/UI/MenuScreen.cs` | JOUER opens the country screen (rule v1.7; no Pays button). |
 | `Assets/Scripts/Runtime/UI/ResultsScreen.cs` | PAYS SUIVANT (`GameDirector.ToCountryScreen`) and REJOUER (same country). |
 | `Assets/Scripts/Runtime/UI/EuropeScreen.cs` | The Pays screen: progress line, status line, locked hint, arrows that skip locked countries, "Jouer ce pays" gating, reveal on open, hidden reset. |

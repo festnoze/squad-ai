@@ -72,6 +72,7 @@ namespace PainterIO.Runtime
         private Vector2 hoverOrigin;
         private bool errorLogged;
         private readonly HashSet<Delegate> loggedSubscribers = new HashSet<Delegate>();
+        private readonly SlalomSteering slalom = new SlalomSteering();   // rule v2.15: the input of the slalom bonus level
 
         // ------------------------------------------------------------------------------------------------------------
         // Pure math (tested in EditMode).
@@ -197,6 +198,7 @@ namespace PainterIO.Runtime
             dragging = false;
             owner = SteeringDevice.None;
             hoverOrigin = CursorPosition();
+            slalom.Reset();
         }
 
         private void Update()
@@ -227,6 +229,18 @@ namespace PainterIO.Runtime
 
             GameSession session = director != null ? director.Session : null;
             bool steer = CanSteer(session);
+
+            // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 4): in the slalom the pawn's x follows a relative drag (touch or
+            // mouse) or the arrow keys (SlalomSteering); the stick, the hover, the zoom keys and the pinch do not apply.
+            if (SlalomSteering.Applies(session))
+            {
+                if (slalom.Process(session, steer, touchscreen, mouse, keyboard, MainCamera(), HitsSelectable, Time.unscaledDeltaTime))
+                {
+                    owner = slalom.Device;
+                    LastWrittenHeading = session.HumanController.Desired;
+                }
+                return;
+            }
 
             float dpi = Screen.dpi;
             float deadZone = InchesToPixels(DeadZoneInches, dpi);
@@ -422,7 +436,7 @@ namespace PainterIO.Runtime
         {
             if (!SaveData.AutoZoomOn) return;
             CameraRig rig = CameraRig.Current;
-            if (rig != null) SaveData.CameraZoom = rig.AutomaticZoom;
+            if (rig != null) SaveData.CameraZoom = rig.AutomaticZoomShown;   // the view on screen, desktop offset included
             SaveData.AutoZoomOn = false;
         }
 

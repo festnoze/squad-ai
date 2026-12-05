@@ -1,8 +1,9 @@
-// Rule v2.11 (docs/BONUS_LEVEL_PLAN.md 10.6): the hidden list of the bonus levels. On the country screen, typing the word
-// "bonus" on a keyboard, or holding the "Europe" title (UiHoldPress: the way in on a phone), opens this popup: one button
-// per bonus level game (the three of the rotation, then the three structures of the open field of rule v2.7), each of
-// which plays that level at once (GameDirector.StartBonusLevelOf). A design and test aid: nothing on screen points at it,
-// and the level played pays its coins like any forced level.
+// Rule v2.11 (docs/BONUS_LEVEL_PLAN.md 10.6), rule v2.15 (docs/BONUS_LEVELS_V3.md section 3): the hidden list of the bonus
+// levels. On the country screen, typing the word "bonus" on a keyboard, or holding the "Europe" title (UiHoldPress: the
+// way in on a phone), opens this popup: one button per game of the rotation (SLALOM, LABYRINTHE AU TRÉSOR,
+// CASSE-TIRELIRES) and nothing else (the open field and the loop level are retired), each of which plays that level at once
+// (GameDirector.StartBonusLevelOf). A design and test aid: nothing on screen points at it, and the level played pays its
+// coins like any forced level.
 // Built in code like every screen; closed by its FERMER button, a tap outside, or Escape (EuropeScreen.HandleBack).
 using System;
 using System.Collections.Generic;
@@ -32,12 +33,10 @@ namespace PainterIO.Runtime
             }
         }
 
-        /// <summary>The list, in display order: the rotation first, then the open field of rule v2.7.</summary>
+        /// <summary>The list, in display order: the three games of the rotation (BonusLevelRules.ModeOf), nothing else.</summary>
         public static readonly IReadOnlyList<Entry> Entries = new[]
         {
-            new Entry(BonusLevelMode.Runner), new Entry(BonusLevelMode.Maze), new Entry(BonusLevelMode.Loop),
-            new Entry(BonusLevelMode.Field, BonusLevelKind.Race), new Entry(BonusLevelMode.Field, BonusLevelKind.Hunt),
-            new Entry(BonusLevelMode.Field, BonusLevelKind.Mixed),
+            new Entry(BonusLevelMode.Runner), new Entry(BonusLevelMode.Maze), new Entry(BonusLevelMode.Piggy),
         };
 
         private readonly Action<Entry> onPlay;

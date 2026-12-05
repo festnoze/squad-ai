@@ -1,7 +1,7 @@
 // Renders the Europe map with a selected country to TestResults (europe_select_<code>.png, plus europe_select_FR_rising.png
 // taken during the rise), so the selection lift, its lit walls and its glowing contour can be checked without building
 // the player. Also europe_tilt_0.png, europe_tilt_65.png and europe_intro_start.png (the map picture on the first frame of
-// the opening intro: 85 degrees, widest zoom, atmosphere and stars); these use the map view alone, no campaign storage is
+// the opening intro: the whole globe face on, its atmosphere and the stars); these use the map view alone, no campaign storage is
 // read or written. europe_intro_screen.png is the whole country screen on that frame, UI included (the sky continued by
 // the full screen backdrop), with the campaign and the settings in test storage.
 using System.Collections;
@@ -53,7 +53,8 @@ public sealed class EuropeSelectShotTests
             Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.DefaultTilt));
             map.TiltBy(-1000f);
             Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.MinTilt));
-            Assert.That(camera.transform.forward.y, Is.EqualTo(-1f).Within(1e-4f), "tilt 0 looks straight down");
+            Vector3 down = (map.GlobeCenter - map.ViewCenter).normalized;
+            Assert.That(Vector3.Dot(camera.transform.forward, down), Is.EqualTo(1f).Within(1e-4f), "tilt 0 looks straight down at the globe");
             Save(camera, map.Display, "europe_tilt_0.png");
             map.TiltBy(1000f);
             Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.MaxTilt));
@@ -61,13 +62,13 @@ public sealed class EuropeSelectShotTests
             map.TiltBy(EuropeMapView.DefaultTilt - EuropeMapView.MaxTilt);
             Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.DefaultTilt).Within(1e-4f));
 
-            // The first frame of the opening intro (the country screen plays it at each opening): the grazing IntroTilt
-            // at the widest zoom, with the atmosphere and the stars above the horizon (europe_intro_start.png).
+            // The first frame of the opening intro (the country screen plays it at each opening): the whole globe face on
+            // (IntroTilt, widest zoom), with the atmosphere around its limb and the stars (europe_intro_start.png).
             map.PlayIntro();
             map.HoldIntro(true);
             Assert.That(map.Tilt, Is.EqualTo(EuropeMapView.IntroTilt));
             Assert.That(map.ViewSize, Is.EqualTo(map.MaxZoomOutSize).Within(1e-4f));
-            Assert.That(map.SkyVisible, Is.True, "the grazing start looks above the horizon");
+            Assert.That(map.SkyVisible, Is.True, "the whole globe in view: the corners look past it");
             Save(camera, map.Display, "europe_intro_start.png");
             map.FinishIntro();
             Assert.That(map.IntroPlaying, Is.False);
@@ -150,10 +151,13 @@ public sealed class EuropeSelectShotTests
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, "europe_intro_screen.png"), pixels.EncodeToPNG());
 
-            // Once the intro is over the backdrop is the flat ocean image of before.
+            // Once the intro is over the backdrop follows the arrival pose: the flat ocean image, or still the sky when
+            // the limb of the globe shows there.
             screen.FinishIntro();
-            Assert.That(map.BackdropSkyVisible, Is.False);
-            Assert.That(screen.Backdrop.material, Is.SameAs(screen.Backdrop.defaultMaterial));
+            if (map.BackdropSkyVisible)
+                Assert.That(screen.Backdrop.material.shader.name, Is.EqualTo(EuropeMapView.BackdropShaderName));
+            else
+                Assert.That(screen.Backdrop.material, Is.SameAs(screen.Backdrop.defaultMaterial));
         }
         finally
         {

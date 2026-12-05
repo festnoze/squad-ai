@@ -112,7 +112,7 @@ public sealed class BonusGroundShotTests
             SaveData.AutoZoomOn = false;
             SaveData.CameraZoom = 2f;
             SaveData.Biome = (int)BiomeId.Liquid;
-            SaveData.GroundPicture = GroundPictures.Auto;
+            SaveData.GroundPicture = GroundPictures.Classic;
             Palette.HumanColor = 0;   // coral: a fixed reference (memory only)
             GameDirector director = root.AddComponent<GameDirector>();
             director.SuppressAutoPause = true;

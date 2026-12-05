@@ -10,6 +10,8 @@
 // sideways headings (see "Face perspective" below; the up / down warp is unchanged).
 // 2026-12-03: five characters (Air: a soap bubble, Virus: a spiked virus, both with the Electric Face.png). Their square
 // bodies are drawn smaller (bodyScale) so their ball has the on-screen radius of the Liquid and Electric balls.
+// 2026-12-05: the see-through Air bubble (SeeThroughPawn) fades its neck blob out while trailing, so the ground shows
+// through it (the thread also stops short of it, ThreadView.HeadGap).
 using System;
 using PainterIO.Core;
 using UnityEngine;
@@ -68,6 +70,30 @@ namespace PainterIO.Runtime
         /// <summary>Sprite units per texture width of each body, by BiomeId.</summary>
         private static readonly float[] bodyScale = { 1f, 1f, 1f, ReferenceBall / AirBall, ReferenceBall / VirusBall };
 
+        /// <summary>The portrait is drawn at radius x PortraitScale sprite units per sprite unit.</summary>
+        private const float PortraitScale = 5.2f;
+
+        /// <summary>On-screen ball radius of a character over its pearl radius (ReferenceBall x PortraitScale, about 1.17).</summary>
+        public const float BallRadiusFactor = ReferenceBall * PortraitScale;
+
+        /// <summary>
+        /// With a see-through body the neck blob fades out as the head leaves its puddle (scaled by 1 - Smooth(L_render /
+        /// ball radius)) and comes back over NeckFadeSeconds once home, so no colour shows under the bubble's centre.
+        /// </summary>
+        public const float NeckFadeSeconds = 0.15f;
+
+        /// <summary>
+        /// True when the character drawn over this player's bead is see-through: the Air soap bubble, characters on, and
+        /// not a pawn the bonus level draws itself. The thread then ends ThreadView.HeadGap behind the head and the neck
+        /// blob fades out while trailing (designer request 2026-12-05). Opaque pawns hide the centre and are unchanged.
+        /// </summary>
+        public static bool SeeThroughPawn(GameSession session, int player)
+        {
+            if (session == null || !SaveData.CharactersOn || session.CharacterBiome(player) != BiomeId.Air) return false;
+            BonusLevelView levelView = session.IsBonusLevel ? session.LevelView : null;
+            return !(levelView != null && levelView.OwnPawn != null && levelView.OwnPawn(player));
+        }
+
         /// <summary>Sprite units per texture width of the body of this biome (1 for Liquid, Fire and Electric).</summary>
         public static float BodyScale(BiomeId biome)
         {
@@ -82,6 +108,7 @@ namespace PainterIO.Runtime
         private float lastHeading;
         private bool hasHeading;
         private float chaseClock;
+        private float neckFade = 1f;
 
         public PearlView(int player, Transform parent, Material blobMaterial)
         {
@@ -544,7 +571,10 @@ namespace PainterIO.Runtime
             // Rule v2.1 (biome mix): the character (portrait, face texture, face geometry, recolor rules) is the one of this
             // player's character biome; everything else of the round keeps the round's biome.
             BiomeId biome = ctx.Session != null ? ctx.Session.CharacterBiome(player) : BiomeTheme.Current.Id;
-            Texture2D faceTexture = SaveData.CharactersOn ? Face(biome) : null;
+            // Rule v2.15 (bonus piggy level): a pawn the level draws itself (BonusLevelView.OwnPawn) shows its bead only.
+            BonusLevelView levelView = ctx.Session != null && ctx.Session.IsBonusLevel ? ctx.Session.LevelView : null;
+            bool ownPawn = levelView != null && levelView.OwnPawn != null && levelView.OwnPawn(player);
+            Texture2D faceTexture = SaveData.CharactersOn && !ownPawn ? Face(biome) : null;
             Sprite sprite = faceTexture != null ? Portrait(biome) : null;
             portraitRenderer.sprite = sprite;
             portraitRenderer.enabled = sprite != null;
@@ -553,7 +583,7 @@ namespace PainterIO.Runtime
             {
                 portrait.transform.position = new Vector3(pos.x, pos.y, -0.02f);
                 portrait.transform.rotation = Quaternion.identity;
-                portrait.transform.localScale = Vector3.one * (radius * 5.2f);
+                portrait.transform.localScale = Vector3.one * (radius * PortraitScale);
                 if (recolorMaterial != null)
                 {
                     // Recolored in the shader; the eyes and mouth stay untinted.
@@ -563,14 +593,24 @@ namespace PainterIO.Runtime
                 }
                 else
                 {
-                    portraitRenderer.color = Palette.ColorIndexOf(player) == 0 ? Color.white : Color.Lerp(Color.white, Palette.ColorOf(player), .55f);
+                    // The old tint, without the shader (white for the characters that always keep their image).
+                    portraitRenderer.color = CharacterRecolor.FallbackTint(biome, Palette.ColorIndexOf(player), Palette.ColorOf(player));
                     UpdateFace(faceTexture, biome, dir, portraitRenderer.color);
                 }
             }
             else ctx.Pearls?.AddBead(pos, radius, dir, stretch, color, 1f, ShadowStrength, ctx.Lobes, HighlightBoost);
 
+            // See-through body (Air bubble): the neck blob fades out as the head leaves its puddle, back once home.
+            float neckTarget = 1f;
+            if (sprite != null && !p.Home && p.Trail.Count >= 2 && SeeThroughPawn(ctx.Session, player))
+            {
+                float away = (float)TrailCurve.RenderLength(p, pos);
+                neckTarget = Mathf.SmoothStep(1f, 0f, away / (BallRadiusFactor * radius));
+            }
+            neckFade = Mathf.Min(neckTarget, Mathf.MoveTowards(neckFade, neckTarget, ctx.Dt / NeckFadeSeconds));
             float neckAmplitude = 1f + 0.45f * pop + 0.6f * merge;
-            neck.Show(player, pos, radius * NeckRadiusFactor, neckAmplitude, stretch, heading);
+            if (neckFade > 0.01f) neck.Show(player, pos, radius * NeckRadiusFactor * neckFade, neckAmplitude, stretch, heading);
+            else neck.Hide();
 
             WasVisible = true;
             LastPosition = pos;

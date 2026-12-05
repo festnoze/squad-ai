@@ -27,7 +27,7 @@ attract match running behind the menu (ground, domains, characters, effects), th
 
 | Asset | File | State |
 |---|---|---|
-| Air body (no face, transparent) | [ArtHandoff/NouveauxBiomes/Air/Body.png](../ArtHandoff/NouveauxBiomes/Air/Body.png) | 1254 x 1254, retained |
+| Air body (no face, transparent) | [ArtHandoff/NouveauxBiomes/Air/Body.png](../ArtHandoff/NouveauxBiomes/Air/Body.png) | 1254 x 1254, retained until 2026-12-05; replaced in the game by `Body-translucide.png` of the same folder (same bubble, translucent heart, copied as is) |
 | Virus body (no face, transparent) | [ArtHandoff/NouveauxBiomes/Virus/Body.png](../ArtHandoff/NouveauxBiomes/Virus/Body.png) | 1254 x 1254, retained |
 | Air face | [ArtHandoff/NouveauxBiomes/Air/Face.png](../ArtHandoff/NouveauxBiomes/Air/Face.png) | 1536 x 1024, byte-identical to `Assets/Resources/BiomeCharacters/Electric/Face.png` |
 | Virus face | [ArtHandoff/NouveauxBiomes/Virus/Face.png](../ArtHandoff/NouveauxBiomes/Virus/Face.png) | same file as the Air face |

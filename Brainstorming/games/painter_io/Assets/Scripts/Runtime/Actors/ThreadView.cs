@@ -4,6 +4,9 @@
 // the first 0.3 u from the exit point, a slight thinning over the last 0.45 u before the pearl (inside HeadGrace, never
 // exposed), the tip at GameSession.RenderPos. After a cut (RetractionView) the thread is drawn on [0, s_cut - 0.25]
 // (pinched taper) and [RenderSparkS, L]. After a return the last mesh lingers as a ghost while the fill wave arrives.
+// 2026-12-05 (designer request): behind a see-through pawn (the Air soap bubble, PearlView.SeeThroughPawn) the drawn
+// thread ends HeadGap behind the head along the trail (0.75 x the ball radius, about 0.40 u), so the ground shows
+// through the bubble; the first piece grows from nothing over GrowLength. Opaque pawns keep the tip at RenderPos.
 using System;
 using System.Collections.Generic;
 using PainterIO.Core;
@@ -293,6 +296,13 @@ namespace PainterIO.Runtime
         public const float EvaporateMaxDelay = 0.12f;
         public const float EvaporateFieldFade = 0.1f;
         public const int MaxEvaporatingBeads = 2000;
+        /// <summary>
+        /// Behind a see-through pawn the drawn thread ends this fraction of the character's ball radius behind the head
+        /// (along the trail), so the ground shows through the bubble (designer request 2026-12-05).
+        /// </summary>
+        public const float SeeThroughGapFactor = 0.75f;
+        /// <summary>With a head gap, the first piece's radii grow from nothing over its first GrowLength (no pop).</summary>
+        public const float GrowLength = 0.3f;
 
         private static readonly int ChannelId = Shader.PropertyToID("_Channel");
         private static readonly int AmplitudeId = Shader.PropertyToID("_Amplitude");
@@ -445,7 +455,7 @@ namespace PainterIO.Runtime
                 return;
             }
             Vector2 tip = ctx.Session.RenderPos(player);
-            BuildPieces(builder, p, tip, ctx.Session.RenderSparkS(player));
+            BuildPieces(builder, p, tip, ctx.Session.RenderSparkS(player), HeadGap(ctx.Session, player, sim.Config.HeadRadius));
             if (builder.Vertices.Count == 0)
             {
                 live.Hide();
@@ -455,32 +465,50 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// Fills builder with the thread of a trailing player whose interpolated head is at tip: one piece [0, L_render]
-        /// without a spark; with a spark, [0, s_cut - 0.25] (neck, pinched taper) and [renderSparkS, L_render] (tip end).
-        /// Returns the number of pieces.
+        /// Arc length (world units) between the head and the drawn end of this player's thread: 0 for an opaque pawn (the
+        /// tip at RenderPos), SeeThroughGapFactor x the ball radius for a see-through one (PearlView.SeeThroughPawn).
+        /// Every view that draws along the thread up to the head uses it, so they end together.
         /// </summary>
-        public static int BuildPieces(StrokeBuilder builder, PlayerState p, Vector2 tip, double renderSparkS)
+        public static double HeadGap(GameSession session, int player, double headRadius)
+        {
+            return PearlView.SeeThroughPawn(session, player) ? SeeThroughGapFactor * PearlView.BallRadiusFactor * headRadius : 0.0;
+        }
+
+        /// <summary>
+        /// Fills builder with the thread of a trailing player whose interpolated head is at tip: one piece [0, E]
+        /// without a spark; with a spark, [0, min(s_cut - 0.25, E)] (neck, pinched taper) and [renderSparkS, E] (tip end),
+        /// where E = L_render - headGap (the drawn end, walked back along the trail; E = L_render and the tip exactly at
+        /// tip when headGap is 0). Returns the number of pieces.
+        /// </summary>
+        public static int BuildPieces(StrokeBuilder builder, PlayerState p, Vector2 tip, double renderSparkS, double headGap = 0.0)
         {
             builder.Begin();
             Trail trail = p.Trail;
             if (trail.Count < 2) return 0;
             double lr = TrailCurve.RenderLength(p, tip);
+            bool gap = headGap > 0.0;
+            double end = gap ? lr - headGap : lr;
             if (p.Spark == null)
             {
-                AddPiece(builder, trail, 0.0, lr, true, true, false, tip);
+                AddPiece(builder, trail, 0.0, end, lr, true, true, false, tip, gap);
             }
             else
             {
-                double upEnd = Math.Min(p.Spark.SCut - CutGap, lr);
-                if (upEnd > MinPiece) AddPiece(builder, trail, 0.0, upEnd, true, false, true, tip);
+                double upEnd = Math.Min(p.Spark.SCut - CutGap, end);
+                if (upEnd > MinPiece) AddPiece(builder, trail, 0.0, upEnd, upEnd, true, false, true, tip, false);
                 double sr = double.IsNaN(renderSparkS) ? p.Spark.S : renderSparkS;
-                if (lr - sr > MinPiece) AddPiece(builder, trail, Math.Max(0.0, sr), lr, false, true, false, tip);
+                if (end - sr > MinPiece) AddPiece(builder, trail, Math.Max(0.0, sr), end, lr, false, true, false, tip, false);
             }
             return builder.PieceCount;
         }
 
-        private static void AddPiece(StrokeBuilder builder, Trail trail, double sa, double sb, bool neck, bool tipEnd,
-                                     bool taperEnd, Vector2 tip)
+        /// <summary>
+        /// One piece [sa, sb]. headS is the head's arc length: the tip thinning is measured from it (so with a head gap it
+        /// stays hidden near the head instead of narrowing the visible end), and the last sample is tip only when sb
+        /// reaches it. grow scales the radii by Smooth(span / GrowLength) so a piece that just appears starts from nothing.
+        /// </summary>
+        private static void AddPiece(StrokeBuilder builder, Trail trail, double sa, double sb, double headS, bool neck,
+                                     bool tipEnd, bool taperEnd, Vector2 tip, bool grow)
         {
             double span = sb - sa;
             if (span < MinPiece) return;
@@ -488,12 +516,15 @@ namespace PainterIO.Runtime
             IReadOnlyList<double> arc = trail.Arc;
             int n = Math.Max(1, (int)Math.Ceiling(span / SampleSpacing));
             int segment = -1;
+            bool atHead = tipEnd && sb >= headS;
+            double profileEnd = tipEnd ? Math.Max(sb, headS) : sb;
+            float scale = grow ? Smooth((float)(span / GrowLength)) : 1f;
             builder.BeginPiece();
             for (int j = 0; j <= n; j++)
             {
                 double s = j == n ? sb : sa + span * j / n;
-                Vector2 c = j == n && tipEnd ? tip : TrailCurve.Evaluate(points, arc, s, ref segment);
-                builder.AddSample(c, RadiusAt(s, sa, sb, neck, tipEnd, taperEnd));
+                Vector2 c = j == n && atHead ? tip : TrailCurve.Evaluate(points, arc, s, ref segment);
+                builder.AddSample(c, RadiusAt(s, sa, profileEnd, neck, tipEnd, taperEnd) * scale);
             }
             builder.EndPiece();
         }

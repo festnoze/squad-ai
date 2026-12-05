@@ -2,9 +2,10 @@
 // EuropeProgress (docs/europe/PROGRESSION.md). Locked countries are dimmed, skipped by the arrows and cannot be played
 // (a tap selects them and shows the hint); unlocked ones carry a floating flag; won ones are shown as conquered. When
 // first wins unlocked countries since the last visit, the map selects the first one and plays the reveal of their flags.
-// Each opening plays the map's intro (EuropeMapView.PlayIntro: widest zoom and grazing tilt to the arrival framing at 40
-// degrees in 1.5 s); a tap, a drag, a pinch, the wheel, the tilt keys or the arrows end it at once, and the reveal of the
-// new flags starts when it ends.
+// The map is a globe (docs/europe/GLOBE.md): a drag turns it, a pinch or the wheel zooms. Each opening plays the map's
+// intro (EuropeMapView.PlayIntro: the whole planet in view, then a swoop down to the arrival framing at 50 degrees in
+// 3 s); a tap, a drag, a pinch, the wheel, the tilt keys or the arrows end it at once, and the reveal of the new flags
+// starts when it ends.
 // Hidden reset: five taps on the "Europe" title within TitleTapWindow seconds show "Réinitialiser la progression"
 // (a second tap confirms). Hidden list of the bonus levels (rule v2.11): holding that title for UiHoldPress.DefaultSeconds,
 // or typing "bonus" on a keyboard.
@@ -42,6 +43,16 @@ namespace PainterIO.Runtime
         private EuropeMapView map;
         private readonly UnityEngine.UI.Text tiltLabel;
         private int tiltShown = int.MinValue;
+        // The heading card (top) and the country card (bottom): the map's framings fill the space between them.
+        private readonly UnityEngine.UI.Image headingCard, countryBar;
+        private readonly RectTransform resetRect;
+        private readonly Vector3[] corners = new Vector3[4];
+
+        /// <summary>Gap above the heading card, and its height without and with the bonus stock line (canvas units).</summary>
+        public const float HeadingCardTop = 24f, HeadingCardHeight = 208f, HeadingCardStockHeight = 244f;
+
+        /// <summary>The heading card ("Europe", the progress, the difficulty, the stock line).</summary>
+        public RectTransform HeadingCard => headingCard.rectTransform;
 
         /// <summary>The tilt angle is shown where the arrow keys exist: not on phones and tablets.</summary>
         public static bool ShowsTilt => !Application.isMobilePlatform;
@@ -66,51 +77,67 @@ namespace PainterIO.Runtime
             Array.Sort(entries, (a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName));
             selected = Mathf.Max(0, IndexOf(EuropeProgression.StartCountry));
             // The full screen backdrop: the flat ocean color, or the map's sky continued around the viewport while the
-            // camera looks above the horizon (EuropeMapView.AttachBackdrop, the opening intro).
+            // camera looks past the globe (EuropeMapView.AttachBackdrop: the opening intro, the wide views).
             ocean = UiKit.FullScreen(CanvasRect, "Ocean", EuropeMapView.OceanBackground, true);
             ocean.rectTransform.SetAsFirstSibling();
-            title = UiKit.Label(Safe, "Heading", 82, UiKit.Light, TextAnchor.MiddleCenter, false, true);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(900, 120));
-            // Invisible tap target over the title (hidden reset).
-            var titleTapTarget = UiKit.Btn(Safe, "Heading taps", new Vector2(420, 110), new Color(1, 1, 1, 0), 0, 20,
-                new Color(1, 1, 1, 0), OnTitleTap, out _);
-            UiKit.Place((RectTransform)titleTapTarget.transform, new Vector2(0.5f, 0.94f), Vector2.zero, new Vector2(420, 110));
-            UiCursor.Hint(titleTapTarget.gameObject, UiCursorKind.Arrow, UiCursorKind.Arrow);   // a hidden reset never shows the hand
-            // Rule v2.11: holding the title opens the hidden list of the bonus levels (phones have no keyboard to type on).
-            TitleHold = titleTapTarget.gameObject.AddComponent<UiHoldPress>();
-            TitleHold.Held = OpenBonusList;
-            progress = UiKit.Label(Safe, "Progress", 34, StatusOpen, TextAnchor.MiddleCenter, false);
-            UiKit.Place(progress.rectTransform, new Vector2(0.5f, 0.897f), Vector2.zero, new Vector2(900, 50));
-            // Small line under the progress: the bot difficulty the next round will be played at.
-            difficulty = UiKit.Label(Safe, "Difficulty", 25, StatusOpen, TextAnchor.MiddleCenter, false);
-            UiKit.Place(difficulty.rectTransform, new Vector2(0.5f, 0.868f), Vector2.zero, new Vector2(900, 36));
-            viewport = UiKit.Rect("Map viewport", Safe);
-            viewport.anchorMin = new Vector2(0.02f, 0.28f);
-            viewport.anchorMax = new Vector2(0.98f, 0.847f);
-            viewport.offsetMin = viewport.offsetMax = Vector2.zero;
+            // The map covers the whole screen (designer, 2026-12-05): its picture sits right above the backdrop, under
+            // the safe area's cards and buttons; the framings fill the part between the cards (MatchViewport).
+            viewport = UiKit.Rect("Map viewport", CanvasRect);
+            UiKit.Stretch(viewport);
+            viewport.SetSiblingIndex(ocean.rectTransform.GetSiblingIndex() + 1);
             // The render texture follows the viewport's aspect (MatchViewport), so the image simply fills it.
             var imageRect = UiKit.Rect("Map render", viewport);
             UiKit.Stretch(imageRect);
             mapImage = imageRect.gameObject.AddComponent<UnityEngine.UI.RawImage>();
             gestures = imageRect.gameObject.AddComponent<EuropeMapGestures>();
             gestures.Initialize(imageRect, () => map, SelectAt);
-            UiCursor.Hint(imageRect.gameObject, UiCursorKind.Pan, UiCursorKind.PanGrab);   // a drag pans the map (contract 15.10)
-            // PC only (the arrow keys tilt the camera): the tilt angle, bottom right of the map.
-            tiltLabel = UiKit.Label(viewport, "Tilt angle", 30, UiKit.Light, TextAnchor.LowerRight);
+            UiCursor.Hint(imageRect.gameObject, UiCursorKind.Pan, UiCursorKind.PanGrab);   // a drag turns the globe (contract 15.10)
+
+            // The heading card (same look as the country card): "Europe", the progress, the difficulty, the stock line.
+            headingCard = UiKit.Rounded(Safe, "Heading card", UiKit.PanelNavy, 38, true);
+            RectTransform card = headingCard.rectTransform;
+            card.anchorMin = card.anchorMax = UiKit.TopCenter;
+            card.pivot = new Vector2(0.5f, 1f);
+            card.anchoredPosition = new Vector2(0f, -HeadingCardTop);
+            card.sizeDelta = new Vector2(920f, HeadingCardHeight);
+            SwallowTaps(headingCard);
+            title = UiKit.Label(card, "Heading", 82, UiKit.Light, TextAnchor.MiddleCenter, false, true);
+            PlaceInCard(title.rectTransform, -64f, new Vector2(900, 110));
+            // Invisible tap target over the title (hidden reset).
+            var titleTapTarget = UiKit.Btn(card, "Heading taps", new Vector2(420, 110), new Color(1, 1, 1, 0), 0, 20,
+                new Color(1, 1, 1, 0), OnTitleTap, out _);
+            PlaceInCard((RectTransform)titleTapTarget.transform, -64f, new Vector2(420, 110));
+            UiCursor.Hint(titleTapTarget.gameObject, UiCursorKind.Arrow, UiCursorKind.Arrow);   // a hidden reset never shows the hand
+            // Rule v2.11: holding the title opens the hidden list of the bonus levels (phones have no keyboard to type on).
+            TitleHold = titleTapTarget.gameObject.AddComponent<UiHoldPress>();
+            TitleHold.Held = OpenBonusList;
+            progress = UiKit.Label(card, "Progress", 34, StatusOpen, TextAnchor.MiddleCenter, false);
+            PlaceInCard(progress.rectTransform, -134f, new Vector2(900, 46));
+            // Small line under the progress: the bot difficulty the next round will be played at.
+            difficulty = UiKit.Label(card, "Difficulty", 25, StatusOpen, TextAnchor.MiddleCenter, false);
+            PlaceInCard(difficulty.rectTransform, -177f, new Vector2(900, 34));
+
+            // PC only (the arrow keys tilt the camera): the tilt angle, bottom right of the screen.
+            tiltLabel = UiKit.Label(Safe, "Tilt angle", 30, UiKit.Light, TextAnchor.LowerRight);
             tiltLabel.raycastTarget = false;
             tiltLabel.rectTransform.anchorMin = tiltLabel.rectTransform.anchorMax = tiltLabel.rectTransform.pivot = new Vector2(1f, 0f);
-            tiltLabel.rectTransform.anchoredPosition = new Vector2(-18f, 12f);
+            tiltLabel.rectTransform.anchoredPosition = new Vector2(-28f, 22f);
             tiltLabel.rectTransform.sizeDelta = new Vector2(220f, 44f);
             tiltLabel.gameObject.SetActive(ShowsTilt);
 
+            // Under the heading card (PlaceHeadingCard keeps it there as the card grows with the stock line).
             var reset = UiKit.Btn(Safe, "Reset progress", new Vector2(700, 92), new Color32(150, 52, 52, 235), 46, 34,
                 UiKit.Light, OnResetTap, out resetLabel);
-            UiKit.Place((RectTransform)reset.transform, new Vector2(0.5f, 0.835f), Vector2.zero, new Vector2(700, 92));
+            resetRect = (RectTransform)reset.transform;
+            resetRect.anchorMin = resetRect.anchorMax = UiKit.TopCenter;
+            resetRect.pivot = new Vector2(0.5f, 1f);
+            resetRect.sizeDelta = new Vector2(700, 92);
             resetButton = reset.gameObject;
             resetButton.SetActive(false);
 
-            var countryBar = UiKit.Rounded(Safe, "Country controls", UiKit.PanelNavy, 38);
+            countryBar = UiKit.Rounded(Safe, "Country controls", UiKit.PanelNavy, 38, true);
             UiKit.Place(countryBar.rectTransform, new Vector2(0.5f, 0.225f), Vector2.zero, new Vector2(920, 168));
+            SwallowTaps(countryBar);
             var flagRect = UiKit.Rect("Flag preview", countryBar.transform);
             UiKit.Place(flagRect, UiKit.Center, new Vector2(-245, 0), new Vector2(96, 68));
             flagImage = flagRect.gameObject.AddComponent<UnityEngine.UI.RawImage>();
@@ -138,11 +165,12 @@ namespace PainterIO.Runtime
             launchGroup = launch.gameObject.AddComponent<CanvasGroup>();
             launchButton = launch.GetComponentInChildren<UnityEngine.UI.Button>();
 
-            // Rule v2.6: the start stock line (under the difficulty line).
-            stockLine = UiKit.Label(Safe, "BonusStock", 25, UiKit.Saffron, TextAnchor.MiddleCenter, false);
-            UiKit.Place(stockLine.rectTransform, new Vector2(0.5f, 0.844f), Vector2.zero, new Vector2(900, 34));
+            // Rule v2.6: the start stock line (under the difficulty line, in the heading card, which grows to hold it).
+            stockLine = UiKit.Label(card, "BonusStock", 25, UiKit.Saffron, TextAnchor.MiddleCenter, false);
+            PlaceInCard(stockLine.rectTransform, -213f, new Vector2(900, 34));
             stockLine.raycastTarget = false;
             stockLine.enabled = false;
+            PlaceHeadingCard();
 
             EuropeProgress.Changed += () => progressDirty = true;
             Relabel();
@@ -361,6 +389,51 @@ namespace PainterIO.Runtime
             bool stock = boost > 0 || shield > 0;
             stockLine.enabled = stock;
             stockLine.text = stock ? Strings.Format("bonus.europe.stock", boost, shield) : string.Empty;
+            PlaceHeadingCard();
+        }
+
+        /// <summary>Sizes the heading card for its lines (the stock line or not) and keeps the reset button under it.</summary>
+        private void PlaceHeadingCard()
+        {
+            if (headingCard == null || resetRect == null) return;
+            float height = stockLine != null && stockLine.enabled ? HeadingCardStockHeight : HeadingCardHeight;
+            headingCard.rectTransform.sizeDelta = new Vector2(920f, height);
+            resetRect.anchoredPosition = new Vector2(0f, -(HeadingCardTop + height + 14f));
+        }
+
+        /// <summary>Places a line of the heading card: centred horizontally, its centre y below the card's top edge.</summary>
+        private static void PlaceInCard(RectTransform rt, float y, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = UiKit.TopCenter;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = size;
+            rt.anchoredPosition = new Vector2(0f, y);
+        }
+
+        /// <summary>
+        /// A card over the full screen map swallows the taps and drags that start on it (a listener-less Button: the
+        /// map under it is not picked; UiStringsTests wants a raycast target to be a Selectable).
+        /// </summary>
+        private static void SwallowTaps(UnityEngine.UI.Image card)
+        {
+            var button = card.gameObject.AddComponent<UnityEngine.UI.Button>();
+            button.targetGraphic = card;
+            button.transition = UnityEngine.UI.Selectable.Transition.None;
+            button.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
+            // AddComponent ran the default color tint once (the hidden screen's CanvasGroup is not interactable, so the
+            // disabled tint, half transparent) before the transition was set to None: undo it, the card stays opaque.
+            card.canvasRenderer.SetColor(Color.white);
+            UiCursor.Hint(card.gameObject, UiCursorKind.Arrow, UiCursorKind.Arrow);
+        }
+
+        /// <summary>Height of the top (or bottom) edge of a rect in the map picture, as a fraction of its height (0 bottom).</summary>
+        private float PictureHeight(RectTransform target, bool top)
+        {
+            target.GetWorldCorners(corners);
+            RectTransform picture = mapImage.rectTransform;
+            Vector3 local = picture.InverseTransformPoint(top ? corners[1] : corners[0]);
+            Rect rect = picture.rect;
+            return rect.height > 1f ? (local.y - rect.yMin) / rect.height : 0.5f;
         }
 
         protected override void OnShow()
@@ -374,7 +447,7 @@ namespace PainterIO.Runtime
             map.gameObject.SetActive(true);
             MatchViewport();
             mapImage.texture = map.Display;
-            // The opening intro: from the widest zoom at a grazing tilt to the framing set by Select / PlayReveal below
+            // The opening intro: from the whole globe in view to the framing set by Select / PlayReveal below
             // (whose flags rise when it ends).
             map.PlayIntro();
             ApplyStates();
@@ -438,12 +511,17 @@ namespace PainterIO.Runtime
             if (resetButton.activeSelf && Time.unscaledTime - resetShownAt > ResetVisibleSeconds) HideReset();
         }
 
-        /// <summary>Matches the map render texture to the viewport's aspect and pixel size.</summary>
+        /// <summary>
+        /// Matches the map render texture to the viewport's aspect and pixel size, and the map's framing area to the space
+        /// between the country card and the heading card (EuropeMapView.SetFramingArea). True when the texture changed.
+        /// </summary>
         private bool MatchViewport()
         {
             Rect rect = viewport.rect;
-            return rect.width > 1f && rect.height > 1f
-                && map.SetAspect(rect.width / rect.height, rect.width * Canvas.scaleFactor, rect.height * Canvas.scaleFactor);
+            if (rect.width <= 1f || rect.height <= 1f) return false;
+            bool replaced = map.SetAspect(rect.width / rect.height, rect.width * Canvas.scaleFactor, rect.height * Canvas.scaleFactor);
+            map.SetFramingArea(PictureHeight(countryBar.rectTransform, true), PictureHeight(headingCard.rectTransform, false));
+            return replaced;
         }
 
         private void ApplyStates()

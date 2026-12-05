@@ -72,6 +72,13 @@ namespace PainterIO.Runtime
 
         public Color LinearColor(int player)
         {
+            // Rule v2.15 (bonus piggy level): a bonus level may draw some players in a colour of its own (the gold piggy banks).
+            BonusLevelView view = Session != null && Session.IsBonusLevel ? Session.LevelView : null;
+            if (view != null && view.PlayerColor != null)
+            {
+                Color? own = view.PlayerColor(player);
+                if (own.HasValue) return own.Value;
+            }
             return Palette.LinearColorOf(player);
         }
 

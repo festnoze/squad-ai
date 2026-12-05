@@ -1,30 +1,32 @@
-// Shared sky of the Europe map (docs/CONTRACT.md 15.8), included by EuropeSky.shader (the quad behind the map, in the
-// map camera's render texture) and EuropeSkyBackdrop.shader (the full screen backdrop of the country screen, a canvas
-// Image). Both evaluate EuropeSkyColor on the same "picture" coordinates (-1..1 across the map viewport, beyond it
-// outside) with the same per-material values (EuropeMapView.FeedSky), so the horizon, the haze and the stars line up
-// across the edges of the viewport.
+// Shared sky of the Europe globe (docs/europe/GLOBE.md, docs/CONTRACT.md 15.8), included by EuropeSky.shader (the quad
+// behind the globe, in the map camera's render texture) and EuropeSkyBackdrop.shader (the full screen backdrop of the
+// country screen, a canvas Image). Both evaluate EuropeSkyColor on the same "picture" coordinates (-1..1 across the map
+// viewport, beyond it outside) with the same per-material values (EuropeMapView.FeedSky), so the limb glow and the stars
+// line up across the edges of the viewport.
 //
-// The map camera is orthographic: the ray of a picture point starts on the camera plane at
-// _CamPos + _CamRight * x * _View.x + _CamUp * y * _View.y and runs along _Forward. A ray that meets the curved sea (the
-// paraboloid y = -(x^2 + z^2) / (2 _Radius) around _Origin, EuropeMapView.SurfaceHeight) gets _Ground, the camera's clear
-// color. A ray that passes above it is sky: its lowest clearance above the sea (map units, the altitude above the limb)
-// drives a pale rim and a blue haze hugging the horizon that fade upward into dark space, and a hashed star field. The
-// stars depend only on the picture coordinates and the camera tilt (_View.w, as if half the viewport's height spanned
-// SKY_STAR_HALF_ANGLE degrees), never on the zoom or the pan; their size is set in screen pixels (_View.z = screen pixels
-// in half the viewport's height), so they look the same in the supersampled render texture and on the screen.
+// The map camera is a perspective camera: the ray of a picture point leaves _CamPos along
+// _Forward + _CamRight * x * _View.x + _CamUp * (y * _View.y - _View.w) (_View.xy = tangent of the half field of view,
+// times the aspect for x; _View.w = the shift of the camera axis above the picture's centre, in tangent), the points outside the viewport being the linear extension of the picture's. A ray that meets the globe
+// (the sphere of radius _Radius around _Origin, the ocean) gets _Ground, the camera's clear color, hidden by the ocean
+// sphere drawn over it. A ray that passes beside it is sky: its lowest clearance above the sphere (map units, the
+// altitude above the limb; for a ray leaving the globe, the camera's own altitude) drives a pale rim and a blue haze
+// hugging the limb that fade outward into dark space, and a hashed star field fixed in the world (cube map of the ray's
+// direction, so the stars turn with the camera around the planet). Their size is set in screen pixels (_View.z = screen
+// pixels in half the viewport's height), so they look the same in the supersampled render texture and on the screen.
 #ifndef PAINTERIO_EUROPE_SKY_COMMON_INCLUDED
 #define PAINTERIO_EUROPE_SKY_COMMON_INCLUDED
 
 CBUFFER_START(UnityPerMaterial)
 float4 _Ground;     // clear color of the map camera (EuropeMapView.OceanBackground)
-float4 _Origin;     // world origin of the curved sea (the map view's position)
-float4 _CamPos;     // world position of the map camera (centre of its view plane)
+float4 _Origin;     // world centre of the globe (the map view's position)
+float4 _CamPos;     // world position of the map camera
 float4 _CamRight;   // camera axes (world, unit)
 float4 _CamUp;
 float4 _Forward;
-float4 _View;       // x, y: half width and half height of the view (map units); z: screen pixels in the half height; w: tilt (degrees)
+float4 _View;       // x: tan(half fov) * aspect; y: tan(half fov); z: screen pixels in the half height; w: tangent offset
+                    // of the picture's centre below the camera axis (off-centre projection, EuropeMapView.SetFramingArea)
 float4 _Picture;    // backdrop only: centre (xy) and half size (zw) of the map viewport in canvas space
-float _Radius;      // curvature radius of the sea
+float _Radius;      // radius of the globe (the ocean sphere)
 float _Overscan;    // sky quad only: quad size / view size
 float _PIO_ShaderId;
 CBUFFER_END
@@ -35,9 +37,8 @@ CBUFFER_END
 #define SKY_SPACE_COLOR float3(0.004, 0.007, 0.018)
 #define SKY_HAZE_COLOR float3(0.05, 0.17, 0.55)
 #define SKY_RIM_COLOR float3(0.50, 0.78, 1.0)
-// Stars: degrees spanned by half the viewport's height, star cells per half height, share of cells holding a star.
-#define SKY_STAR_HALF_ANGLE 30.0
-#define SKY_STAR_CELLS 12.0
+// Stars: cells per unit of a cube face's coordinate (a face spans -1..1, 90 degrees), share of cells holding a star.
+#define SKY_STAR_CELLS 18.0
 #define SKY_STAR_SHARE 0.36
 
 // Hash without sine (stable across GPUs): a cell of the star grid to [0, 1).
@@ -64,26 +65,35 @@ float3 EuropeSkyStars(float2 p, float pixelCells)
     return tint * (brightness * exp(-d * d));
 }
 
-// The color (linear) seen along the camera ray of a picture point: _Ground under the horizon, the sky above it.
+// The star grid point of a world direction: its cube face's coordinates (each face offset in the grid so the six
+// faces hold different stars). Face edges fall on cell edges (SKY_STAR_CELLS is a whole number).
+float2 EuropeSkyStarPoint(float3 d)
+{
+    float3 a = abs(d);
+    float2 face;
+    float id;
+    if (a.x >= a.y && a.x >= a.z) { face = d.zy / a.x; id = d.x > 0.0 ? 0.0 : 1.0; }
+    else if (a.y >= a.z) { face = d.xz / a.y; id = d.y > 0.0 ? 2.0 : 3.0; }
+    else { face = d.xy / a.z; id = d.z > 0.0 ? 4.0 : 5.0; }
+    return face * SKY_STAR_CELLS + id * 131.0;
+}
+
+// The color (linear) seen along the camera ray of a picture point: _Ground on the globe, the sky beside it.
 float3 EuropeSkyColor(float2 picture)
 {
-    float3 o = _CamPos.xyz + _CamRight.xyz * (picture.x * _View.x) + _CamUp.xyz * (picture.y * _View.y) - _Origin.xyz;
-    float3 d = _Forward.xyz;
-    // Clearance of the ray above the sea along its line: c + b t + a t^2, lowest at c - b^2 / 4a.
-    float a = dot(d.xz, d.xz) / (2.0 * _Radius);
-    float b = d.y + dot(o.xz, d.xz) / _Radius;
-    float c = o.y + dot(o.xz, o.xz) / (2.0 * _Radius);
-    float clearance = a > 1e-6 ? c - b * b / (4.0 * a) : -1.0;   // a vertical ray always meets the sea
+    float3 d = normalize(_Forward.xyz + _CamRight.xyz * (picture.x * _View.x) + _CamUp.xyz * (picture.y * _View.y - _View.w));
+    float3 o = _CamPos.xyz - _Origin.xyz;
+    float along = -dot(o, d);   // distance along the ray to its closest approach to the centre
+    float closest = along > 0.0 ? length(o + d * along) : length(o);
+    float clearance = closest - _Radius;
     if (clearance <= 0.0) return _Ground.rgb;
 
     float haze = exp(-clearance / SKY_HAZE_HEIGHT);
     float rim = exp(-clearance / SKY_RIM_HEIGHT);
     float3 sky = lerp(SKY_SPACE_COLOR, SKY_HAZE_COLOR, haze);
     sky = lerp(sky, SKY_RIM_COLOR, rim * 0.85);
-    float aspect = _View.x / max(_View.y, 1e-5);
-    float2 starPoint = float2(picture.x * aspect, picture.y + (_View.w - 90.0) / SKY_STAR_HALF_ANGLE) * SKY_STAR_CELLS;
-    float pixelCells = SKY_STAR_CELLS / max(_View.z, 1.0);
-    sky += EuropeSkyStars(starPoint, pixelCells) * saturate(1.0 - haze * 1.6);   // the glow of the atmosphere hides them
+    float pixelCells = SKY_STAR_CELLS * _View.y / max(_View.z, 1.0);
+    sky += EuropeSkyStars(EuropeSkyStarPoint(d), pixelCells) * saturate(1.0 - haze * 1.6);   // the glow of the atmosphere hides them
     return sky;
 }
 

@@ -51,6 +51,8 @@ namespace PainterIO.Core
         private readonly double[] growth, uTrailEnd;
         private readonly List<CellEntry>[] visits;
         private readonly double?[] desired;
+        private readonly SlalomSteer slalom;           // rule v2.15: SimConfig.Slalom (null = off, nothing below reads it)
+        private readonly double?[] slalomTargets;      // rule v2.15: the target x of each player, polled with the headings
         private double t0, dt, uEnd;
         private bool lastTick;
 
@@ -135,6 +137,8 @@ namespace PainterIO.Core
             growth = new double[n];
             uTrailEnd = new double[n];
             desired = new double?[n];
+            slalom = cfg.Slalom;
+            if (slalom != null) slalomTargets = new double?[n];
             visits = new List<CellEntry>[n];
             for (int i = 0; i < n; i++) visits[i] = new List<CellEntry>(8);
             snapshot = new int[n];
@@ -180,6 +184,8 @@ namespace PainterIO.Core
             {
                 desired[i] = null;
                 if (players[i].Alive && controllers[i] != null) desired[i] = controllers[i].DesiredHeading(view, i);
+                // Rule v2.15 (slalom): the target x, polled with the heading (never without SimConfig.Slalom).
+                if (slalom != null) slalomTargets[i] = players[i].Alive && controllers[i] is ISlalomPilot pilot ? pilot.SlalomTargetX(view, i) : null;
             }
 
             double maxTurn = cfg.TurnRateRad * dt;
@@ -220,10 +226,27 @@ namespace PainterIO.Core
                 // Rule v2.11 (bonus runner): the round's speed ramp, read at tick start (never without a ramp).
                 if (cfg.HasSpeedRamp) factor *= cfg.SpeedRampAt(t0);
                 if (factor != 1.0) step = stepLength * factor;
+                Vec2d b;
+                if (slalom != null)
+                {
+                    // Rule v2.15 (slalom, SlalomSteer): forward along +y at the tick speed plus the sideways move toward the
+                    // target x; the heading is the direction of that move. A turbo zone under the head gives the Boost.
+                    double lateral = slalom.LateralStep(a.X, slalomTargets[i], step, dt);
+                    p.Heading = new Vec2d(lateral, step).Angle();
+                    p.DesiredHeading = p.Heading;
+                    b = slalom.Move(sim.Arena, a, step, lateral);
+                    if (slalom.HasTurbos && slalom.InTurbo(a))
+                    {
+                        bool fresh = !(p.BoostEnd > t0);
+                        double end = t0 + slalom.TurboSeconds;
+                        if (end > p.BoostEnd) p.BoostEnd = end;
+                        if (fresh) sim.Emit(new SimEvent { Type = SimEventType.BoostStarted, Time = t0, Player = i, Value = p.BoostEnd });
+                    }
+                }
                 // Rule v1.9 (contract 33): with the border ride on, BorderRide.Move replaces the R4 step (x BorderRideFactor
                 // and boundary following while riding). Off keeps the exact R4 call.
                 // Rule v2.3: the factor is the player's own, and with per-player skills a player without the skill never rides.
-                Vec2d b = rideOn && sim.CanBorderRide(i)
+                else b = rideOn && sim.CanBorderRide(i)
                     ? BorderRide.Move(sim, p, a, step, hold, t0, dt, cfg.Skills[i].BorderRideFactor)
                     : sim.Arena.Step(a, Vec2d.FromAngle(p.Heading) * step, hold);
                 p0[i] = a;
@@ -728,8 +751,9 @@ namespace PainterIO.Core
                 // the pending pocket is not validated (it is cleared below) and the empty set claims no cell in the R18
                 // conflict rule. Unchased returns: against the grid as it is now (R18). docs/BIOME_TRAITS.md 7.1: "chased"
                 // is ExitWasCut (a cut exit never captures, even if KillShield removed the spark since); in classic
-                // rounds ExitWasCut is exactly "has a spark".
-                if (p.ExitWasCut) captured.Add(Array.Empty<int>());
+                // rounds ExitWasCut is exactly "has a spark". Rule v2.15 (SimConfig.NonCapturingPlayers, the piggy banks of
+                // the bonus level): such a player's returns capture nothing either (the trail clears, no cell changes).
+                if (p.ExitWasCut || cfg.CapturesNothing(cand.Player)) captured.Add(Array.Empty<int>());
                 else
                 {
                     int[] cells = ComputeCapture(cand.Player, cand.Point);

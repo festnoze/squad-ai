@@ -94,6 +94,22 @@ namespace PainterIO.Runtime
         public BonusLevelView LevelView { get; internal set; }
 
         /// <summary>
+        /// Rule v2.15 (docs/BONUS_LEVELS_V3.md): coins of a bonus level that are not items of the field (the treasure
+        /// chest of the maze, a piggy bank that bursts, a time bonus). BonusExtraCoins is what the human won so far (the
+        /// level's own code adds to it), BonusExtraCoinsPossible the most the level can pay that way.
+        /// BonusLevelSession.HaulOf adds both to the haul. Never negative.
+        /// </summary>
+        public int BonusExtraCoins { get; private set; }
+        public int BonusExtraCoinsPossible { get; internal set; }
+
+        /// <summary>Adds coins to BonusExtraCoins (a negative amount is ignored); returns the new total.</summary>
+        public int AddBonusExtraCoins(int coins)
+        {
+            if (coins > 0) BonusExtraCoins += coins;
+            return BonusExtraCoins;
+        }
+
+        /// <summary>
         /// Rule v2.6 (2.6, 3c): the Boost stock (rule v2.7: bought with bonus coins) attached to this country round by CreateRound (whole
         /// seconds, given to the human through SimSetup.StartBoostSeconds, active from sim time 0); 0 when none. CreateRound
         /// does NOT consume the stock: GameDirector does at the first Begin of the round.

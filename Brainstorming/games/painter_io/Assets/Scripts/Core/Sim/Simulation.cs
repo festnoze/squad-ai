@@ -129,6 +129,12 @@ namespace PainterIO.Core
                     || double.IsInfinity(config.SpeedRampEnd) || double.IsInfinity(config.SpeedRampSeconds))
                     throw new ArgumentException("SimConfig speed ramp: the factors must be finite and > 0, the length finite", nameof(config));
             }
+            if (config.Slalom != null)
+            {
+                // Rule v2.15: the slalom control.
+                string error = config.Slalom.Validate();
+                if (error != null) throw new ArgumentException("SimConfig.Slalom: " + error, nameof(config));
+            }
 
             Config = config.Clone();
             if (!Config.SelfCrossAllowed) Config.LassoEnabled = false;
@@ -284,6 +290,8 @@ namespace PainterIO.Core
             MaxSpeedFactor = maxOwn;
             // Rule v2.11: the speed ramp multiplies every pawn's step.
             if (Config.HasSpeedRamp) maxFactor *= Config.SpeedRampMax;
+            // Rule v2.15: the slalom adds its turbo (the Boost) and the sideways move to the longest step of a tick.
+            if (Config.Slalom != null) maxFactor = Config.Slalom.MaxDisplacementFactor(maxFactor, Config.PawnSpeed, Config.BoostSpeedFactor);
             // Rule v1.8 (contract 32): the single-domain rule holds in every round type (SimConfig.SingleDomain = On, the
             // default). With SingleDomain = Off it belongs to the KillInheritance path only (rule v1.6, contract 30): Off,
             // Share 0 (nothing is ever inherited) and every round without the trait then keep the pre-v1.6 behaviour.
@@ -692,6 +700,7 @@ namespace PainterIO.Core
                 ringSpawner.Run(this);
                 if (Config.BonusesEnabled) bonusSpawner.Run(this);
                 else if (hasStartBoost) BonusSpawner.EndBoosts(this);   // rule v2.6: a start boost ends without the bonuses too
+                else if (Config.Slalom != null && Config.Slalom.HasTurbos) BonusSpawner.EndBoosts(this);   // rule v2.15: a turbo ends too
                 // Rule v2.6 (bonus level): the collectible sweep, after the spawners (only with collectibles).
                 if (collectibleField != null)
                 {

@@ -802,6 +802,10 @@ namespace PainterIO.Runtime
             Text("power.option.mix.name", "Mélange de biomes", "Biome mix");
             Text("power.option.mix.desc", "Chaque adversaire prend le personnage et le terrain d’un biome au hasard",
                  "Each opponent takes the character and the ground of a random biome");
+            // Third option row: a display preference only (SaveData.ShowFps, FpsCounter), not a power.
+            Text("power.option.fps.name", "Affichage du nombre d’images par seconde", "Show frames per second");
+            Text("power.option.fps.desc", "En haut à gauche de chaque écran : la moyenne et l’image la plus lente",
+                 "Top left of every screen: the average and the slowest frame");
             // Description shown on a row the skill tree overrides (greyed, does not react).
             Text("power.tree_overrides", "Géré par l’arbre de compétences", "Set by the skill tree");
             // Description of the bot difficulty row while the skill tree is on (rule v2.2: the value follows the campaign).

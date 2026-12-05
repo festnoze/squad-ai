@@ -24,12 +24,17 @@ namespace PainterIO.Core
     {
         /// <summary>The open field of rule v2.7 (its coin structure is BonusLevelKind). Out of the rotation since v2.11.</summary>
         Field = 0,
-        /// <summary>A straight track that speeds up: the pawn only steers left and right (BonusTrack).</summary>
+        /// <summary>Rule v2.15: the SLALOM, a winding track down to a finish line; the pawn's x follows the thumb (BonusTrack, SimConfig.Slalom).</summary>
         Runner = 1,
-        /// <summary>A maze seen from far above with a treasure room in its middle (BonusMaze).</summary>
+        /// <summary>A real maze seen from close, a treasure chest in its middle room (BonusMaze, TreasureChestPayout).</summary>
         Maze = 2,
-        /// <summary>A small arena where the coins are taken by enclosing them in a loop (BonusLoopField).</summary>
+        /// <summary>A small arena where the coins are taken by enclosing them in a loop (BonusLoopField). Out of the rotation since v2.15.</summary>
         Loop = 3,
+        /// <summary>
+        /// Rule v2.15 (docs/BONUS_LEVELS_V3.md section 6): the real game in god mode, an arena of slow piggy banks that
+        /// burst into coins when their trail is cut (BonusPiggyField, PiggyBankController).
+        /// </summary>
+        Piggy = 4,
     }
 
     /// <summary>
@@ -115,23 +120,34 @@ namespace PainterIO.Core
             return (BonusLevelKind)m;
         }
 
-        /// <summary>Length of a maze level (s): the way to the treasure takes a third of it.</summary>
-        public const double MazeDuration = 40.0;
+        /// <summary>
+        /// Rule v2.15 (docs/BONUS_LEVELS_V3.md section 5): length of a treasure maze level (s). The straight way to the chest
+        /// takes about a third of it at MazeSpeedFactor, so a player who takes a few wrong turns still opens it.
+        /// </summary>
+        public const double MazeDuration = 45.0;
+
+        /// <summary>Rule v2.15: the pawn speed factor of the treasure maze (a flat SimConfig speed ramp), and its turn rate (deg/s).</summary>
+        public const double MazeSpeedFactor = 2.2, MazeTurnRateDeg = 720.0;
 
         /// <summary>
-        /// Rule v2.11: the game of a level index, in turn Runner, Maze, Loop, Runner... (index mod 3; a negative index counts
-        /// from the end of the cycle), so two consecutive levels never play the same game. Field is never drawn.
+        /// Rule v2.15 (docs/BONUS_LEVELS_V3.md section 3): the game of a level index, in turn Runner, Maze, Piggy, Runner...
+        /// (index mod 3; a negative index counts from the end of the cycle), so two consecutive levels never play the same
+        /// game. Field and Loop (retired) are never drawn.
         /// </summary>
         public static BonusLevelMode ModeOf(int levelIndex)
         {
             int m = levelIndex % 3;
             if (m < 0) m += 3;
-            return m == 0 ? BonusLevelMode.Runner : m == 1 ? BonusLevelMode.Maze : BonusLevelMode.Loop;
+            return m == 0 ? BonusLevelMode.Runner : m == 1 ? BonusLevelMode.Maze : BonusLevelMode.Piggy;
         }
 
-        /// <summary>Length of a level of that mode (s): MazeDuration for a maze, Duration otherwise.</summary>
+        /// <summary>Rule v2.15: length of a piggy bank level (s). Its early end (every piggy bank burst) usually comes first.</summary>
+        public const double PiggyDuration = 25.0;
+
+        /// <summary>Length of a level of that mode (s): MazeDuration for a maze, PiggyDuration for the piggy banks, Duration otherwise.</summary>
         public static double DurationOf(BonusLevelMode mode)
         {
+            if (mode == BonusLevelMode.Piggy) return PiggyDuration;
             return mode == BonusLevelMode.Maze ? MazeDuration : Duration;
         }
 

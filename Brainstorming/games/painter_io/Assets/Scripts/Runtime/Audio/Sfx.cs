@@ -563,6 +563,17 @@ namespace PainterIO.Runtime
             if (s != null) s.PlayUi(SfxId.ToastTick, -2f, ToastRepeatSeconds);
         }
 
+        /// <summary>
+        /// Rule v2.15 (bonus levels, docs/BONUS_LEVELS_V3.md principle 6): one of the existing clips played for a level's own
+        /// effect (a coin landing on the counter, a jackpot), at the human's priority, gainDb and pitch as given. Silent when
+        /// sound is off; no-op without Sfx.
+        /// </summary>
+        public static void PlayBonusCue(SfxId id, float gainDb, float pitch)
+        {
+            Sfx s = Instance;
+            if (s != null) s.PlayCue(id, gainDb, pitch, -1, HumanPriority);
+        }
+
         /// <summary>A new (not yet built) clip set of a biome: LiquidSfx, FireSfx, ElectricSfx, AirSfx or VirusSfx.</summary>
         public static ISfxClipSet CreateClipSet(BiomeId biome)
         {

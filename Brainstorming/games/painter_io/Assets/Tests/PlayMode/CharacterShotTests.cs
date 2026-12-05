@@ -52,7 +52,7 @@ public sealed class CharacterShotTests
             SaveData.CameraZoom = SaveData.MaxCameraZoom;
             SaveData.CharactersOn = true;
             SaveData.ColorIndex = 0;
-            SaveData.GroundPicture = GroundPictures.Auto;
+            SaveData.GroundPicture = GroundPictures.Classic;
             target = new RenderTexture(1080, 1920, 24, RenderTextureFormat.ARGB32);
             pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
             EuropeCatalog.Country france = System.Array.Find(EuropeCatalog.Load().countries, c => c.code == "FR");
@@ -219,7 +219,7 @@ public sealed class CharacterShotTests
             SaveData.CameraZoom = SaveData.MaxCameraZoom;
             SaveData.CharactersOn = true;
             SaveData.ColorIndex = 0;
-            SaveData.GroundPicture = GroundPictures.Auto;
+            SaveData.GroundPicture = GroundPictures.Classic;
             target = new RenderTexture(1080, 1920, 24, RenderTextureFormat.ARGB32);
             pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
             EuropeCatalog.Country france = System.Array.Find(EuropeCatalog.Load().countries, c => c.code == "FR");

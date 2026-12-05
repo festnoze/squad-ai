@@ -1,6 +1,7 @@
 // Owned by B4. Contract 15.2: the Options panel (opened from the menu). Musique and Bruitages (two volume sliders with a
 // speaker icon, UiVolumeSlider, since 2026-12-02; they replaced the "Son" switch), Vibrations, Langue FR/EN, Qualité
-// Auto/Haute/Moyenne/Basse, the zoom, the size of the in-round mini-map (Petite/Moyenne/Grande), the ground picture, the
+// Auto/Haute/Moyenne/Basse, the zoom, the size of the in-round mini-map (Petite/Moyenne/Grande), the ground picture (a
+// drop-down list since 2026-12-05, GroundPicker), the
 // round time (5/10/15 min, back here from the skills page on 2026-12-02) and a version label. Closing the panel flushes
 // SaveData. The country size row (x1/x2/x3/x5) was removed on 2026-12-04: each country now has its own play area
 // (docs/COUNTRY_SIZE.md).
@@ -22,6 +23,8 @@ namespace PainterIO.Runtime
         private readonly Text title, versionText, closeLabel, resetLabel, resetTitle, resetWarning, resetConfirmLabel, resetCancelLabel;
         private Text zoomLabel;
         private readonly Text groundLabel;
+        private readonly RectTransform groundRect;
+        private readonly GroundPicker groundList;
         public const float GroundButtonWidth = 440f;
         private static readonly float[] ZoomChoices = { 1f, 2f, 3f };
         private readonly List<KeyValuePair<Text, string>> rowLabels = new List<KeyValuePair<Text, string>>();
@@ -84,10 +87,12 @@ namespace PainterIO.Runtime
             zoomLabel = rowLabels[rowLabels.Count - 1].Key;
             miniMap = Segments(panel, "options.minimap", ref y, new[] { "options.minimap_small", "options.minimap_medium", "options.minimap_large" }, 170f,
                                i => SaveData.MiniMapSize = i);
-            // The picture of the free ground: one button that shows the current choice and steps to the next one.
+            // The picture of the free ground: one button that shows the current choice and opens the drop-down list of every
+            // choice (GroundPicker, built at the end of the constructor: it covers the whole screen).
             RowLabel(panel, "options.ground", y);
-            Button ground = UiKit.Btn(panel, "Ground picture", new Vector2(GroundButtonWidth, 84f), UiKit.NavyLight, 42f, 38, UiKit.Light, NextGround, out groundLabel);
-            UiKit.Place((RectTransform)ground.transform, UiKit.TopCenter, new Vector2(PanelWidth * 0.5f - 64f - GroundButtonWidth * 0.5f, y), new Vector2(GroundButtonWidth, 84f));
+            Button ground = UiKit.Btn(panel, "Ground picture", new Vector2(GroundButtonWidth, 84f), UiKit.NavyLight, 42f, 38, UiKit.Light, OpenGroundList, out groundLabel);
+            groundRect = (RectTransform)ground.transform;
+            UiKit.Place(groundRect, UiKit.TopCenter, new Vector2(PanelWidth * 0.5f - 64f - GroundButtonWidth * 0.5f, y), new Vector2(GroundButtonWidth, 84f));
             groundLabel.resizeTextForBestFit = true;
             groundLabel.resizeTextMinSize = 24;
             groundLabel.resizeTextMaxSize = 38;
@@ -146,6 +151,9 @@ namespace PainterIO.Runtime
             Button confirm = UiKit.Btn(resetDialog, "Confirm", new Vector2(350f, 104f), new Color32(150, 52, 52, 255), 52f, 40, UiKit.Light, ConfirmReset, out resetConfirmLabel);
             UiKit.Place((RectTransform)confirm.transform, UiKit.BottomCenter, new Vector2(195f, 90f), new Vector2(350f, 104f));
             resetOverlay.SetActive(false);
+
+            // The drop-down list of the ground picture, over everything (a later sibling than the safe area).
+            groundList = new GroundPicker(CanvasRect, Safe, PickGround);
         }
 
         public void OnOpened()
@@ -183,6 +191,7 @@ namespace PainterIO.Runtime
             if (w > 0f && availW > 0f) s = Mathf.Min(s, availW / w);
             panel.localScale = new Vector3(s, s, 1f);
             resetDialog.localScale = new Vector3(s, s, 1f);
+            groundList.Tick(s);
             ((Image)closeRect.GetComponent<Button>().targetGraphic).color = Palette.ColorAt(Palette.HumanColor);
             music.Tick();
             effects.Tick();
@@ -206,6 +215,7 @@ namespace PainterIO.Runtime
             quality.Select(SaveData.Quality);
             miniMap.Select(SaveData.MiniMapSize);
             groundLabel.text = GroundPictures.Label(SaveData.GroundPicture);
+            groundList.Relabel(SaveData.GroundPicture);
             int round = 0;
             for (int i = 1; i < SaveData.RoundSecondsChoices.Length; i++)
                 if (Mathf.Abs(SaveData.RoundSeconds - SaveData.RoundSecondsChoices[i]) < Mathf.Abs(SaveData.RoundSeconds - SaveData.RoundSecondsChoices[round])) round = i;
@@ -250,27 +260,47 @@ namespace PainterIO.Runtime
             if (Root != null) Root.CloseOptions();
         }
 
-        /// <summary>The ground picture button: the next choice of GroundPictures (Random, Auto, Classic, then each picture), around.</summary>
-        private void NextGround()
+        /// <summary>The ground picture button: opens the drop-down list, the current choice highlighted.</summary>
+        private void OpenGroundList()
         {
-            SaveData.GroundPicture = GroundPictures.Next(SaveData.GroundPicture);
+            groundList.Open(groundRect, panel.localScale.x, SaveData.GroundPicture);
+        }
+
+        /// <summary>A row of the drop-down list was tapped: store the choice (canonical) and show it on the button.</summary>
+        private void PickGround(string choice)
+        {
+            SaveData.GroundPicture = GroundPictures.Canonical(choice);
             groundLabel.text = GroundPictures.Label(SaveData.GroundPicture);
         }
+
+        /// <summary>True while the drop-down list of the ground picture is open.</summary>
+        public bool GroundListOpen => groundList.IsOpen;
+
+        /// <summary>Closes the drop-down list of the ground picture without changing the choice (Escape, Android back).</summary>
+        public void CloseGroundList() => groundList.Close();
+
+        /// <summary>The drop-down list of the ground picture (tests).</summary>
+        public GroundPicker GroundList => groundList;
 
         public bool ResetConfirmationOpen => resetOverlay.activeSelf;
 
         /// <summary>The round time row (tests).</summary>
         public UiSegments RoundTime => roundTime;
 
-        /// <summary>Enter / Space: Close. Nothing while the reset confirmation is open (a reset is never confirmed from the keyboard).</summary>
+        /// <summary>
+        /// Enter / Space: Close; with the ground list open, closes the list only. Nothing while the reset confirmation is open
+        /// (a reset is never confirmed from the keyboard).
+        /// </summary>
         public override bool PrimaryAction()
         {
-            if (!ResetConfirmationOpen) Press(closeRect.GetComponent<Button>());
+            if (GroundListOpen) CloseGroundList();
+            else if (!ResetConfirmationOpen) Press(closeRect.GetComponent<Button>());
             return true;
         }
 
         private void OpenReset()
         {
+            CloseGroundList();
             panelGroup.interactable = false;
             resetOverlay.SetActive(true);
             UiKit.Deselect();
@@ -294,6 +324,7 @@ namespace PainterIO.Runtime
 
         protected override void OnHide()
         {
+            CloseGroundList();
             CancelReset();
             SetKeyFocus(null);
         }
@@ -349,7 +380,7 @@ namespace PainterIO.Runtime
                 seenPresses = UiSliderInput.PressCount;
                 SetKeyFocus(null);
             }
-            if (!Visible || ResetConfirmationOpen) return;
+            if (!Visible || ResetConfirmationOpen || GroundListOpen) return;
             UnityEngine.InputSystem.Keyboard kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb == null) return;
             bool up = kb.upArrowKey.wasPressedThisFrame, down = kb.downArrowKey.wasPressedThisFrame;

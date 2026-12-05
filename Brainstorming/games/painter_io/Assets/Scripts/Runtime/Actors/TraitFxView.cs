@@ -235,7 +235,11 @@ namespace PainterIO.Runtime
                                                  new Vector3(TimerRadius / timerHalf, TimerTube / timerHalf, duration > 1e-3f ? Mathf.Clamp01(remaining / duration) : 0f),
                                                  color, 0.95f, ctx.Lobes);
                     }
-                    if (!p.Home && p.Trail.Count >= 2) strip.AddTrail(p, pos, color, (warn ? 0.6f : 1f) * blink, ctx.Lobes);
+                    if (!p.Home && p.Trail.Count >= 2)
+                    {
+                        strip.AddTrail(p, pos, ThreadView.HeadGap(ctx.Session, i, sim.Config.HeadRadius), color,
+                                       (warn ? 0.6f : 1f) * blink, ctx.Lobes);
+                    }
                 }
             }
 
@@ -418,11 +422,14 @@ namespace PainterIO.Runtime
                 max = new Vector2(float.MinValue, float.MinValue);
             }
 
-            /// <summary>One strip along the display curve of the trail (sampled every ShimmerSpacing), ending at the head.</summary>
-            public void AddTrail(PlayerState p, Vector2 head, Color color, float opacity, float lobes)
+            /// <summary>
+            /// One strip along the display curve of the trail (sampled every ShimmerSpacing), ending at the head, or headGap
+            /// behind it along the trail where the thread stops short of a see-through pawn (ThreadView.HeadGap).
+            /// </summary>
+            public void AddTrail(PlayerState p, Vector2 head, double headGap, Color color, float opacity, float lobes)
             {
                 Trail trail = p.Trail;
-                double length = TrailCurve.RenderLength(p, head);
+                double length = TrailCurve.RenderLength(p, head) - headGap;
                 if (length < 0.05) return;
                 centers.Clear();
                 arcs.Clear();
@@ -434,7 +441,7 @@ namespace PainterIO.Runtime
                     centers.Add(TrailCurve.Evaluate(trail.Points, trail.Arc, s, ref segment));
                     arcs.Add((float)s);
                 }
-                centers.Add(head);
+                centers.Add(headGap > 0.0 ? TrailCurve.Evaluate(trail.Points, trail.Arc, length, ref segment) : head);
                 arcs.Add((float)length);
                 if (vertices.Count + centers.Count * 2 > 60000) return;
                 var c = new Color(color.r, color.g, color.b, Mathf.Clamp01(opacity));

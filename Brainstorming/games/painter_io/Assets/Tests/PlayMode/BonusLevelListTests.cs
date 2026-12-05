@@ -1,4 +1,5 @@
-// Rule v2.11 (docs/BONUS_LEVEL_PLAN.md 10.6): the hidden list of the bonus levels on the country screen. Typing the word
+// Rule v2.11 (docs/BONUS_LEVEL_PLAN.md 10.6), rule v2.15 (docs/BONUS_LEVELS_V3.md section 3: the three games of the
+// rotation, nothing else): the hidden list of the bonus levels on the country screen. Typing the word
 // "bonus", or holding the "Europe" title (the way in on a phone), opens a popup with one button per bonus level game; a
 // button plays that level at once; Escape closes the popup before it closes the country screen. Runs on test storage keys only (set BEFORE any campaign change, restored in teardown)
 // with SaveData in memory: the player's save is never touched.
@@ -65,17 +66,23 @@ public sealed class BonusLevelListTests
             Assert.That(screen.BonusListOpen, Is.True, "the word opens the list");
             BonusLevelListDialog list = screen.BonusList;
             Assert.That(list.PlayButtons.Length, Is.EqualTo(BonusLevelListDialog.Entries.Count));
-            Assert.That(list.PlayButtons.Length, Is.EqualTo(6), "the three games and the three structures of the open field");
-            string[] names = { "COURSE FOLLE", "LABYRINTHE", "COUP DE FILET", "COURSE (champ libre)", "CHASSE AU TRÉSOR (champ libre)", "COURSE AU TRÉSOR (champ libre)" };
-            for (int k = 0; k < names.Length; k++)
+            // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 3): the three games of the rotation and nothing else (the open
+            // field and the loop level are retired). The names are the games' own texts (the slalom and the maze agents
+            // own theirs); the new piggy bank level is checked by its text.
+            Assert.That(list.PlayButtons.Length, Is.EqualTo(3), "the three games of the rotation");
+            BonusLevelMode[] modes = { BonusLevelMode.Runner, BonusLevelMode.Maze, BonusLevelMode.Piggy };
+            for (int k = 0; k < modes.Length; k++)
             {
-                Assert.That(list.PlayButtons[k].GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo(names[k]), "row " + k);
+                Assert.That(BonusLevelListDialog.Entries[k].Mode, Is.EqualTo(modes[k]), "row " + k);
+                string expected = Strings.Get(BonusLevelListDialog.NameKey(BonusLevelListDialog.Entries[k]));
+                Assert.That(list.PlayButtons[k].GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo(expected), "row " + k);
                 if (k == 0) continue;
                 float above = ((RectTransform)list.PlayButtons[k - 1].transform).anchoredPosition.y;
                 float here = ((RectTransform)list.PlayButtons[k].transform).anchoredPosition.y;
                 Assert.That(above - here, Is.GreaterThanOrEqualTo(BonusLevelListDialog.RowHeight), "rows " + (k - 1) + " and " + k + " do not overlap");
             }
-            float lastRow = ((RectTransform)list.PlayButtons[5].transform).anchoredPosition.y;
+            Assert.That(list.PlayButtons[2].GetComponentInChildren<UnityEngine.UI.Text>().text, Is.EqualTo("CASSE-TIRELIRES"));
+            float lastRow = ((RectTransform)list.PlayButtons[2].transform).anchoredPosition.y;
             Assert.That(lastRow - ((RectTransform)list.CloseButton.transform).anchoredPosition.y, Is.GreaterThanOrEqualTo(BonusLevelListDialog.RowHeight));
 
             // Escape closes the list first, and the country screen stays.
@@ -126,16 +133,16 @@ public sealed class BonusLevelListTests
             yield return null;
             Assert.That(screen.Visible, Is.False, "the level replaces the country screen");
 
-            // Back on the country screen: an open field of the chosen structure, then the runner on another field.
+            // Back on the country screen: the piggy bank level, then the runner on another field.
             director.ToMenu();
             yield return null;
             ui.OpenEurope();
             yield return null;
             Type(screen, "bonus");
-            list.PlayButtons[4].onClick.Invoke();
+            list.PlayButtons[2].onClick.Invoke();
             yield return null;
-            Assert.That(director.Session.BonusMode, Is.EqualTo(BonusLevelMode.Field));
-            Assert.That(BonusLevelRules.KindOf(director.Session.BonusLevelIndex), Is.EqualTo(BonusLevelKind.Hunt));
+            Assert.That(director.Session.BonusMode, Is.EqualTo(BonusLevelMode.Piggy));
+            Assert.That(director.InBonusLevel, Is.True);
             int firstIndex = director.Session.BonusLevelIndex;
 
             director.ToMenu();

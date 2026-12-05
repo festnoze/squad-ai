@@ -6,7 +6,11 @@ using UnityEngine.InputSystem;
 
 namespace PainterIO.Runtime
 {
-    /// <summary>Owns pointers that started on the map, keeping taps, drags and pinches separate.</summary>
+    /// <summary>
+    /// Owns pointers that started on the map, keeping taps, drags and pinches separate: a tap selects (selectAt), a drag
+    /// of one pointer turns the globe under it (EuropeMapView.Rotate) and flings it on release (EuropeMapView.Fling), a
+    /// pinch zooms. A new touch stops a fling.
+    /// </summary>
     public sealed class EuropeMapGestures : MonoBehaviour, IPointerDownHandler, IPointerUpHandler,
         IDragHandler, IInitializePotentialDragHandler
     {
@@ -14,6 +18,7 @@ namespace PainterIO.Runtime
         {
             public Vector2 Start, Last;
             public bool Consumed;
+            public bool Dragged;   // turned the globe (a release may fling it)
         }
 
         private const float DragThresholdPixels = 12f;
@@ -36,9 +41,14 @@ namespace PainterIO.Runtime
         {
             if (e.button != PointerEventData.InputButton.Left || area == null) return;
             pointers[e.pointerId] = new Pointer { Start = e.position, Last = e.position };
+            map()?.StopFling();
             if (pointers.Count >= 2)
             {
-                foreach (Pointer pointer in pointers.Values) pointer.Consumed = true;
+                foreach (Pointer pointer in pointers.Values)
+                {
+                    pointer.Consumed = true;
+                    pointer.Dragged = false;   // a pinch never ends in a fling
+                }
                 pinchDistance = Distance();
             }
         }
@@ -60,16 +70,18 @@ namespace PainterIO.Runtime
                 return;
             if (!pointer.Consumed) previous = pointer.Start;
             pointer.Consumed = true;
+            pointer.Dragged = true;
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(area, previous, e.pressEventCamera, out Vector2 a) &&
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(area, e.position, e.pressEventCamera, out Vector2 b) &&
                 area.rect.width > 0f && area.rect.height > 0f)
-                map()?.Pan(new Vector2((b.x - a.x) / area.rect.width, (b.y - a.y) / area.rect.height));
+                map()?.Rotate(new Vector2((b.x - a.x) / area.rect.width, (b.y - a.y) / area.rect.height));
         }
 
         public void OnPointerUp(PointerEventData e)
         {
             if (!pointers.TryGetValue(e.pointerId, out Pointer pointer)) return;
             pointers.Remove(e.pointerId);
+            if (pointer.Dragged && pointers.Count == 0) map()?.Fling();
             if (!pointer.Consumed && pointers.Count == 0 &&
                 RectTransformUtility.RectangleContainsScreenPoint(area, e.position, e.pressEventCamera)) select?.Invoke(e);
             pinchDistance = pointers.Count >= 2 ? Distance() : 0f;

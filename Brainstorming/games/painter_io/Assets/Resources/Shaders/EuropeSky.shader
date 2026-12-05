@@ -1,21 +1,21 @@
-// Sky behind the Europe map (EuropeMapView.BuildSky): a quad, child of the orthographic map camera, that fills its view
+// Sky around the Europe globe (EuropeMapView.BuildSky): a quad, child of the perspective map camera, that fills its view
 // behind everything (queue Background, no depth write), in the map's render texture. Each fragment evaluates the shared
-// EuropeSkyColor (EuropeSkyCommon.hlsl) at its picture coordinates: the clear color under the horizon, so the map looks
-// as before wherever the sea, the land or nothing at all is drawn, and the atmosphere and the stars above it. The full
-// screen backdrop of the country screen (EuropeSkyBackdrop.shader) continues the same sky around the map viewport.
+// EuropeSkyColor (EuropeSkyCommon.hlsl) at its picture coordinates: the clear color where the ray meets the globe (the
+// ocean sphere is drawn over it), the atmosphere as a glow around the limb and the stars elsewhere. The full screen
+// backdrop of the country screen (EuropeSkyBackdrop.shader) continues the same sky around the map viewport.
 Shader "PainterIO/EuropeSky"
 {
     Properties
     {
         _Ground ("Ground color (clear color)", Color) = (0.098, 0.275, 0.376, 1)
-        _Origin ("Sea origin (world)", Vector) = (0, 1000, 0, 0)
+        _Origin ("Globe centre (world)", Vector) = (0, 1000, 0, 0)
         _CamPos ("Camera position (world)", Vector) = (0, 1100, 0, 0)
         _CamRight ("Camera right (world)", Vector) = (1, 0, 0, 0)
         _CamUp ("Camera up (world)", Vector) = (0, 0, 1, 0)
         _Forward ("Camera forward (world)", Vector) = (0, -1, 0, 0)
-        _View ("Half width, half height (map units), screen pixels in the half height, tilt", Vector) = (10, 10, 500, 40)
+        _View ("tan(half fov) x aspect, tan(half fov), screen pixels in the half height, unused", Vector) = (0.27, 0.27, 500, 0)
         _Picture ("Viewport in canvas space (backdrop only)", Vector) = (0, 0, 1, 1)
-        _Radius ("Curvature radius", Float) = 110
+        _Radius ("Globe radius", Float) = 63.71
         _Overscan ("Quad size / view size", Float) = 1.04
         [HideInInspector] _PIO_ShaderId ("id", Float) = 1
     }

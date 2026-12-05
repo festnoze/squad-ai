@@ -190,6 +190,7 @@ namespace PainterIO.Runtime
             }
             var values = new byte[w * h];
             Arena arena = s.Sim.Arena;
+            Func<Vec2d, double> distance = view.WallDistance;   // rule v2.15: the slalom's long outline has a cheap one
             double stepX = rect.width / w, stepY = rect.height / h;
             for (int j = 0; j < h; j++)
             {
@@ -197,7 +198,8 @@ namespace PainterIO.Runtime
                 int row = j * w;
                 for (int i = 0; i < w; i++)
                 {
-                    double d = arena.SignedDistance(new Vec2d(rect.xMin + (i + 0.5) * stepX, y));
+                    var p = new Vec2d(rect.xMin + (i + 0.5) * stepX, y);
+                    double d = distance != null ? distance(p) : arena.SignedDistance(p);
                     values[row + i] = (byte)Mathf.RoundToInt(Mathf.Clamp01(0.5f + (float)d / (2f * WallRange)) * 255f);
                 }
             }

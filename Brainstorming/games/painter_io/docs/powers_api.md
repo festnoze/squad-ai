@@ -158,9 +158,11 @@ Two options sit at the top of the page (`OptionRowView`, not rows of `PowerSetti
 |---|---|---|---|
 | Arbre de compétences / Skill tree | `SkillProgress.TreeOn` | on | `power.option.tree.name` / `.desc` |
 | Mélange de biomes / Biome mix | `SkillProgress.BiomeMixOn` | off | `power.option.mix.name` / `.desc` |
+| Affichage du nombre d’images par seconde / Show frames per second | `SaveData.ShowFps` | off | `power.option.fps.name` / `.desc` |
 
-Both are saved through `SaveData.GetPowerBool` / `SetPowerBool` (so they raise `SaveData.Changed`) and go back to their
-defaults with `PowerSettings.ResetToDefaults()`.
+The first two are saved through `SaveData.GetPowerBool` / `SetPowerBool` (so they raise `SaveData.Changed`) and go back to their
+defaults with `PowerSettings.ResetToDefaults()`. The third is a display preference (`FpsCounter`, docs/CONTRACT.md section 35):
+its own key `pio.ShowFps`, untouched by the presets and by `ResetToDefaults()`.
 
 `PowerSettings.TreeActive(commandLine = true)`: the option is on and no command line flag forces the skills of the round
 (`-classic`, `-traits`, `-trait`, `-lasso`). With one of those flags every round keeps the global behaviour described above,

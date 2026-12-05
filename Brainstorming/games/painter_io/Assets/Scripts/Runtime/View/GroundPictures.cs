@@ -5,13 +5,20 @@
 // so adding a picture to the game is dropping a repeatable PNG in that folder (no code change). The scan only keeps the
 // names: one picture is loaded at a time, by the renderer.
 //
+// Since 2026-12-05 the name shown in the Options comes from the file name, which holds both languages:
+// "Nom français (English name).png" (LabelOf). The Options list the pictures in the alphabetical order of the label of the
+// current language, ignoring case and accents (MenuOrder); the random draw uses the file-name order (Entries), which does
+// not depend on the language.
+//
 // The option "Fond de carte" (SaveData.GroundPicture) holds a choice by name: Random, the default (another picture of the
-// folder at every round), Auto (each biome shows its own picture, BiomePicture below), Classic (the procedural ground of
-// before, no picture), or the file name of one picture for every biome. A picture can have settings in Known (translated
-// name, side of a tile on the ground, brightness); a file that is not listed there works with the defaults and is named
-// after its file.
+// folder at every round), Classic (the procedural ground of each biome, no picture), or the file name of one picture for
+// every biome. No picture has code of its own and the code names no picture: every picture is drawn at the same scale
+// (TileUnits) and as painted, so adding, removing or renaming a file never needs a code change. A stored choice whose file
+// left the folder gives Random. The Auto choice (each biome with its own picture) was removed on 2026-12-05: a stored
+// "auto" gives Random too.
 using System;
 using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 
 namespace PainterIO.Runtime
@@ -21,61 +28,52 @@ namespace PainterIO.Runtime
         /// <summary>The scanned folder, under Resources.</summary>
         public const string Folder = "Backgrounds";
         /// <summary>The choices that are not a picture.</summary>
-        public const string Random = "random", Auto = "auto", Classic = "classic";
+        public const string Random = "random", Classic = "classic";
         public const string DefaultChoice = Random;
-        /// <summary>Side of one tile on the ground of a picture without settings, in world units.</summary>
-        public const float DefaultTileUnits = 16f;
+        /// <summary>
+        /// Side of one tile on the ground, in world units (the default view is about 13 units wide); the same for every
+        /// picture: since 2026-12-05 no picture has settings of its own (scale and brightness are in the picture itself).
+        /// </summary>
+        public const float TileUnits = 16f;
 
         public sealed class Entry
         {
-            /// <summary>File name in Resources/Backgrounds, without extension.</summary>
+            /// <summary>File name in Resources/Backgrounds, without extension: "Nom français (English name)".</summary>
             public string File;
-            /// <summary>Strings key of its name in the Options; null: named after its file.</summary>
-            public string NameKey;
-            /// <summary>Side of one tile on the ground, in world units (the default view is about 13 units wide).</summary>
-            public float TileUnits = DefaultTileUnits;
-            /// <summary>Brightness factor applied to the picture (1 = as painted).</summary>
-            public float Brightness = 1f;
+
+            /// <summary>Its name in the Options, in a language (Strings.French or Strings.English).</summary>
+            public string Label(int language) => LabelOf(File, language);
         }
 
-        /// <summary>Optional settings of the pictures, by file name.</summary>
-        public static readonly Entry[] Known =
-        {
-            // Removed from the folder on 2026-12-04 (designer's choice; the tiles stay in ArtHandoff/Backgrounds):
-            // electronics-tile, embers-tile, brushed-metal-light-tile, copper-hex-tile.
-            new Entry { File = "clouds-tile", NameKey = "ground.clouds", TileUnits = 20f },
-            new Entry { File = "circuit-gold-tile", NameKey = "ground.circuit", TileUnits = 18f },
-            new Entry { File = "brushed-metal-horizontal-tile", NameKey = "ground.brushed", TileUnits = 14f },
-            new Entry { File = "water-ripples-tile", NameKey = "ground.water", TileUnits = 16f },
-            new Entry { File = "clouds-light-tile", NameKey = "ground.clouds_light", TileUnits = 18f },
-            new Entry { File = "embers-warm-tile", NameKey = "ground.embers_warm", TileUnits = 16f },
-            new Entry { File = "cells-tile", NameKey = "ground.cells", TileUnits = 18f },
-            // 2026-12-04: the frosted circuit has the dense mirrored pattern circuit-gold-tile had until that day (the gold
-            // one is now a sparser asymmetric circuit under the same file name), hence the same scale.
-            new Entry { File = "circuit-frost-tile", NameKey = "ground.circuit_frost", TileUnits = 18f },
-            new Entry { File = "sandstone-tile", NameKey = "ground.sandstone", TileUnits = 16f },
-            new Entry { File = "frost-tile", NameKey = "ground.frost", TileUnits = 16f },
-        };
-
-        /// <summary>
-        /// The picture each biome shows with the Auto choice: file name by BiomeId (Liquid, Fire, Electric, Air, Virus).
-        /// Since 2026-12-04 Fire shows the warm embers and Electric the gold circuit (their former pictures, embers-tile
-        /// and electronics-tile, left the folder).
-        /// </summary>
-        public static readonly string[] BiomePicture =
-        {
-            "water-ripples-tile", "embers-warm-tile", "circuit-gold-tile", "clouds-tile", "cells-tile",
-        };
-
         private static Entry[] entries;
+        private static Entry[] menuOrder;
+        private static Entry[] menuSource;
+        private static int menuLanguage = -1;
 
-        /// <summary>The pictures of the folder, sorted by file name (scanned at the first use).</summary>
+        /// <summary>The pictures of the folder, sorted by file name (ordinal; the order of the random draw).</summary>
         public static IReadOnlyList<Entry> Entries
         {
             get
             {
                 if (entries == null) Scan();
                 return entries;
+            }
+        }
+
+        /// <summary>The pictures in the order of the Options: by label of the current language (SortForMenu).</summary>
+        public static IReadOnlyList<Entry> MenuOrder
+        {
+            get
+            {
+                if (entries == null) Scan();
+                int language = Strings.Language;
+                if (menuOrder == null || menuSource != entries || menuLanguage != language)
+                {
+                    menuOrder = SortForMenu(entries, language);
+                    menuSource = entries;
+                    menuLanguage = language;
+                }
+                return menuOrder;
             }
         }
 
@@ -99,48 +97,116 @@ namespace PainterIO.Runtime
             entries = BuildEntries(names);
         }
 
-        /// <summary>The entries of a list of file names: sorted, each with its settings of Known or the defaults.</summary>
+        /// <summary>The entries of a list of file names, sorted by file name (ordinal).</summary>
         public static Entry[] BuildEntries(IEnumerable<string> files)
         {
             var sorted = new List<string>(files);
             sorted.Sort(StringComparer.Ordinal);
             var list = new Entry[sorted.Count];
-            for (int i = 0; i < list.Length; i++)
-            {
-                Entry known = Array.Find(Known, k => k.File == sorted[i]);
-                list[i] = known ?? new Entry { File = sorted[i] };
-            }
+            for (int i = 0; i < list.Length; i++) list[i] = new Entry { File = sorted[i] };
             return list;
         }
 
-        /// <summary>Index of a picture by file name, -1 when the folder does not hold it.</summary>
+        /// <summary>
+        /// Entries sorted for the Options in a language: by label, ignoring case and accents (SortKey), then by file name
+        /// so the order is total.
+        /// </summary>
+        public static Entry[] SortForMenu(IEnumerable<Entry> list, int language)
+        {
+            var sorted = new List<Entry>(list);
+            var keys = new Dictionary<Entry, string>();
+            foreach (Entry e in sorted) keys[e] = SortKey(e.Label(language));
+            sorted.Sort((a, b) =>
+            {
+                int c = string.CompareOrdinal(keys[a], keys[b]);
+                return c != 0 ? c : string.CompareOrdinal(a.File, b.File);
+            });
+            return sorted.ToArray();
+        }
+
+        /// <summary>
+        /// The name of a picture in a language, from its file name "Nom français (English name)": French gives the part
+        /// before the last " (", English the part inside the parentheses. A name without that form (or with an empty
+        /// part) is shown whole in both languages.
+        /// </summary>
+        public static string LabelOf(string file, int language)
+        {
+            if (string.IsNullOrEmpty(file)) return "";
+            int open = file.LastIndexOf(" (", StringComparison.Ordinal);
+            if (open > 0 && file[file.Length - 1] == ')')
+            {
+                string french = file.Substring(0, open).Trim();
+                string english = file.Substring(open + 2, file.Length - open - 3).Trim();
+                if (french.Length > 0 && english.Length > 0) return language == Strings.English ? english : french;
+            }
+            return file;
+        }
+
+        /// <summary>
+        /// A label folded for sorting: lower case, the accents of the Latin letters removed (precomposed or combining),
+        /// œ and æ spelled out. A fixed table rather than the culture's collation, so the order is the same everywhere.
+        /// </summary>
+        public static string SortKey(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return "";
+            var sb = new StringBuilder(label.Length);
+            foreach (char ch in label)
+            {
+                if (ch >= '̀' && ch <= 'ͯ') continue;     // combining accents (a decomposed name)
+                char c = char.ToLowerInvariant(ch);
+                switch (c)
+                {
+                    case 'à': case 'á': case 'â': case 'ã': case 'ä': case 'å': sb.Append('a'); break;
+                    case 'æ': sb.Append("ae"); break;
+                    case 'ç': sb.Append('c'); break;
+                    case 'è': case 'é': case 'ê': case 'ë': sb.Append('e'); break;
+                    case 'ì': case 'í': case 'î': case 'ï': sb.Append('i'); break;
+                    case 'ñ': sb.Append('n'); break;
+                    case 'ò': case 'ó': case 'ô': case 'õ': case 'ö': case 'ø': sb.Append('o'); break;
+                    case 'œ': sb.Append("oe"); break;
+                    case 'ù': case 'ú': case 'û': case 'ü': sb.Append('u'); break;
+                    case 'ý': case 'ÿ': sb.Append('y'); break;
+                    default: sb.Append(c); break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Index of a picture in Entries by file name, -1 when the folder does not hold it.</summary>
         public static int IndexOf(string file)
         {
-            IReadOnlyList<Entry> all = Entries;
-            for (int i = 0; i < all.Count; i++)
+            return IndexIn(Entries, file);
+        }
+
+        private static int IndexIn(IReadOnlyList<Entry> list, string file)
+        {
+            for (int i = 0; i < list.Count; i++)
             {
-                if (all[i].File == file) return i;
+                if (list[i].File == file) return i;
             }
             return -1;
         }
 
-        /// <summary>A stored choice as a valid one (a picture that left the folder gives the default).</summary>
+        /// <summary>
+        /// A stored choice as a valid one: a picture the folder no longer holds (removed, renamed) or the former "auto"
+        /// choice gives the default.
+        /// </summary>
         public static string Canonical(string choice)
         {
-            if (choice == Random || choice == Auto || choice == Classic) return choice;
-            return !string.IsNullOrEmpty(choice) && IndexOf(choice) >= 0 ? choice : DefaultChoice;
+            if (choice == Random || choice == Classic) return choice;
+            if (string.IsNullOrEmpty(choice)) return DefaultChoice;
+            return IndexOf(choice) >= 0 ? choice : DefaultChoice;
         }
 
-        /// <summary>The choice after this one in the Options: Random, Auto, Classic, then each picture, around.</summary>
+        /// <summary>The choice after this one in the Options: Random, Classic, then each picture (MenuOrder), around.</summary>
         public static string Next(string choice)
         {
             choice = Canonical(choice);
-            IReadOnlyList<Entry> all = Entries;
-            if (choice == Random) return Auto;
-            if (choice == Auto) return Classic;
-            if (choice == Classic) return all.Count > 0 ? all[0].File : Random;
-            int i = IndexOf(choice);
-            return i + 1 < all.Count ? all[i + 1].File : Random;
+            IReadOnlyList<Entry> menu = MenuOrder;
+            if (choice == Random) return Classic;
+            if (choice == Classic) return menu.Count > 0 ? menu[0].File : Random;
+            int i = IndexIn(menu, choice);
+            return i + 1 < menu.Count ? menu[i + 1].File : Random;
         }
 
         /// <summary>The name of a choice in the Options, in the current language.</summary>
@@ -148,20 +214,8 @@ namespace PainterIO.Runtime
         {
             choice = Canonical(choice);
             if (choice == Random) return Strings.Get("ground.random");
-            if (choice == Auto) return Strings.Get("ground.auto");
             if (choice == Classic) return Strings.Get("ground.classic");
-            Entry entry = Entries[IndexOf(choice)];
-            return entry.NameKey != null ? Strings.Get(entry.NameKey) : NameFromFile(entry.File);
-        }
-
-        /// <summary>A readable name from a file name: "water-ripples-tile" gives "Water ripples".</summary>
-        public static string NameFromFile(string file)
-        {
-            if (string.IsNullOrEmpty(file)) return "";
-            string s = file;
-            if (s.EndsWith("-tile", StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 5);
-            s = s.Replace('-', ' ').Replace('_', ' ').Trim();
-            return s.Length == 0 ? file : char.ToUpperInvariant(s[0]) + s.Substring(1);
+            return LabelOf(choice, Strings.Language);
         }
 
         /// <summary>
@@ -177,21 +231,15 @@ namespace PainterIO.Runtime
         }
 
         /// <summary>
-        /// The picture a choice shows in a biome; null for the procedural ground. randomIndex is the picture drawn for the
-        /// round (PickRandom), used by the Random choice.
+        /// The picture a choice shows (the same in every biome); null for the procedural ground. randomIndex is the picture
+        /// drawn for the round (PickRandom, an index in Entries), used by the Random choice.
         /// </summary>
-        public static Entry Resolve(string choice, BiomeId biome, int randomIndex)
+        public static Entry Resolve(string choice, int randomIndex)
         {
             choice = Canonical(choice);
             if (choice == Classic) return null;
             IReadOnlyList<Entry> all = Entries;
             if (choice == Random) return randomIndex >= 0 && randomIndex < all.Count ? all[randomIndex] : null;
-            if (choice == Auto)
-            {
-                int k = (int)BiomeTheme.Clamp((int)biome);
-                int index = k < BiomePicture.Length ? IndexOf(BiomePicture[k]) : -1;
-                return index >= 0 ? all[index] : null;
-            }
             return all[IndexOf(choice)];
         }
 
@@ -199,7 +247,7 @@ namespace PainterIO.Runtime
         public static Vector4 ShaderParams(Entry entry, Texture texture)
         {
             if (entry == null || texture == null) return Vector4.zero;
-            return new Vector4(1f, 1f / Mathf.Max(1f, entry.TileUnits), Mathf.Max(0f, entry.Brightness), Mathf.Max(1, texture.width));
+            return new Vector4(1f, 1f / TileUnits, 1f, Mathf.Max(1, texture.width));
         }
     }
 }

@@ -1,9 +1,9 @@
-// Ground pictures: renders a round of each biome to TestResults/ground_<biome>_<picture>.png with the Auto choice (the
-// biome's own picture) and with other pictures, so the look of the free ground under the domains can be checked without
-// building the player. Also checks which picture each choice gives, that every PNG of Resources/Backgrounds is found by
-// the scan, and that the Random choice shows another picture at every round. Settings stay in memory.
-// Five biomes (decision D5 of docs/NEW_BIOMES_AIR_VIRUS.md): Liquid's Auto picture is the water ripples, Air shows the
-// clouds and Virus the cells tile; the new tile is also shown under an older biome and older tiles under the new ones.
+// Ground pictures: renders a round of each biome to TestResults/ground_<biome>_<picture>.png (the picture's name in ASCII,
+// for example ground_liquid_carrelage-tiles.png), every picture of the folder once, spread over the five biomes, so the
+// look of the free ground under the domains can be checked without building the player. Also checks which picture each
+// choice gives, that every PNG of Resources/Backgrounds is found by the scan, that a stored name the folder no longer
+// holds acts as Random, and that the Random choice shows another picture at every round. Settings stay in memory. No
+// picture name is written here: the designer adds and removes pictures freely.
 using System.Collections;
 using System.IO;
 using NUnit.Framework;
@@ -40,33 +40,25 @@ public sealed class GroundPictureShotTests
 
             // The scan: every picture dropped in Resources/Backgrounds is a choice, without any code listing it.
             string[] onDisk = Directory.GetFiles(Path.Combine(Application.dataPath, "Resources", GroundPictures.Folder), "*.png");
-            Assert.That(onDisk.Length, Is.GreaterThanOrEqualTo(10));
+            Assert.That(onDisk.Length, Is.GreaterThan(0));
             Assert.That(GroundPictures.Entries.Count, Is.EqualTo(onDisk.Length));
             foreach (string path in onDisk)
                 Assert.That(GroundPictures.IndexOf(Path.GetFileNameWithoutExtension(path)), Is.GreaterThanOrEqualTo(0), path);
 
-            var plan = new (BiomeId biome, string auto, string[] others)[]
+            // Every picture of the folder is shot once, whatever the folder holds (no name in the code): picture i under
+            // biome i % 5, so each biome shows several pictures and the lead can judge scale and seams in the game.
+            for (int b = 0; b < BiomeTheme.Count; b++)
             {
-                // The three light tiles of 2026-12-04 (sandstone, frosted circuit, frost) are shot under one biome each.
-                (BiomeId.Liquid, "water-ripples-tile", new[] { "brushed-metal-horizontal-tile", "clouds-tile", "clouds-light-tile", "sandstone-tile" }),
-                // Since 2026-12-04 Fire's Auto picture is the warm embers and Electric's the gold circuit.
-                (BiomeId.Fire, "embers-warm-tile", new[] { "brushed-metal-horizontal-tile", "sandstone-tile" }),
-                (BiomeId.Electric, "circuit-gold-tile", new[] { "cells-tile", "circuit-frost-tile" }),
-                (BiomeId.Air, "clouds-tile", new[] { "clouds-light-tile", "water-ripples-tile", "frost-tile" }),
-                (BiomeId.Virus, "cells-tile", new[] { "embers-warm-tile", "circuit-gold-tile", "frost-tile" }),
-            };
-            Assert.That(plan.Length, Is.EqualTo(BiomeTheme.Count), "every biome is shot");
-            foreach (var step in plan)
-                Assert.That(GroundPictures.BiomePicture[(int)step.biome], Is.EqualTo(step.auto), step.biome + "'s Auto picture");
-            foreach (var step in plan)
-            {
+                var files = new System.Collections.Generic.List<string>();
+                for (int i = b; i < GroundPictures.Entries.Count; i += BiomeTheme.Count) files.Add(GroundPictures.Entries[i].File);
+                BiomeId biome = (BiomeId)b;
                 if (GameDirector.Instance != null)
                 {
                     Object.Destroy(GameDirector.Instance.gameObject);
                     yield return null;
                 }
-                SaveData.Biome = (int)step.biome;
-                SaveData.GroundPicture = GroundPictures.Auto;
+                SaveData.Biome = b;
+                SaveData.GroundPicture = GroundPictures.Classic;
                 root = new GameObject("Ground picture shot test");
                 GameDirector director = root.AddComponent<GameDirector>();
                 director.SuppressAutoPause = true;
@@ -88,18 +80,12 @@ public sealed class GroundPictureShotTests
                 camera.targetTexture = target;
                 LiquidRenderer liquid = LiquidRenderer.Instance;
 
-                var files = new System.Collections.Generic.List<string> { step.auto };
-                files.AddRange(step.others);
                 foreach (string file in files)
                 {
-                    if (file != step.auto)
-                    {
-                        Assert.That(GroundPictures.IndexOf(file), Is.GreaterThanOrEqualTo(0), file);
-                        SaveData.GroundPicture = file;
-                    }
+                    SaveData.GroundPicture = file;
                     for (int k = 0; k < 20; k++) yield return null;
-                    Assert.That(liquid.GroundPicture, Is.Not.Null, step.biome + " " + file);
-                    Assert.That(liquid.GroundPicture.File, Is.EqualTo(file), "the picture of " + step.biome);
+                    Assert.That(liquid.GroundPicture, Is.Not.Null, biome + " " + file);
+                    Assert.That(liquid.GroundPicture.File, Is.EqualTo(file), "the picture chosen in " + biome);
                     Assert.That(Shader.GetGlobalVector("_PIO_GroundTexParams").x, Is.EqualTo(1f));
                     Assert.That(Shader.GetGlobalTexture("_PIO_GroundTex"), Is.Not.Null);
                     RenderTexture previous = RenderTexture.active;
@@ -109,8 +95,15 @@ public sealed class GroundPictureShotTests
                     RenderTexture.active = previous;
                     string dir = Path.Combine(Directory.GetCurrentDirectory(), "TestResults");
                     Directory.CreateDirectory(dir);
-                    File.WriteAllBytes(Path.Combine(dir, "ground_" + BiomeTheme.CommandNameOf(step.biome) + "_" + file + ".png"), pixels.EncodeToPNG());
+                    File.WriteAllBytes(Path.Combine(dir, "ground_" + BiomeTheme.CommandNameOf(biome) + "_" + Slug(file) + ".png"), pixels.EncodeToPNG());
                 }
+
+                // A stored choice whose file left the folder (here a name of before 2026-12-05) acts as Random: a picture
+                // of the folder, no error.
+                SaveData.GroundPicture = "clouds-tile";
+                for (int k = 0; k < 5; k++) yield return null;
+                Assert.That(liquid.GroundPicture, Is.Not.Null, "a file that left the folder gives Random");
+                Assert.That(GroundPictures.IndexOf(liquid.GroundPicture.File), Is.GreaterThanOrEqualTo(0), liquid.GroundPicture.File);
 
                 // Classic: no picture, the procedural ground of the biome.
                 SaveData.GroundPicture = GroundPictures.Classic;
@@ -153,5 +146,19 @@ public sealed class GroundPictureShotTests
             SaveData.MemoryOnly = false;
         }
         yield return null;
+    }
+
+    /// <summary>An ASCII file name for a capture: "Tôle antidérapante (Tread plate)" gives "tole-antiderapante-tread-plate".</summary>
+    private static string Slug(string file)
+    {
+        string key = GroundPictures.SortKey(file);
+        var sb = new System.Text.StringBuilder(key.Length);
+        foreach (char c in key)
+        {
+            bool keep = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            if (keep) sb.Append(c);
+            else if (sb.Length > 0 && sb[sb.Length - 1] != '-') sb.Append('-');
+        }
+        return sb.ToString().TrimEnd('-');
     }
 }

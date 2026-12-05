@@ -150,10 +150,43 @@ namespace PainterIO.Core
     /// Rule v2.11 (bonus runner): with ConeAxis set, the heading asked for is kept within ConeHalfAngle (radians) of that
     /// axis, so the pawn always moves forward along the axis and the player only steers to its left or right. Desired
     /// itself is never changed.
+    /// Rule v2.15 (bonus SLALOM, SimConfig.Slalom): TargetX is the x the pawn follows (the runtime moves it with a relative
+    /// drag); with a Corridor every poll first clamps it into the corridor's free span around the head (ClampTarget), so a
+    /// drag past a wall is absorbed and the next drag back moves the pawn at once. Only read when SimConfig.Slalom is set.
     /// </summary>
-    public sealed class ExternalController : IController
+    public sealed class ExternalController : IController, ISlalomPilot
     {
         public double? Desired;
+
+        /// <summary>Rule v2.15: the x (u) the pawn follows in the slalom; null = run straight.</summary>
+        public double? TargetX;
+
+        /// <summary>Rule v2.15: the corridor TargetX is kept in (null = no clamp).</summary>
+        public ISlalomCorridor Corridor;
+
+        /// <summary>Rule v2.15: how far ahead of the head (u) the corridor span is read for the clamp.</summary>
+        public double CorridorLookAhead = 1.5;
+
+        /// <summary>Rule v2.15: TargetX after ClampTarget (null without a target).</summary>
+        public double? SlalomTargetX(SimView view, int playerIndex) => ClampTarget(view, playerIndex);
+
+        /// <summary>
+        /// Rule v2.15: clamps TargetX into the free span of Corridor over [y, y + CorridorLookAhead] of that player's head
+        /// (stored back) and returns it. Unchanged without a target, a corridor, a view, or outside the corridor.
+        /// </summary>
+        public double? ClampTarget(SimView view, int playerIndex)
+        {
+            if (!TargetX.HasValue || Corridor == null || view == null) return TargetX;
+            double y = view.Player(playerIndex).Pos.Y;
+            if (!Corridor.SpanAt(y, y + Math.Max(0.0, CorridorLookAhead), out double left, out double right)) return TargetX;
+            double x = TargetX.Value;
+            if (double.IsNaN(x)) x = 0.5 * (left + right);
+            if (left > right) x = 0.5 * (left + right);
+            else if (x < left) x = left;
+            else if (x > right) x = right;
+            TargetX = x;
+            return TargetX;
+        }
 
         /// <summary>Axis (radians) the heading is kept around; null (the default) = no limit.</summary>
         public double? ConeAxis;

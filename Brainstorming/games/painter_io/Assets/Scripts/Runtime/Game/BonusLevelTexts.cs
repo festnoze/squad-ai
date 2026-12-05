@@ -31,12 +31,40 @@ namespace PainterIO.Runtime
             Text("bonus.kind.mixed", "COURSE AU TRÉSOR", "TREASURE RACE");
             Text("bonus.kind.mixed_tip", "Suis les lignes : elles mènent aux cachettes.", "Follow the lines: they lead to the caches.");
             // Rule v2.11: the game of the level (BonusLevelRules.ModeOf), same place on the card.
-            Text("bonus.mode.runner", "COURSE FOLLE", "MAD DASH");
-            Text("bonus.mode.runner_tip", "Ça accélère ! Glisse à gauche et à droite pour attraper les pièces.", "It speeds up! Swipe left and right to grab the coins.");
-            Text("bonus.mode.maze", "LABYRINTHE", "MAZE");
-            Text("bonus.mode.maze_tip", "Le trésor est au centre : trouve le chemin.", "The treasure is in the middle: find the way.");
+            // Rule v2.15: the runner is the SLALOM (docs/BONUS_LEVELS_V3.md section 4).
+            Text("bonus.mode.runner", "SLALOM", "SLALOM");
+            Text("bonus.mode.runner_tip", "Ton pion suit ton doigt : passe entre les piquets et fonce jusqu’à l’arrivée !", "Your pawn follows your finger: go through the gates and race to the finish!");
+            // The slalom's own HUD (SlalomDriver). {0} of streak = gates passed in a row; gates = passed, total; pays = coins.
+            Text("bonus.slalom.streak", "SÉRIE x{0}", "STREAK x{0}");
+            Text("bonus.slalom.gates", "Portes {0}/{1}", "Gates {0}/{1}");
+            Text("bonus.slalom.gate_pay", "+{0}", "+{0}");
+            Text("bonus.slalom.miss", "RATÉ", "MISSED");
+            Text("bonus.slalom.turbo", "TURBO !", "TURBO!");
+            Text("bonus.slalom.finish", "ARRIVÉE !", "FINISH!");
+            Text("bonus.slalom.finish_pay", "+{0} pièces", "+{0} coins");
+            // Rule v2.15: the treasure maze (TreasureMazeFx). {0} of distance = metres to the chest, of chest = its coins,
+            // of time_bonus = the coins of the time bonus.
+            Text("bonus.mode.maze", "LABYRINTHE AU TRÉSOR", "TREASURE MAZE");
+            Text("bonus.mode.maze_tip", "Suis la boussole dorée jusqu’au coffre : 50 pièces t’attendent !", "Follow the golden compass to the chest: 50 coins await!");
+            Text("bonus.maze.distance", "{0} m", "{0} m");
+            Text("bonus.maze.found", "TRÉSOR !", "TREASURE!");
+            Text("bonus.maze.chest", "+{0}", "+{0}");
+            Text("bonus.maze.time_bonus", "+{0} RAPIDITÉ", "+{0} SPEED");
             Text("bonus.mode.loop", "COUP DE FILET", "ROUND-UP");
             Text("bonus.mode.loop_tip", "Entoure les pièces puis reviens chez toi : tout ce que tu encercles est à toi.", "Circle the coins, then come home: all you enclose is yours.");
+            // Rule v2.15 (docs/BONUS_LEVELS_V3.md section 6): the piggy bank level. {0} of name = its number, {0} of combo
+            // = the streak, {0} / {1} of left = piggy banks still whole / all of them, {0} of gain = coins.
+            Text("bonus.mode.piggy", "CASSE-TIRELIRES", "PIGGY SMASH");
+            Text("bonus.mode.piggy_tip", "Tu es invincible ! Coupe la traînée des tirelires pour les faire éclater.", "You're invincible! Cut the piggy banks' trails to burst them.");
+            Text("bonus.piggy.name", "Tirelire {0}", "Piggy {0}");
+            Text("bonus.piggy.combo2", "DOUBLE !", "DOUBLE!");
+            Text("bonus.piggy.combo3", "TRIPLE !", "TRIPLE!");
+            Text("bonus.piggy.combo4", "QUADRUPLE !", "QUADRUPLE!");
+            Text("bonus.piggy.comboN", "COMBO x{0} !", "COMBO x{0}!");
+            Text("bonus.piggy.jackpot", "JACKPOT !", "JACKPOT!");
+            Text("bonus.piggy.all", "Toutes les tirelires sont cassées !", "Every piggy bank is smashed!");
+            Text("bonus.piggy.left", "Tirelires : {0}/{1}", "Piggies: {0}/{1}");
+            Text("bonus.piggy.gain", "+{0}", "+{0}");
             // Rule v2.11: the hidden list of the bonus levels (country screen, typing "bonus"). {0} of field = a structure's name.
             Text("bonus.list.title", "NIVEAUX BONUS", "BONUS LEVELS");
             Text("bonus.list.hint", "Choisis un niveau pour y jouer tout de suite.", "Pick a level to play it right away.");
